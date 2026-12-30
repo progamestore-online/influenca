@@ -1,0 +1,42 @@
+name: Deploy Influenca
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-influenca
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: printf '%s' "$GITHUB_SHA" > public/pgs-build-id.txt
+      - run: npx --no-install wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: c1089bfcc43c1c6c2aa89e584e86f0bc
+      - name: Verify public build
+        run: |
+          for attempt in {1..15}; do
+            build=$(curl -fsS --max-time 5 "https://influenca.progamestore.online/pgs-build-id.txt?sha=$GITHUB_SHA" || true)
+            if [ "$build" = "$GITHUB_SHA" ]; then
+              curl -fsS --max-time 10 https://influenca.progamestore.online/ -o /dev/null
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

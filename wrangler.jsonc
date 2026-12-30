@@ -1,0 +1,37 @@
+{
+  "name": "proinfluenca",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-30",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "WORLD",
+        "class_name": "InfluencaWorld"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "InfluencaWorld"
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "influenca.progamestore.online/*",
+      "zone_name": "progamestore.online"
+    }
+  ]
+}
