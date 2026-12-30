@@ -1,6 +1,6 @@
 # Influenca
 
-A social fashion game for ProGameStore. Each player styles one character, shoots photos and short silent clips, and posts them to a shared creator feed. Every wardrobe item and prop is available from the start. Choose nails, phones, jewelry, bags, and luxury cars, then set the pose, framing, and Extra level. Enter the rotating daily editorial brief to earn career points and place on the leaderboard.
+A child-friendly fashion game for ProGameStore. Each player styles one character in Profile, shoots editorial photos and short animated clips in Studio, and shares them in a following-only game feed. All public text uses curated choices. No arbitrary media upload, chat or algorithmic For You feed. Every wardrobe item and prop is available from the start. Choose nails, phones, jewelry, bags, and luxury cars, then set the pose, framing, and Extra level. Enter the rotating daily editorial brief to earn career points and place on the leaderboard.
 
 ## Play locally
 
@@ -12,7 +12,7 @@ npm start
 
 Open http://127.0.0.1:4173. The local server stores characters, outfits, media and social activity in `data/game.sqlite`. Open a private window or another browser profile to play as a second creator against the same feed. Player identity is currently tied to a browser session cookie. The seeded creators are fictional.
 
-The studio captures your in-game character. It does not access a camera or microphone. Clip capture uses the browser's MediaRecorder and runs for about three seconds.
+The studio renders your real-time 3D in-game character using Three.js with studio lighting, selectable filters and effects. Shared pictures and three-second animated clips consist of server-validated finite recipes (appearance, pose, light, filter and effect), not uploaded binary media. Old uploaded media remains stored but is not exposed to other players. No camera, microphone, free-text comment, name or caption is accepted.
 
 ## Build and verify
 
@@ -36,4 +36,4 @@ The prompt called for three independently cropped fashion editorials in a styliz
 - `gallery.jpg` shows a creator in oversized cobalt tailoring carrying a silver bag through a sculptural gallery.
 - `studio.jpg` shows a creator in plum couture with glossy nails and gold jewelry in a lilac dressing room.
 
-Player outfits and scenes are drawn in the browser and captured directly from the game canvas.
+Player outfits and scenes use original procedural 3D meshes, materials and lighting; unsupported WebGL devices receive the existing 2D fallback. The original illustrations are preserved as curated inspiration rather than generated player photos.

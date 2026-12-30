@@ -9,12 +9,17 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
-    "build": "node --check server.mjs && node --check worker.mjs && node --check game.mjs && node --check public/app.js && node --check public/briefs.js && node --check public/studio.js",
+    "build": "npm run build:avatar && node --check server.mjs && node --check worker.mjs && node --check game.mjs && node --check public/app.js && node --check public/briefs.js && node --check public/studio.js",
     "test": "node --test",
     "dev:worker": "wrangler dev",
-    "build:worker": "wrangler deploy --dry-run --outdir dist"
+    "build:worker": "npm run build:avatar && wrangler deploy --dry-run --outdir dist",
+    "build:avatar": "esbuild src/render3d.js --bundle --format=esm --target=es2022 --minify --outfile=public/render3d.js",
+    "prestart": "npm run build:avatar",
+    "predev": "npm run build:avatar"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0",
     "wrangler": "4.177.0"
   }
 }

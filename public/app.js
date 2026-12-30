@@ -1,5 +1,7 @@
-import { captureClip, clothes, defaultLook, defaultShot, draw, shots } from './studio.js';
+import { clothes, defaultLook, defaultShot, shots } from './studio.js';
+import { drawPhoto, photoFilters, photoEffects, lightPresets } from './render3d.js';
 import { scoreBrief } from './briefs.js';
+import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
 
 const main = document.querySelector('#main');
 const right = document.querySelector('#right');
@@ -24,20 +26,21 @@ const icon = name => '<svg width="21" height="21" viewBox="0 0 24 24" fill="none
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
-const lookLabels = { top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location' };
+const lookLabels = { top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
-let feed = 'all';
+let feed = 'following';
 let profileId;
 let state;
 let search = '';
 const wardrobeGroups = {
   Outfit: ['top', 'bottom', 'shoes', 'accessory', 'bag'],
   Beauty: ['nails', 'hairstyle', 'hair', 'skin'],
-  Set: ['scene', 'car', 'phone'],
+  Accessories: ['phone', 'bag', 'accessory', 'extra'],
 };
 let wardrobeGroup = 'Outfit';
 let lookCategory = 'top';
 let shot = { ...defaultShot };
+let photoStyle = { filter: 'Original', effect: 'None', light: 'Editorial' };
 let shootBrief = false;
 let refreshVersion = 0;
 let lookWriting = false;
@@ -70,6 +73,7 @@ async function refresh() {
   const next = await api('state?' + params);
   if (version !== refreshVersion) return;
   state = next;
+  if (!lookWriting && !recording) look = { ...defaultLook, ...state.me.look };
   render();
 }
 
@@ -103,6 +107,7 @@ function creatorRow(person) {
 function renderChrome() {
   navigation.innerHTML = `<div class="nav-inner">
     <button class="brand" data-action="page" data-id="home">${icon('star')}<span>influenca<span class="brand-dot">.</span></span></button>
+    <div class="mobile-top-actions" aria-label="Top bar actions">${menu.filter(([key]) => ['star','heart','saved'].includes(key)).map(([key,title]) => `<button data-action="page" data-id="${key}" aria-label="${title}" ${key === page ? 'aria-current="page"' : ''}>${icon(key)}</button>`).join('')}</div>
     <nav aria-label="Main navigation">${menu.map(([key, title]) => `<button data-action="page" data-id="${key}" ${key === page ? 'aria-current="page"' : ''}>${icon(key)}<span>${title}</span></button>`).join('')}</nav>
     <button class="primary create" data-action="page" data-id="studio">${icon('plus')} Create a post</button>
     <button class="identity person" data-action="page" data-id="profile">${avatar(state.me)}<span><strong>${esc(state.me.name)}</strong><small>@${esc(state.me.handle)}</small></span></button>
@@ -118,10 +123,9 @@ function renderChrome() {
 
 function postCard(post) {
   const person = profileFor(post.author) ?? { id: post.author, name: post.name, handle: post.handle };
-  const source = post.artwork ? '/art/' + esc(post.artwork) : '/media/' + esc(post.id);
-  const visual = post.type.startsWith('video/')
-    ? `<video src="${source}" controls playsinline preload="metadata"></video>`
-    : `<img src="${source}" alt="Outfit photographed by ${esc(post.name)}" loading="lazy">`;
+  const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Curated fashion editorial" loading="lazy">`
+    : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="540" height="672" aria-label="In-game fashion ${post.recipe.kind}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
+    : '<p class="empty">Archived game photo.</p>';
   return `<article class="post" data-post="${esc(post.id)}">
     <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(post.location || '@' + post.handle)}</small></span></button>
     ${post.brief_score !== null && post.brief_score !== undefined ? `<span class="score-chip">${post.brief_score}/100 · BRIEF</span>` : ''}${post.author === state.me.id ? `<button class="subtle" data-action="delete" data-id="${esc(post.id)}">Delete</button>` : '<span class="post-tag">STYLE DIARY</span>'}</div>
@@ -138,11 +142,36 @@ function postCard(post) {
   </article>`;
 }
 
+let recipeObserver;
+function showRecipe(canvas,time=0) {
+  const post=state.posts.find(p=>p.id===canvas.dataset.recipe);
+  if(!post?.recipe)return;
+  const {look,shot,style}=post.recipe;
+  drawPhoto(canvas,look,time,shot,style);
+}
+function paintRecipes() {
+  recipeObserver?.disconnect();
+  recipeObserver = typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+    for(const entry of entries)if(entry.isIntersecting){showRecipe(entry.target);recipeObserver.unobserve(entry.target);}
+  }, {rootMargin:'160px'}):null;
+  for(const canvas of main.querySelectorAll('canvas[data-recipe]')) recipeObserver?recipeObserver.observe(canvas):showRecipe(canvas);
+}
+async function playRecipe(id) {
+  const canvas=main.querySelector('canvas[data-recipe="'+CSS.escape(id)+'"]');
+  if(!canvas)return;
+  const start=performance.now();
+  for(let time=0;time<2.6 && canvas.isConnected;) {
+    time=await new Promise(resolve=>requestAnimationFrame(now=>resolve((now-start)/1000)));
+    showRecipe(canvas,time);
+  }
+  if(canvas.isConnected) showRecipe(canvas,0);
+}
 function heading(kicker, title, description = '') {
   return `<header class="page-heading"><span class="eyebrow">${kicker}</span><h1>${title}</h1>${description ? `<p>${description}</p>` : ''}</header>`;
 }
 
 function render() {
+  queueMicrotask(paintRecipes);
   renderChrome();
   if (page === 'studio') return renderStudio();
   if (page === 'star') return renderBrief();
@@ -162,23 +191,15 @@ function render() {
     return;
   }
   const creators = state.profiles.filter(person => person.npc || person.followed).slice(0, 7);
-  main.innerHTML = heading('THE STYLE SOCIAL', 'The feed', 'Get dressed, get creative, get seen.') + `<div class="feed-tabs" aria-label="Feed filter"><button data-action="feed" data-id="all" aria-pressed="${feed === 'all'}">For you</button><button data-action="feed" data-id="following" aria-pressed="${feed === 'following'}">Following</button></div>
-    <section class="creators-strip" aria-label="Creator profiles"><button data-action="page" data-id="studio"><span class="avatar plus-avatar">${icon('plus')}</span><span>Your studio</span></button>${creators.map(person => `<button data-action="person" data-id="${esc(person.id)}">${avatar(person, 'ring')}<span>${esc(person.name.split(' ')[0])}</span></button>`).join('')}</section>
-    ${state.posts.map(postCard).join('') || '<p class="empty">Follow some creators to see their posts here.</p>'}`;
+  main.innerHTML = heading('YOUR STYLE DIARY', 'Following', 'A little inspiration from creators you follow.') + `
+    <section class="creators-strip" aria-label="Creator profiles"><button data-action="page" data-id="studio"><span class="avatar plus-avatar">${icon('plus')}</span><span>Your studio</span></button>${creators.filter(person=>person.followed).map(person=>`<button data-action="person" data-id="${esc(person.id)}">${avatar(person,'ring')}<span>${esc(person.name.split(' ')[0])}</span></button>`).join('')}</section>
+    ${state.posts.map(postCard).join('') || '<section class="empty"><p>Follow creators to see their style here.</p><button class="primary" data-action="page" data-id="explore">Discover creators</button></section>'}`;
+
 }
 
 function renderExplore() {
-  main.innerHTML = heading('THE COMMUNITY', 'Discover') + '<label class="search">Find a creator<input type="search" id="search" placeholder="Search by name or handle" maxlength="60"></label><section class="creator-list" id="creator-list"></section>';
-  const input = document.querySelector('#search');
-  input.value = search;
-  input.oninput = () => { search = input.value; showResults(); };
-  showResults();
-}
-
-function showResults() {
-  const term = search.trim().toLowerCase();
-  const people = state.profiles.filter(person => person.id !== state.me.id && (person.name + ' ' + person.handle).toLowerCase().includes(term));
-  document.querySelector('#creator-list').innerHTML = people.map(creatorRow).join('') || '<p class="empty">No creators found.</p>';
+  main.innerHTML = heading('CURATED GAME CREATORS', 'Discover', 'Find inspiration, then choose the creators you want to follow.') +
+    '<section class="creator-list" id="creator-list">'+state.profiles.filter(person=>person.id!==state.me.id).map(creatorRow).join('')+'</section>';
 }
 
 function renderProfile() {
@@ -192,7 +213,19 @@ function renderProfile() {
     ${avatar(person, 'large')}<div><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(person.tier)} · ${person.points} career points</p><div class="stats">
     <span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>
     ${own ? '<button class="follow" data-action="edit">Edit profile</button>' : followButton(person)}
-    </section><h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}`;
+    </section>${own ? profileStyling() : ''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}`;
+  queueMicrotask(paintRecipes);
+  if (own) drawPhoto(main.querySelector('#profile-avatar'), { ...look, scene: 0, car: 0 }, 0, defaultShot, { filter:'Original', effect:'None', light:'Editorial' });
+}
+
+function profileStyling() {
+  return `<section class="wardrobe profile-styling"><div class="wardrobe-header"><div><span class="eyebrow">YOUR CHARACTER</span><h2>Personal style</h2></div><span>All items free</span></div>
+    <div class="profile-editor"><div class="stage character-preview"><canvas id="profile-avatar" width="540" height="672" aria-label="Your 3D fashion character"></canvas></div><div>
+    <div class="wardrobe-groups">${Object.keys(wardrobeGroups).map(group => `<button data-action="group" data-id="${group}" aria-pressed="${wardrobeGroup===group}">${group}</button>`).join('')}</div>
+    <div class="categories">${wardrobeGroups[wardrobeGroup].map(key => `<button data-action="category" data-id="${key}" aria-pressed="${lookCategory===key}">${lookLabels[key]}</button>`).join('')}</div>
+    <div class="outfits">${clothes[lookCategory].map(([name,color],index) => `<button data-action="outfit" data-id="${index}" aria-pressed="${look[lookCategory]===index}"><i style="--swatch:${color}"></i>${name}</button>`).join('')}</div>
+    <p class="muted profile-note">Changes save to your profile and appear in every new photo.</p></div></div>
+    <button class="primary" data-action="page" data-id="studio">${icon('studio')} Go to Studio</button></section>`;
 }
 
 function rankedEntries() {
@@ -220,60 +253,46 @@ function renderStudio() {
   look ??= { ...defaultLook, ...state.me.look };
   const briefScore = scoreBrief(state.brief, look, shot);
   const shooting = shootBrief && !state.entered;
-  main.innerHTML = heading('YOUR CREATOR STUDIO', 'Style & shoot', 'A wardrobe, a set, and a camera. Make it yours.') + `
-    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([key, value, label]) => `<li class="${(shot[key] ?? look[key]) === value ? 'done' : ''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
+  main.innerHTML = heading('YOUR CREATOR STUDIO', 'Photo studio', 'Pose, light, filter and share your own character.') + `
+    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([key,value,label]) => `<li class="${(shot[key]??look[key])===value?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
     <div class="studio-grid">
-      <div class="stage"><div class="viewfinder"><span>INFLUENCA STUDIO</span><span>${esc(shots.frame[shot.frame])}</span></div><canvas id="stage" width="450" height="560" aria-label="Your character wearing the selected outfit"></canvas></div>
-      <section class="wardrobe"><div class="wardrobe-header"><h2>Styling room</h2><span>All items free</span></div>
-      <div class="wardrobe-groups">${Object.keys(wardrobeGroups).map(group => `<button data-action="group" data-id="${group}" aria-pressed="${wardrobeGroup === group}">${group}</button>`).join('')}</div>
-      <div class="categories">${wardrobeGroups[wardrobeGroup].map(key => `<button data-action="category" data-id="${key}" aria-pressed="${lookCategory === key}">${lookLabels[key]}</button>`).join('')}</div>
-      <div class="outfits">${clothes[lookCategory].map(([name, color], index) => `<button data-action="outfit" data-id="${index}" aria-pressed="${look[lookCategory] === index}"><i style="--swatch:${color}"></i>${name}</button>`).join('')}</div>
+      <div class="stage"><div class="viewfinder"><span>INFLUENCA STUDIO</span><span>${esc(shots.frame[shot.frame])}</span></div><canvas id="stage" width="900" height="1120" aria-label="Your 3D character in the photo studio"></canvas><p class="render-note" id="render-note" hidden>3D is unavailable on this browser; using the original drawing.</p></div>
+      <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
+      <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
+      ${['scene','car'].map(key => `<label>${lookLabels[key]}<select data-set="${key}">${clothes[key].map(([name],index)=>`<option value="${index}" ${look[key]===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`).join('')}
+      <label>Lighting<select data-style="light">${lightPresets.map(v=>`<option ${photoStyle.light===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label></div>
+      <div class="photo-tools"><h3>Filters</h3><div class="filter-strip">${photoFilters.map(v=>`<button class="filter-choice" data-action="filter" data-id="${esc(v)}" aria-pressed="${v===photoStyle.filter}"><span style="--filter-preview:${photoFilterPreview[v]??'#ddd3e0'}"></span>${esc(v)}</button>`).join('')}</div>
+      <h3>Effects</h3><div class="effect-strip">${photoEffects.map(v=>`<button data-action="effect" data-id="${esc(v)}" aria-pressed="${v===photoStyle.effect}">${esc(v)}</button>`).join('')}</div></div>
       </section>
     </div>
-    <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key === 'pose' ? 'Pose' : 'Framing'}<select data-shot="${key}">${options.map((option, index) => `<option value="${index}" ${shot[key] === index ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}<label class="extra-control">Extra <output id="extra-label">${clothes.extra[look.extra][0]}</output><input type="range" data-extra min="0" max="3" step="1" value="${look.extra}" aria-label="Extra" aria-valuetext="${clothes.extra[look.extra][0]}"></label></div>
     <div class="capture-actions"><button class="primary" data-action="photo">${icon('studio')} Take photo</button><button class="secondary" data-action="clip">${icon('clip')} Record clip</button></div>`;
   updateStage();
 }
+const photoFilterPreview = { Original:'#f1d9e8', Gloss:'#ffaabd', Dream:'#dbc3ff', Editorial:'#8eb9d3', Sunset:'#eaae81', Noir:'#69636d', Vintage:'#d5b39a' };
 
 function updateStage() {
-  draw(document.querySelector('#stage'), look, 0, shot);
+  const stage = main.querySelector('#stage');
+  const rendered3d = drawPhoto(stage, look, 0, shot, photoStyle);
+  const note = main.querySelector('#render-note');
+  if (note) note.hidden = rendered3d;
 }
 
-main.addEventListener('input', event => {
-  if (!event.target.matches('[data-extra]') || recording || lookWriting) return;
-  const extra = Number(event.target.value);
-  const label = clothes.extra[extra][0];
-  event.target.setAttribute('aria-valuetext', label);
-  main.querySelector('#extra-label').value = label;
-  draw(document.querySelector('#stage'), { ...look, extra }, 0, shot);
-});
-
 main.addEventListener('change', async event => {
-  if (event.target.matches('[data-extra]')) {
-    if (recording || lookWriting) return;
-    const next = { ...look, extra: Number(event.target.value) };
-    lookWriting = true;
-    event.target.disabled = true;
-    try {
-      await write('look', next);
-      look = next;
-    } catch (error) {
-      announce(error.message);
-    } finally {
-      lookWriting = false;
-      if (page === 'studio') {
-        renderStudio();
-        main.querySelector('[data-extra]').focus();
-      }
-    }
-    return;
+  if (recording || lookWriting || page !== 'studio') return;
+  const { shot: key, set, style } = event.target.dataset;
+  if (Object.hasOwn(shots,key)) {
+    shot[key] = Number(event.target.value);
+    renderStudio();
+    main.querySelector('select[data-shot="'+key+'"]')?.focus();
+  } else if (set && ['scene','car'].includes(set)) {
+    const next = { ...look, [set]:Number(event.target.value) };
+    lookWriting=true;
+    try { await write('look',next); look=next; }
+    catch(error){ announce(error.message); }
+    finally { lookWriting=false; renderStudio(); main.querySelector('select[data-set="'+set+'"]')?.focus(); }
+  } else if (style === 'light' && lightPresets.includes(event.target.value)) {
+    photoStyle.light=event.target.value; updateStage();
   }
-  const key = event.target.dataset.shot;
-  if (!Object.hasOwn(shots, key) || recording) return;
-  const focus = 'select[data-shot="' + key + '"]';
-  shot[key] = Number(event.target.value);
-  renderStudio();
-  main.querySelector(focus).focus();
 });
 
 function modal(title, contents) {
@@ -281,27 +300,28 @@ function modal(title, contents) {
   if (!dialog.open) dialog.showModal();
 }
 
-function composer(blob) {
-  const url = URL.createObjectURL(blob);
-  const brief = shootBrief && !state.entered ? state.brief.id : undefined;
-  draft = { blob, url, brief, shot: { ...shot } };
-  const preview = blob.type.startsWith('video/')
-    ? `<video class="preview" src="${url}" controls playsinline></video>`
-    : `<img class="preview" src="${url}" alt="Post preview">`;
-  modal(brief ? 'Submit editorial' : 'New post', `${preview}<form data-submit="publish">
-    <label>Caption<textarea name="caption" maxlength="500" placeholder="Tell us about the look"></textarea></label>
-    <label>Location<input name="location" maxlength="60" value="${clothes.scene[look.scene][0]}"></label>
-    <button class="primary">${brief ? 'Enter daily brief' : 'Publish post'}</button></form>`);
+function composer(kind) {
+  const brief=shootBrief && !state.entered ? state.brief.id : undefined;
+  draft={kind,brief,look:{...look},shot:{...shot},style:{...photoStyle}};
+  modal(brief?'Submit editorial':'New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="900" height="1120" aria-label="Your in-game photo"></canvas>
+    <form data-submit="publish"><label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
+    <p class="muted">${esc(clothes.scene[look.scene][0])} · ${kind==='clip'?'Animated style clip':'Fashion photo'}</p><button class="primary">${brief?'Enter daily brief':'Publish game post'}</button></form>`);
+  const canvas=dialog.querySelector('#draft-preview');
+  drawPhoto(canvas,draft.look,0,draft.shot,draft.style);
+  if(kind==='clip'){
+    const current=draft,start=performance.now();
+    const frame=now=>{if(draft!==current||!canvas.isConnected)return;drawPhoto(canvas,current.look,((now-start)%2600)/1000,current.shot,current.style);requestAnimationFrame(frame);};
+    requestAnimationFrame(frame);
+  }
 }
 
 function commentDialog(id) {
   const post = state.posts.find(item => item.id === id);
   if (!post) return;
-  modal('Comments', `<div class="comments">${post.comments.map(comment => `<p><b>@${esc(comment.handle)}</b> ${esc(comment.text)}</p>`).join('') || '<p class="muted">Be the first to comment.</p>'}</div><form data-submit="comment" data-id="${esc(id)}"><label>Add a comment<input name="text" required maxlength="360"></label><button class="primary">Post comment</button></form>`);
+  modal('Comments', `<div class="comments">${post.comments.map(comment=>`<p><b>@${esc(comment.handle)}</b> ${esc(comment.text)}</p>`).join('')||'<p class="muted">Be the first to send a kind comment.</p>'}</div><form data-submit="comment" data-id="${esc(id)}"><label>Choose a friendly comment<select name="choice">${commentChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label><button class="primary">Send comment</button></form>`);
 }
 
 dialog.addEventListener('close', () => {
-  if (draft) URL.revokeObjectURL(draft.url);
   draft = undefined;
 });
 
@@ -333,7 +353,7 @@ document.addEventListener('click', async event => {
         modal(id === 'followers' ? 'Followers' : 'Following', people.map(creatorRow).join('') || '<p class="muted">Nobody here yet.</p>');
         break;
       }
-      case 'feed': feed = id; await refresh(); break;
+      case 'feed': feed = 'following'; await refresh(); break;
       case 'follow':
         await write('follow', { target: id, active: !profileFor(id).followed });
         if (dialog.open) dialog.close();
@@ -357,43 +377,34 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'comments': commentDialog(id); break;
-      case 'edit':
-        modal('Edit profile', `<form data-submit="profile"><label>Name<input name="name" maxlength="36" value="${esc(state.me.name)}" required></label><label>Handle<input name="handle" minlength="3" maxlength="24" value="${esc(state.me.handle)}" required></label><label>Bio<textarea name="bio" maxlength="160">${esc(state.me.bio)}</textarea></label><button class="primary">Save profile</button></form>`);
+      case 'edit': {
+        const [first,last]=state.me.name.split(' ');
+        const options=(list,chosen)=>list.map((v,i)=>`<option value="${i}" ${v===chosen?'selected':''}>${esc(v)}</option>`).join('');
+        modal('Create your character name', `<form data-submit="profile"><label>First name<select name="first">${options(firstNames,first)}</select></label><label>Last name<select name="last">${options(lastNames,last)}</select></label><label>About me<select name="bio">${options(bioChoices,state.me.bio)}</select></label><p class="muted">Your handle is automatically generated from your character name. No personal information is needed.</p><button class="primary">Save profile</button></form>`);
         break;
-      case 'group': wardrobeGroup = id; [lookCategory] = wardrobeGroups[id]; renderStudio(); break;
-      case 'category': lookCategory = id; renderStudio(); break;
+      }
+      case 'play-recipe': await playRecipe(id); break;
+      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; wardrobeGroup = id; [lookCategory] = wardrobeGroups[id]; renderProfile(); break;
+      case 'category': if (page !== 'profile' || profileId && profileId !== state.me.id) break; lookCategory = id; renderProfile(); break;
+      case 'filter': if (page==='studio' && photoFilters.includes(id)) { photoStyle.filter=id; renderStudio(); main.querySelector('[data-action=filter][aria-pressed=true]')?.focus(); } break;
+      case 'effect': if (page==='studio' && photoEffects.includes(id)) { photoStyle.effect=id; renderStudio(); main.querySelector('[data-action=effect][aria-pressed=true]')?.focus(); } break;
       case 'outfit': {
+        if (page !== 'profile' || profileId && profileId !== state.me.id) break;
         const nextLook = { ...look, [lookCategory]: Number(id) };
         recording = true;
         try {
           await write('look', nextLook);
           look = nextLook;
-          renderStudio();
-          main.querySelector('[data-action=outfit][data-id="' + id + '"]').focus();
+          state.me.look = { ...nextLook };
+          renderProfile();
+          main.querySelector('[data-action=outfit][data-id="' + id + '"]')?.focus();
         } finally {
           recording = false;
         }
         break;
       }
-      case 'photo': {
-        const image = await new Promise(resolve => document.querySelector('#stage').toBlob(resolve, 'image/png'));
-        if (!image) throw new Error('Could not capture your photo.');
-        composer(image);
-        break;
-      }
-      case 'clip': {
-        recording = true;
-        button.textContent = 'Recording…';
-        try {
-          const video = await captureClip(document.querySelector('#stage'), look, shot);
-          if (!video.size) throw new Error('No frames were recorded. Try again.');
-          composer(video);
-        } finally {
-          recording = false;
-          renderStudio();
-        }
-        break;
-      }
+      case 'photo': composer('photo'); break;
+      case 'clip': composer('clip'); break;
       case 'delete':
         modal('Delete this post?', `<form data-submit="delete" data-id="${esc(id)}"><p>This removes the post and its comments from the feed.</p><button class="primary">Delete post</button></form>`);
         break;
@@ -416,18 +427,18 @@ dialog.addEventListener('submit', async event => {
   button.disabled = true;
   try {
     if (form.dataset.submit === 'publish') {
-      if (draft.brief) Object.assign(data, { brief: draft.brief, ...draft.shot });
-      const result = await api('post?' + new URLSearchParams(data), { method: 'POST', headers: { 'Content-Type': draft.blob.type }, body: draft.blob });
+      const payload = {caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light), ...(draft.brief?{brief:draft.brief}:{})};
+      const result = await write('post', payload);
       dialog.close();
-      feed = 'all';
+      feed = 'following';
       await navigate(result.score === undefined ? 'home' : 'star');
       announce(result.score === undefined ? 'Post published.' : 'Editorial submitted · ' + result.score + '/100');
     } else if (form.dataset.submit === 'comment') {
-      await write('comment', { post: form.dataset.id, text: data.text });
+      await write('comment', { post: form.dataset.id, choice:Number(data.choice) });
       await refresh();
       commentDialog(form.dataset.id);
     } else {
-      await write(form.dataset.submit, form.dataset.submit === 'delete' ? { post: form.dataset.id } : data);
+      await write(form.dataset.submit, form.dataset.submit === 'delete' ? { post: form.dataset.id } : form.dataset.submit==='profile'?{first:Number(data.first),last:Number(data.last),bio:Number(data.bio)}:data);
       dialog.close();
       await refresh();
     }

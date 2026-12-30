@@ -5,8 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createGame } from '../server.mjs';
+import { defaultLook,defaultShot } from '../public/studio.js';
+import { commentChoices,captionChoices,nameFor,photoFilters } from '../public/safe-content.js';
 
-test('creators share posts, follows and reactions across sessions and server restarts', async () => {
+test('curated profiles, following-only game recipes and friendly reactions survive restarts without uploads or free text', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'influenca-test-'));
   const filename = join(directory, 'game.sqlite');
   let server;
@@ -37,22 +39,31 @@ test('creators share posts, follows and reactions across sessions and server res
     const bob = await player();
     const alter = (person, action, body) => request('/api/' + action, { cookie: person.cookie, body });
     assert.notEqual(alice.id, bob.id);
-    assert.equal((await alter(alice, 'profile', { name: 'Alice', handle: 'alice', bio: 'Studio days' })).status, 200);
-    assert.equal((await alter(bob, 'profile', { name: 'Bob', handle: 'alice', bio: '' })).status, 409);
-
-    const clip = Buffer.alloc(600_000);
-    clip.set([0x1a, 0x45, 0xdf, 0xa3]);
-    clip.set([42, 24], 524_287);
-    const creation = await request('/api/post?caption=Studio%20day', { cookie: alice.cookie, type: 'video/webm', body: clip });
-    assert.equal(creation.status, 201);
-    const { id } = await creation.json();
-
+    assert.equal((await alter(alice,'profile',{first:3,last:4,bio:2})).status,200);
+    assert.equal((await alter(bob,'profile',{first:3,last:4,bio:2})).status,200);
+    assert.equal((await alter(bob,'profile',{name:'arbitrary name',handle:'privatecontact',bio:'free text'})).status,400);
+    const stateA=await (await request('/api/state',alice)).json();
+    const stateB=await (await request('/api/state',bob)).json();
+    assert.equal(stateA.me.name,nameFor(3,4));
+    assert.notEqual(stateA.me.handle,stateB.me.handle);
+    assert.equal(stateA.posts.length,0,'following-only feed starts empty');
+    const recipe={kind:'clip',look:defaultLook,shot:defaultShot,filter:1,effect:1,light:0,caption:3};
+    assert.equal((await alter(alice,'post',{...recipe,caption:'arbitrary free text'})).status,400);
+    assert.equal((await alter(alice,'post',{...recipe,look:{...defaultLook,skin:'not safe'}})).status,400);
+    const clip=Buffer.from([0x1a,0x45,0xdf,0xa3]);
+    assert.equal((await request('/api/post?caption=arbitrary',{cookie:alice.cookie,type:'video/webm',body:clip})).status,415);
+    const creation=await alter(alice,'post',recipe);
+    assert.equal(creation.status,201);
+    const {id}=await creation.json();
+    assert.equal((await (await request('/api/state?page=all',bob)).json()).posts.length,0,'all/for-you unavailable');
     assert.equal((await alter(bob, 'follow', { target: alice.id, active: true })).status, 200);
     for (const kind of ['like', 'save']) {
       assert.equal((await alter(bob, kind, { post: id, active: true })).status, 200);
       assert.equal((await alter(bob, kind, { post: id, active: true })).status, 200);
     }
-    assert.equal((await alter(bob, 'comment', { post: id, text: 'Great look!' })).status, 200);
+    assert.equal((await alter(bob,'comment',{post:id,text:'arbitrary message'})).status,400);
+    assert.equal((await alter(bob,'comment',{post:id,choice:999})).status,400);
+    assert.equal((await alter(bob,'comment',{post:id,choice:0})).status,200);
     assert.equal((await alter(bob, 'delete', { post: id })).status, 403);
     assert.equal((await request('/api/like', { cookie: bob.cookie, body: { post: id, active: false }, headers: { Origin: 'http://example.test' } })).status, 403);
 
@@ -63,13 +74,14 @@ test('creators share posts, follows and reactions across sessions and server res
     assert.deepEqual(following.posts.map(post => post.id), [id]);
     assert.equal(following.posts[0].likes, 1);
     assert.equal(following.posts[0].saved, 1);
-    assert.equal(following.posts[0].comments[0].text, 'Great look!');
+    assert.equal(following.posts[0].comments[0].text,commentChoices[0]);
+    assert.equal(following.posts[0].caption,captionChoices[3]);
+    assert.equal(following.posts[0].recipe.style.filter,photoFilters[1]);
+    assert.equal(following.posts[0].recipe.kind,'clip');
     const owner = await (await request('/api/state', alice)).json();
     assert.deepEqual(owner.activity.map(item => item.kind).sort(), ['comment', 'follow', 'like']);
 
-    const media = await request('/media/' + id, { headers: { Range: 'bytes=524287-524288' } });
-    assert.equal(media.status, 206);
-    assert.deepEqual([...new Uint8Array(await media.arrayBuffer())], [42, 24]);
+    assert.equal((await request('/media/'+id)).status,404,'arbitrary media endpoint is disabled');
     assert.equal((await alter(alice, 'delete', { post: id })).status, 200);
     assert.equal((await request('/media/' + id)).status, 404);
   } finally {

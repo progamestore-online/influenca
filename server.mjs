@@ -14,6 +14,10 @@ const files = new Map([
   ['/app.js', ['app.js', 'text/javascript']],
   ['/briefs.js', ['briefs.js', 'text/javascript']],
   ['/studio.js', ['studio.js', 'text/javascript']],
+  ['/safe-content.js', ['safe-content.js', 'text/javascript']],
+  ['/render3d.js', ['render3d.js', 'text/javascript']],
+  ['/manifest.webmanifest', ['manifest.webmanifest', 'application/manifest+json']],
+  ['/icon.svg', ['icon.svg', 'image/svg+xml']],
   ...['cherry.jpg', 'gallery.jpg', 'studio.jpg'].map(name => ['/art/' + name, ['art/' + name, 'image/jpeg']]),
 ]);
 

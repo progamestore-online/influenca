@@ -249,7 +249,7 @@ export function draw(canvas, look, time = 0, shot = defaultShot) {
   ctx.restore();
 }
 
-export async function captureClip(canvas, look, shot) {
+export async function captureClip(canvas, look, shot, render = draw) {
   if (!window.MediaRecorder || !canvas.captureStream) throw new Error('Clip capture is unavailable in this browser. You can still take photos.');
   const stream = canvas.captureStream(24);
   const mimeType = ['video/webm', 'video/mp4'].find(type => MediaRecorder.isTypeSupported(type));
@@ -269,12 +269,12 @@ export async function captureClip(canvas, look, shot) {
     const start = performance.now();
     for (let elapsed = 0; elapsed < 2600;) {
       elapsed = await new Promise(resolve => requestAnimationFrame(now => resolve(now - start)));
-      draw(canvas, look, elapsed / 1000, shot);
+      render(canvas, look, elapsed / 1000, shot);
     }
     if (recorder.state !== 'inactive') recorder.stop();
     return await finished;
   } finally {
     stream.getTracks().forEach(track => track.stop());
-    draw(canvas, look, 0, shot);
+    render(canvas, look, 0, shot);
   }
 }
