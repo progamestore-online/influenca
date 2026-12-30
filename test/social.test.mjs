@@ -47,7 +47,9 @@ test('curated profiles, following-only game recipes and friendly reactions survi
     assert.equal(stateA.me.name,nameFor(3,4));
     assert.notEqual(stateA.me.handle,stateB.me.handle);
     assert.equal(stateA.posts.length,0,'following-only feed starts empty');
-    const recipe={kind:'clip',look:defaultLook,shot:defaultShot,filter:1,effect:1,light:0,caption:3};
+    const couture={...defaultLook,top:5,bottom:4,shoes:3,accessory:6,bag:4,car:5};
+    assert.equal((await alter(alice,'look',couture)).status,200);
+    const recipe={kind:'clip',look:couture,shot:defaultShot,filter:1,effect:1,light:0,caption:3};
     assert.equal((await alter(alice,'post',{...recipe,caption:'arbitrary free text'})).status,400);
     assert.equal((await alter(alice,'post',{...recipe,look:{...defaultLook,skin:'not safe'}})).status,400);
     const clip=Buffer.from([0x1a,0x45,0xdf,0xa3]);
@@ -78,6 +80,7 @@ test('curated profiles, following-only game recipes and friendly reactions survi
     assert.equal(following.posts[0].caption,captionChoices[3]);
     assert.equal(following.posts[0].recipe.style.filter,photoFilters[1]);
     assert.equal(following.posts[0].recipe.kind,'clip');
+    assert.deepEqual(following.posts[0].recipe.look,couture);
     const owner = await (await request('/api/state', alice)).json();
     assert.deepEqual(owner.activity.map(item => item.kind).sort(), ['comment', 'follow', 'like']);
 

@@ -267,3 +267,5 @@ body { background: radial-gradient(ellipse at 84% 0%, #f2e5fc, transparent 47rem
 .recipe-media { position:relative; }
 .recipe-media canvas,.recipe-preview { display:block;width:100%;height:auto;background:#f0d9e7; }
 .recipe-play { position:absolute;bottom:12px;right:12px; background:#fffdf6; }
+
+.editorial-look{min-height:44px;width:100%;border:1px solid var(--line);border-radius:9px;background:var(--wash);font-size:12px;font-weight:700;margin:3px 0 8px;}

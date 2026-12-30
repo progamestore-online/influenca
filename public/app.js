@@ -221,7 +221,7 @@ function renderProfile() {
 function profileStyling() {
   return `<section class="wardrobe profile-styling"><div class="wardrobe-header"><div><span class="eyebrow">YOUR CHARACTER</span><h2>Personal style</h2></div><span>All items free</span></div>
     <div class="profile-editor"><div class="stage character-preview"><canvas id="profile-avatar" width="540" height="672" aria-label="Your 3D fashion character"></canvas></div><div>
-    <div class="wardrobe-groups">${Object.keys(wardrobeGroups).map(group => `<button data-action="group" data-id="${group}" aria-pressed="${wardrobeGroup===group}">${group}</button>`).join('')}</div>
+    <button class="subtle editorial-look" data-action="editorial-look">Try cherry editorial look</button><div class="wardrobe-groups">${Object.keys(wardrobeGroups).map(group => `<button data-action="group" data-id="${group}" aria-pressed="${wardrobeGroup===group}">${group}</button>`).join('')}</div>
     <div class="categories">${wardrobeGroups[wardrobeGroup].map(key => `<button data-action="category" data-id="${key}" aria-pressed="${lookCategory===key}">${lookLabels[key]}</button>`).join('')}</div>
     <div class="outfits">${clothes[lookCategory].map(([name,color],index) => `<button data-action="outfit" data-id="${index}" aria-pressed="${look[lookCategory]===index}"><i style="--swatch:${color}"></i>${name}</button>`).join('')}</div>
     <p class="muted profile-note">Changes save to your profile and appear in every new photo.</p></div></div>
@@ -388,16 +388,17 @@ document.addEventListener('click', async event => {
       case 'category': if (page !== 'profile' || profileId && profileId !== state.me.id) break; lookCategory = id; renderProfile(); break;
       case 'filter': if (page==='studio' && photoFilters.includes(id)) { photoStyle.filter=id; renderStudio(); main.querySelector('[data-action=filter][aria-pressed=true]')?.focus(); } break;
       case 'effect': if (page==='studio' && photoEffects.includes(id)) { photoStyle.effect=id; renderStudio(); main.querySelector('[data-action=effect][aria-pressed=true]')?.focus(); } break;
+      case 'editorial-look':
       case 'outfit': {
         if (page !== 'profile' || profileId && profileId !== state.me.id) break;
-        const nextLook = { ...look, [lookCategory]: Number(id) };
+        const nextLook = action==='editorial-look' ? { ...look, top:5, bottom:4, shoes:3, accessory:6, nails:1, bag:4, hairstyle:0, extra:2 } : { ...look, [lookCategory]: Number(id) };
         recording = true;
         try {
           await write('look', nextLook);
           look = nextLook;
           state.me.look = { ...nextLook };
           renderProfile();
-          main.querySelector('[data-action=outfit][data-id="' + id + '"]')?.focus();
+          main.querySelector(action==='editorial-look'?'[data-action=editorial-look]':'[data-action=outfit][data-id="' + id + '"]')?.focus();
         } finally {
           recording = false;
         }

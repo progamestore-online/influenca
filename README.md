@@ -36,4 +36,4 @@ The prompt called for three independently cropped fashion editorials in a styliz
 - `gallery.jpg` shows a creator in oversized cobalt tailoring carrying a silver bag through a sculptural gallery.
 - `studio.jpg` shows a creator in plum couture with glossy nails and gold jewelry in a lilac dressing room.
 
-Player outfits and scenes use original procedural 3D meshes, materials and lighting; unsupported WebGL devices receive the existing 2D fallback. The original illustrations are preserved as curated inspiration rather than generated player photos.
+Player outfits and scenes use original procedural 3D meshes, materials and lighting. The Profile cherry-editorial outfit combines a textured faux-fur coat, cherry appliqués, heart shades, satin skirt and platform boots; all are also individually selectable. A matching rose car is available in Studio. Unsupported WebGL devices receive the existing 2D fallback. The original illustrations are preserved as curated inspiration rather than generated player photos.
