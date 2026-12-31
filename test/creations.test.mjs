@@ -3,7 +3,7 @@ import {createGame} from '../server.mjs';
 import {defaultLook,defaultShot} from '../public/studio.js';
 import {defaultVenue,designSlots} from '../public/creations.js';
 test('two guest-created brands and photo venues are discoverable but only contain approved recipes',async()=>{
- const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
+ const server=createGame(':memory:',{allowLegacyVenueAuthoring:true}).listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
  const guest=async()=>{const r=await fetch(base+'/api/state');return{cookie:r.headers.get('set-cookie').split(';')[0],state:await r.json()};};
  async function call(g,action,payload){return fetch(base+'/api/'+action,{method:payload?'POST':'GET',headers:{Cookie:g.cookie,...(payload?{Origin:base,'Content-Type':'application/json'}:{})},body:payload?JSON.stringify(payload):undefined});}
  const data=async(g,action,payload,status=200)=>{const r=await call(g,action,payload);assert.equal(r.status,status);return r.json();};

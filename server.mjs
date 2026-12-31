@@ -23,7 +23,7 @@ const files = new Map([
   ...['cherry.jpg', 'gallery.jpg', 'studio.jpg'].map(name => ['/art/' + name, ['art/' + name, 'image/jpeg']]),
 ]);
 
-export function createGame(filename = resolve(root, 'data/game.sqlite')) {
+export function createGame(filename = resolve(root, 'data/game.sqlite'),options={}) {
   if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true });
   const db = new DatabaseSync(filename);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
@@ -40,7 +40,7 @@ export function createGame(filename = resolve(root, 'data/game.sqlite')) {
         throw error;
       }
     },
-  });
+  },options);
   async function serve(req, res) {
     const url = new URL(req.url, 'http://' + req.headers.host);
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/')) {

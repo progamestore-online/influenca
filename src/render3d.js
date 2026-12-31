@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {makeTop,makeSleeve,makeSkirt} from './garments.js';
+import {authoredVenue,renderCreatorInterior,interiorSharedGeometries} from './creator-interiors.js';
 import {venueOptions,normalizeVenue} from '../public/creations.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, draw as drawFlat } from '../public/studio.js';
@@ -571,7 +572,7 @@ function getRenderer(){
 }
 function makeScene(look,shot,style){
  const scene=new THREE.Scene();scene.background=new THREE.Color('#f6dce8');scene.environment=envMap;scene.environmentIntensity=.65;
- const venue=normalizeVenue(style.venue);if(venue)createVenueSet(scene,venue);else createSet(scene,look);const doll=createCharacter(scene,look,shot);if(style.emptyVenue)doll.visible=false;
+ const ownerScene=authoredVenue(style.venueAsset),venue=normalizeVenue(style.venue);if(ownerScene)renderCreatorInterior(scene,ownerScene);else if(venue)createVenueSet(scene,venue);else createSet(scene,look);const doll=createCharacter(scene,look,shot);if(style.emptyVenue)doll.visible=false;
  const hemi=new THREE.HemisphereLight('#fff5ef','#a99b94',.75);scene.add(hemi);
  const lightSettings={Editorial:['#fff0df','#eadffc',2.6], 'Golden hour':['#ffc592','#f7bdd2',3.5], 'Soft pink':['#ffd4e8','#d8bbff',3.3],Runway:['#ffffff','#c6dbff',4.0],Moody:['#f9b8dc','#9c98ff',2.1]};
  const [keyColor,rimColor,intensity]=lightSettings[style.light]??lightSettings.Editorial;
@@ -583,11 +584,11 @@ function makeScene(look,shot,style){
  else if(shot.frame===2){cam.position.set(.15,2.32*h,2.75*h);cam.lookAt(0,2.23*h,0);}
  else if(shot.frame===1){cam.position.set(.18,2.1*h,6.5*h);cam.lookAt(0,1.7*h,-.1);}
  else {cam.position.set(.16,1.94*h,5.18*h);cam.lookAt(0,1.68*h,.01);}
- return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,Boolean(style.emptyVenue)]),base:doll.rotation.y};
+ return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,Boolean(style.emptyVenue)]),base:doll.rotation.y};
 }
 function disposeBundle(){
  if(!bundle)return;
- const materials=new Set(),geos=new Set(Object.values(geometry));
+ const materials=new Set(),geos=new Set([...Object.values(geometry),...interiorSharedGeometries]);
  bundle.scene.traverse(o=>{if(o.isLight&&o.shadow)o.shadow.dispose();if(o.isInstancedMesh)o.dispose();if(o.isMesh){if(!geos.has(o.geometry))o.geometry.dispose();materials.add(o.material);}});
  materials.forEach(m=>{if(m.map&&m.map!==plushTexture)m.map.dispose();m.dispose();});if(bundle.scene.background?.isTexture)bundle.scene.background.dispose();bundle=null;
 }
@@ -666,9 +667,12 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
  if(!canvas)return false;
  const look={...defaultLook,...input};
  const cleanStyle={filter:'Original',effect:'None',light:'Editorial',...style};
+ if(cleanStyle.venueAsset&&!authoredVenue(cleanStyle.venueAsset)){
+   const c=canvas.getContext('2d');c.fillStyle='#e9dce8';c.fillRect(0,0,canvas.width,canvas.height);c.fillStyle='#6d526d';c.font='20px sans-serif';c.textAlign='center';c.fillText('Venue unavailable',canvas.width/2,canvas.height/2);return false;
+ }
  try {
   if(failed)throw new Error('3D unavailable');
-  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,Boolean(cleanStyle.emptyVenue)]);
+  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,cleanStyle.venueAsset??null,Boolean(cleanStyle.emptyVenue)]);
   if(!bundle||bundle.key!==key){disposeBundle();bundle=makeScene(look,shot,cleanStyle);}
   if(r.domElement.width!==canvas.width||r.domElement.height!==canvas.height){r.setSize(canvas.width,canvas.height,false);}
   bundle.cam.aspect=canvas.width/canvas.height;bundle.cam.updateProjectionMatrix();

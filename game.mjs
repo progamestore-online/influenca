@@ -1,8 +1,10 @@
 import { Buffer } from 'node:buffer';
+import creatorVenues from './public/creator-venues.json' with {type:'json'};
+import {latestVenueAssets,sceneName,VENUE_SCHEMA,validateVenueManifest} from './public/venue-assets.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { clothes, defaultLook, shots, advancedLookKeys, shapeControls, expressionControls, shapeNeutral, shopItems, shopPrice, itemKey, poseControls, legacyPoseKeys, neutralPose, motions } from './public/studio.js';
 import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
-import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName } from './public/creations.js';
+import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
 
 const demoCreators = [
@@ -49,7 +51,9 @@ function field(value, length, required = false) {
 }
 
 
-export function gameApi(db) {
+export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
+  if(!validateVenueManifest(creatorVenues))throw new Error('Invalid creator venue manifest');
+  const creatorAssets=latestVenueAssets(creatorVenues),creatorAssetById=new Map(creatorAssets.map(a=>[a.id,a]));
   db.exec(`
     CREATE TABLE IF NOT EXISTS wardrobe_purchases (
       player TEXT NOT NULL REFERENCES profiles(id), slot TEXT NOT NULL, item INTEGER NOT NULL, price INTEGER NOT NULL,
@@ -155,9 +159,12 @@ export function gameApi(db) {
     if(!row)return null;
     return {id:row.id,name:brandName(row.first,row.last),first:row.first,last:row.last,style:row.style,mine:row.owner===player};
   }
+  function publicCreatorVenue(asset){
+    return {id:asset.id,name:sceneName(asset),design:defaultVenue,mine:false,creator:true,asset:{schema:VENUE_SCHEMA,id:asset.id,revision:asset.revision}};
+  }
   function publicVenue(row,player){
     if(!row)return null;
-    return {id:row.id,name:venueName(row.first,row.last),first:row.first,last:row.last,design:JSON.parse(row.design),mine:row.owner===player};
+    return {id:row.id,name:venueName(row.first,row.last),first:row.first,last:row.last,design:JSON.parse(row.design),mine:allowLegacyVenueAuthoring&&row.owner===player};
   }
   function publicItem(row){
     const raw=JSON.parse(row.design),design=normalizeDesign(row.slot,raw)??raw;
@@ -178,7 +185,7 @@ export function gameApi(db) {
         const group=byBrand.get(row.brand)??[];if(group.length<12)group.push(publicItem(row));byBrand.set(row.brand,group);
       }
     }
-    return {brands:brands.map(row=>({...publicBrand(row,player),items:byBrand.get(row.id)??[]})),venues:venues.map(row=>publicVenue(row,player)),worn:wornItems(player,look)};
+    return {brands:brands.map(row=>({...publicBrand(row,player),items:byBrand.get(row.id)??[]})),venues:[...creatorAssets.map(publicCreatorVenue),...venues.map(row=>publicVenue(row,player))].sort((a,b)=>Number(b.id===selectedVenue)-Number(a.id===selectedVenue)),worn:wornItems(player,look)};
   }
   function snapshot(player, page, target, selectedVenue) {
     const profiles = db.prepare(`
@@ -331,8 +338,14 @@ export function gameApi(db) {
       const style = {filter:choose(photoFilters,data.filter),effect:choose(photoEffects,data.effect),light:choose(lightPresets,data.light)};
       if (data.kind!=='photo' && data.kind!=='clip') fail(400,'Choose a photo or clip.');
       const caption=choose(captionChoices,data.caption);
-      const venue=data.venue===undefined||data.venue===null?null:db.prepare('SELECT * FROM photo_venues WHERE id=?').get(typeof data.venue==='string'&&data.venue.length<=60?data.venue:'');
-      if(data.venue!==undefined&&data.venue!==null&&!venue)fail(404,'Venue unavailable.');
+      const creatorVenue=typeof data.venue==='string'?creatorAssetById.get(data.venue):undefined;
+      const venue=creatorVenue||data.venue===undefined||data.venue===null?null:db.prepare('SELECT * FROM photo_venues WHERE id=?').get(typeof data.venue==='string'&&data.venue.length<=60?data.venue:'');
+      if(data.venue!==undefined&&data.venue!==null&&!venue&&!creatorVenue)fail(404,'Venue unavailable.');
+      if(creatorVenue){
+        const expected=data.venueAsset;
+        if(!expected||expected.id!==creatorVenue.id||expected.schema!==VENUE_SCHEMA||expected.revision!==creatorVenue.revision)fail(409,'The venue changed; take another picture.');
+        style.venueAsset={schema:VENUE_SCHEMA,id:creatorVenue.id,revision:creatorVenue.revision};
+      }
       // Freeze the chosen venue and actual equipped item tags. Never trust client tags or artwork.
       if(venue){
         const snapshot=publicVenue(venue,player);
@@ -343,18 +356,18 @@ export function gameApi(db) {
         style.venue=snapshot.design;
       }
       const tags=data.tagItems===true?wornItems(player,look).map(({id,brand,name,brandName})=>({id,brand,name,brandName})):[];
-      const recipe={look,shot,style,kind:data.kind,...(venue?{venue:{id:venue.id,name:venueName(venue.first,venue.last)}}:{}),...(tags.length?{tags}:{})};
+      const recipe={look,shot,style,kind:data.kind,...(creatorVenue?{venue:{id:creatorVenue.id,name:sceneName(creatorVenue)}}:venue?{venue:{id:venue.id,name:venueName(venue.first,venue.last)}}:{}),...(tags.length?{tags}:{})};
       const id=randomUUID();
       const brief=currentBrief();
       let score;
       if (data.brief!==undefined) {
         if(data.brief!==brief.id)fail(409,'The brief has closed. Open today’s brief and try again.');
-        score=scoreBrief(brief,look,shot,Boolean(venue));
+        score=scoreBrief(brief,look,shot,Boolean(venue||creatorVenue));
         if(score===0)fail(400,'Match at least one brief requirement to enter.');
       }
       db.transaction(()=>{
         if(score!==undefined&&db.prepare('SELECT 1 FROM brief_rewards WHERE day=? AND player=?').get(brief.id,player))fail(409,'You’ve already entered today’s brief.');
-        db.prepare('INSERT INTO posts(id,author,caption,location,type,created) VALUES (?,?,?,?,?,?)').run(id,player,caption,venue?venueName(venue.first,venue.last):clothes.scene[look.scene][0],data.kind==='clip'?'video/game-recipe':'image/game-recipe',Date.now());
+        db.prepare('INSERT INTO posts(id,author,caption,location,type,created) VALUES (?,?,?,?,?,?)').run(id,player,caption,creatorVenue?sceneName(creatorVenue):venue?venueName(venue.first,venue.last):clothes.scene[look.scene][0],data.kind==='clip'?'video/game-recipe':'image/game-recipe',Date.now());
         db.prepare('INSERT INTO post_recipes(post,recipe) VALUES (?,?)').run(id,JSON.stringify(recipe));
         if(score!==undefined){
           const submitted=Date.now();
@@ -433,6 +446,7 @@ export function gameApi(db) {
         return json(res,{ok:true});
       }
       case 'save-venue': {
+        if(!allowLegacyVenueAuthoring)fail(403,'Venues are published by the game creator.');
         const {first,last}=data,design=normalizeVenue(data.design);
         if(!validIndex(venueWords,first)||!validIndex(venueEndings,last)||!design)fail(400,'Choose an approved option.');
         const old=db.prepare('SELECT id FROM photo_venues WHERE owner=?').get(player),id=old?.id??randomUUID();

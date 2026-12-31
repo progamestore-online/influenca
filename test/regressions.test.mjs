@@ -7,7 +7,7 @@ import { defaultLook, defaultShot } from '../public/studio.js';
 import { defaultVenue } from '../public/creations.js';
 import { briefs,scoreBrief } from '../public/briefs.js';
 test('deleting a daily post preserves its earned coins, career score and once-per-day entry; double submits are idempotent',async()=>{
- const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
+ const server=createGame(':memory:',{allowLegacyVenueAuthoring:true}).listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
  async function guest(){let r=await fetch(base+'/api/state');return {cookie:r.headers.get('set-cookie').split(';')[0],state:await r.json()};}
  async function call(g,action,data,status=200){let r=await fetch(base+'/api/'+action,{method:data?'POST':'GET',headers:{Cookie:g.cookie,...(data?{Origin:base,'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});assert.equal(r.status,status,action);return r.json();}
  try{
@@ -33,7 +33,7 @@ test('deleting a daily post preserves its earned coins, career score and once-pe
  }finally{await new Promise(r=>server.close(r));}
 });
 test('older tagged venues stay selected in Studio; a venue change cannot replace the captured recipe',async()=>{
- const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
+ const server=createGame(':memory:',{allowLegacyVenueAuthoring:true}).listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
  async function guest(){let r=await fetch(base+'/api/state');return {cookie:r.headers.get('set-cookie').split(';')[0],state:await r.json()};}
  async function call(g,action,data,status=200){let r=await fetch(base+'/api/'+action,{method:data?'POST':'GET',headers:{Cookie:g.cookie,...(data?{Origin:base,'Content-Type':'application/json'}:{})},body:data?JSON.stringify(data):undefined});assert.equal(r.status,status,action);return r.json();}
  try{
