@@ -165,7 +165,33 @@ export function makeSkirt(parent,mat,trim,{length=.42,flare=0,fold=0,kind=3}={})
  edge(parent,trim,g,0,sides,.007);
  const bandGeometry=clothGeometry([[waist+.015,.208,.160,0],[waist-.031,.217,.166,0]],{rows:4,sides,folds:0});
  shell(parent,bandGeometry,trim);
+ // A narrow turned hem follows the final two rings as the skirt drapes.
+ // It is a separate surface so it can use the existing trim material without
+ // changing the silhouette or the leg-clearance calculation.
+ const hemPositions=new Float32Array((sides+1)*2*3),hemIndices=[];
+ for(let col=0;col<sides;col++){const a=col,b=col+sides+1;hemIndices.push(a,a+1,b,a+1,b+1,b);}
+ const hemGeometry=new THREE.BufferGeometry();
+ hemGeometry.setAttribute('position',new THREE.BufferAttribute(hemPositions,3));hemGeometry.setIndex(hemIndices);
+ const hemMesh=shell(parent,hemGeometry,trim);hemMesh.name='skirt-hem';
  const base=new Float32Array(g.attributes.position.array),p=g.attributes.position;
+ function updateHem(){
+  const hp=hemGeometry.attributes.position;
+  for(let col=0;col<=sides;col++){
+   const last=rows*(sides+1)+col,previous=last-sides-1;
+   for(let axis=0;axis<3;axis++){
+    const end=p.array[last*3+axis],above=p.array[previous*3+axis];
+    hp.array[col*3+axis]=mix(end,above,.55);
+    hp.array[((sides+1)+col)*3+axis]=end;
+   }
+   // Lift the facing slightly above the cloth to avoid depth fighting.
+   for(const index of [col,sides+1+col]){
+    const x=hp.getX(index),z=hp.getZ(index),radius=Math.hypot(x,z)||1;
+    hp.setX(index,x+.0015*x/radius);hp.setZ(index,z+.0015*z/radius);
+   }
+  }
+  hp.needsUpdate=true;hemGeometry.computeVertexNormals();hemGeometry.computeBoundingSphere();
+ }
+ updateHem();
  const directions=Array.from({length:sides+1},(_,i)=>[Math.sin(i%sides/sides*TAU),Math.cos(i%sides/sides*TAU)]);
  const hips=[{x:-.118,y:1.58,z:0},{x:.118,y:1.58,z:0}];
  function legSection(y,hip,knee,ankle){
@@ -195,7 +221,7 @@ export function makeSkirt(parent,mat,trim,{length=.42,flare=0,fold=0,kind=3}={})
      p.setXYZ(index,x+dx*drape,base[index*3+1],z+dz*drape);
     }
    }
-   p.needsUpdate=true;clothNormals(g,rows,sides);g.computeBoundingSphere();
+   p.needsUpdate=true;clothNormals(g,rows,sides);g.computeBoundingSphere();updateHem();
  }};
 }
 

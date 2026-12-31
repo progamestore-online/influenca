@@ -62,6 +62,23 @@ test('skirt cuts have distinct hems and flex to both sides of the pose without a
  skirt.update(...neutral);
  assert.deepEqual(position.array,baseline);
 });
+test('skirt hem follows the deformed cloth and returns with the pose',()=>{
+ const parent=new THREE.Group(),material=new THREE.MeshStandardMaterial();
+ const skirt=makeSkirt(parent,material,material,{kind:5,length:.7});
+ const hem=parent.getObjectByName('skirt-hem'),p=hem.geometry.attributes.position;
+ const neutral=[new THREE.Vector3(-.14,.91,-.024),new THREE.Vector3(.14,.91,.024)];
+ skirt.update(...neutral);const baseline=new Float32Array(p.array);
+ skirt.update(new THREE.Vector3(-.37,1.13,-.34),new THREE.Vector3(.43,1.09,.40));
+ assert.notDeepEqual(p.array,baseline);
+ const cloth=skirt.mesh.geometry.attributes.position;
+ for(let col=0;col<=96;col++){
+  const h=97+col,c=34*97+col;
+  assert.ok(Math.abs(p.getY(h)-cloth.getY(c))<1e-6);
+  assert.ok(Math.hypot(p.getX(h)-cloth.getX(c),p.getZ(h)-cloth.getZ(c))<.002);
+ }
+ assert.ok(Array.from(p.array).every(Number.isFinite));
+ skirt.update(...neutral);assert.deepEqual(p.array,baseline);
+});
 test('brand garment shaping is finite validated and old designs gain neutral defaults',()=>{
  const old=Object.fromEntries(designSlots.top.filter(key=>!Object.hasOwn(shapeControls,key)).map(key=>[key,0]));
  const next=normalizeDesign('top',old);assert.equal(next.topFitMorph,10);
