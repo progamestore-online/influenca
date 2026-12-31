@@ -10,7 +10,7 @@ const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'lis
 const url='http://127.0.0.1:'+server.address().port,dir=await mkdtemp(join(tmpdir(),'influenca-browser-'));
 const probe=createServer().listen(0,'127.0.0.1');await once(probe,'listening');const port=probe.address().port;await new Promise(r=>probe.close(r));
 const binary=process.env.CHROME_BIN??(process.platform==='win32'?'C:/Program Files/Google/Chrome/Application/chrome.exe':'chromium');
-const chrome=spawn(binary,['--headless=new','--no-sandbox','--disable-gpu','--remote-debugging-port='+port,'--user-data-dir='+dir,'about:blank'],{stdio:'ignore'});
+const chrome=spawn(binary,['--headless=new','--no-sandbox','--remote-debugging-port='+port,'--user-data-dir='+dir,'about:blank'],{stdio:'ignore'});
 let ws;
 try{
  let pages;for(let i=0;i<100;i++){try{pages=await (await fetch('http://127.0.0.1:'+port+'/json')).json();break;}catch{await new Promise(r=>setTimeout(r,100));}}
@@ -20,13 +20,66 @@ try{
  const send=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
  const evalJs=async expression=>{const r=await send('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(JSON.stringify(r.exceptionDetails));return r.result.value;};
  const wait=async expression=>{for(let i=0;i<100;i++){if(await evalJs(expression))return;await new Promise(r=>setTimeout(r,100));}throw Error('Timed out: '+expression);};
+ const select=async(selector,value)=>evalJs(`(()=>{const s=document.querySelector(${JSON.stringify(selector)});s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+ const mode=name=>evalJs(`document.querySelector('[data-action=editor-mode][data-id="${name}"]').click()`);
+ const focus=()=>evalJs("document.querySelector('#profile-avatar').dataset.focus");
+ const expectFocus=async value=>{if(await focus()!==value)throw Error('Expected framing '+value);};
+ await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
  for(const width of [320,390]){
   await send('Emulation.setDeviceMetricsOverride',{width,height:800,deviceScaleFactor:1,mobile:true});await send('Page.navigate',{url});
   await wait("!!document.querySelector('[data-action=page][data-id=profile]')");
   if(width===320)await evalJs("(async()=>{const s=await (await fetch('/api/state')).json();localStorage.setItem('influenca.looks.'+s.me.id,JSON.stringify([{...s.me.look,top:1}]));})()");
   await evalJs("document.querySelector('[data-action=page][data-id=profile]').click()");
   await wait("!!document.querySelector('[data-wardrobe-group]')");
-  await evalJs("(()=>{const s=document.querySelector('[data-wardrobe-group]');s.value='My looks';s.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  await wait("document.querySelector('#profile-avatar')?.dataset.renderFinish==='natural'");
+  await expectFocus('full');
+  if(await evalJs("Math.min(...Array.from(document.querySelectorAll('.editor-modes button'), b=>b.getBoundingClientRect().height))")<44)throw Error('Editor mode target is under 44px');
+  await evalJs(`(()=>{
+   const original=window.fetch;window.lookWrites=0;
+   window.fetch=async(input,options)=>{
+    if(input==='/api/look'&&options?.method==='POST'){
+     window.lookWrites++;
+     if(window.lookWrites===1)await new Promise(resolve=>setTimeout(resolve,600));
+    }
+    return original(input,options);
+   };
+  })()`);
+  await mode('Character');
+  await select('[data-wardrobe-group]','Face');
+  await expectFocus('face');
+  if(await evalJs("document.activeElement.matches('[data-wardrobe-group]')"))throw Error('Mobile picker kept focus after selection');
+  await evalJs("document.querySelector('details[data-fine-tuning] summary').click()");
+  await select('[data-editor-control]','jawMorph');
+  if(width===320){
+   const points=await evalJs(`(()=>{const r=document.querySelector('#profile-avatar').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};})()`);
+   const touches=(distance,offset=0)=>[-1,1].map((side,id)=>({x:points.x+side*distance+offset,y:points.y,id}));
+   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:touches(26)});
+   await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:touches(42,10)});
+   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   await wait("Number(document.querySelector('#profile-avatar').dataset.zoom)>1 && Number(document.querySelector('#profile-avatar').dataset.panX)!==0");
+  }
+  if(await evalJs('window.lookWrites')!==0)throw Error('Editor navigation wrote the look');
+  if(width===320){
+   await evalJs("(()=>{const input=document.querySelector('[data-shape-key=jawMorph]');input.value='13';input.dispatchEvent(new Event('change',{bubbles:true}));})()");
+  }
+  await mode('Beauty');
+  await expectFocus('hair');
+  await select('[data-wardrobe-group]','Lips');
+  await expectFocus('face');
+  if(width===320){
+   await evalJs(`document.querySelector('[data-look-choice=lipColor][data-look-index="2"]').click()`);
+   await wait("window.lookWrites===2");
+   await wait("(async()=>{const {me}=await (await fetch('/api/state')).json();return me.look.jawMorph===13&&me.look.lipColor===2;})()");
+  }
+  await select('[data-wardrobe-group]','Nails');
+  await expectFocus('hands');
+  await mode('Character');
+  if(await evalJs("document.querySelector('[data-wardrobe-group]').value")!=='Face')throw Error('Character subgroup selection was forgotten');
+  await mode('Wardrobe');
+  await expectFocus('full');
+  const result=await evalJs(`(()=>{const panel=document.querySelector('.look-control-panel').getBoundingClientRect();return {viewport:innerHeight,panel:panel.height,finish:document.querySelector('#profile-avatar').dataset.renderFinish};})()`);
+  if(result.panel>result.viewport*.49||result.finish!=='natural')throw Error('Editor panel or render regression: '+JSON.stringify(result));
+  await evalJs("document.querySelector('[data-action=group][data-id=\"My looks\"]').click()");
   await wait("!!document.querySelector('[data-action=save-outfit]:not(:disabled)')");
   if(await evalJs('document.documentElement.scrollWidth>innerWidth'))throw Error('Horizontal overflow at '+width);
   if(width===320){

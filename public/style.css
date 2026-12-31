@@ -381,13 +381,6 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 }
 
 /* Lashes and brows are detail work: show both presets and every slider together. */
-.look-control-panel.detail-controls{grid-template-rows:auto minmax(0,1fr);max-height:min(48dvh,405px);gap:8px}
-.detail-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}.detail-presets label{display:grid;gap:3px;min-width:0;font-size:12px;font-weight:650;color:#6e5265}
-.detail-controls .shape-sliders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin:0}
-.detail-controls .shape-sliders label{font-size:12px;line-height:1.2;min-height:49px;gap:2px 4px}
-.detail-controls .shape-sliders label span{overflow-wrap:anywhere}.detail-controls .shape-sliders input{height:34px;min-height:34px;margin:0;padding:0;touch-action:none}
-@media(min-width:760px){.look-control-panel.detail-controls{max-height:none;align-content:start;grid-template-rows:auto minmax(0,1fr)}.detail-presets{grid-template-columns:1fr}.detail-controls .shape-sliders{grid-template-columns:1fr}}
-@media(max-height:640px) and (max-width:759px){.look-control-panel.detail-controls{max-height:48dvh;gap:5px}.detail-presets{margin-bottom:4px}.detail-controls .shape-sliders{gap:3px 10px}}
 
 /* Fashion label storefront: product-first, mobile two-column collection. */
 .discover-brand-tools,.brand-owner-tools,.brand-try-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}
@@ -441,3 +434,15 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .sequence-tools > label { display:block; margin:8px 0; }
 .sequence-tools input[type=range], .sequence-tools select, .manual-pose select { max-width:100%; }
 .sequence-tools input[type=range] { display:block; width:100%; min-height:36px; }
+
+.look-control-heading { display:grid; gap:6px; min-width:0; }
+.editor-modes { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+.editor-modes .editor-pill { min-width:0; padding-inline:3px; }
+.editor-modes .editor-pill[aria-pressed=true] { background:#593063; border-color:#593063; color:white; }
+.editor-subgroup { display:block; min-width:0; }
+.editor-fine-tuning { margin-top:5px; border-top:1px solid #e0cbdc; }
+.editor-fine-tuning summary { display:list-item; min-height:44px; padding:12px 2px; font-size:14px; cursor:pointer; }
+.editor-fine-tuning > select { margin-bottom:5px; }
+@media(max-height:640px) and (max-width:759px) {
+ .look-control-panel { max-height:48dvh; }
+}
