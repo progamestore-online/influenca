@@ -24,3 +24,9 @@ test('actual licensed bag donors preserve stable style IDs, controls and bounded
  assert.ok(a.getObjectByName('licensed-bag-body').geometry.attributes.position.array.some((x,i)=>x!==b.getObjectByName('licensed-bag-body').geometry.attributes.position.array[i]));
  assert.equal(normalizeDesign('bag',{bag:8,bagColor:0}),null);
 });
+
+test('double ring clasp is selectable and remains compatible with brand designs',()=>{
+ assert.equal(clothes.bagLock[4][0],'No clasp');
+ assert.equal(normalizeDesign('bag',{bag:1,bagColor:0,bagLock:5}).bagLock,5);
+ const g=bag(1,{bagLock:5});let rings=0;g.traverse(o=>{if(o.name==='double-ring-clasp')rings++});assert.equal(rings,2);
+});

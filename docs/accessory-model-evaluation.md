@@ -1,0 +1,3 @@
+# Accessory model evaluation
+
+Before authoring the new accessories, we reviewed [game_travel's low-poly earrings](https://sketchfab.com/3d-models/earrings-low-poly-bf344c143b6b4738946923ec6377e173) (CC BY; 5.4k triangles) and [WatermelonJustice's jewelry pack](https://sketchfab.com/3d-models/jewelry-pack-ringnecklacebraceletkeychain-d0e5cb569a854cc58e91c7420b545c6a) (CC BY; necklace 13k triangles). Both require attribution and would need fitting and simplification for the independently adjustable avatar. Neither is included. The new geometry is original and uses existing runtime materials and controls.

@@ -89,7 +89,8 @@ function addLock(g,look,{w,h,d,front,kind,hardware,seam}){
  const type=look.bagLock||((kind==='saddle'||kind==='envelope')?2:kind==='couture'?3:1);
  const y=kind==='envelope'?-.045*h:h*.04,z=front(0,y)+.011;
  const scale=Math.min(w/.31,h/.21,1.25);
- if(type===2){const o=ball(g,hardware,.025*scale,[0,y,z],'round-clasp');o.scale.z=.37;ring(g,seam,.016*scale,.0021,[0,y,z+.010*scale],'clasp-ring');}
+ if(type===5){for(const side of [-1,1])ring(g,hardware,.019*scale,.004*scale,[side*.014*scale,y,z],'double-ring-clasp');}
+ else if(type===2){const o=ball(g,hardware,.025*scale,[0,y,z],'round-clasp');o.scale.z=.37;ring(g,seam,.016*scale,.0021,[0,y,z+.010*scale],'clasp-ring');}
  else{box(g,hardware,.061*scale,.037*scale,.013,.007,[0,y,z],type===3?'turn-lock':'square-clasp');if(type===3){box(g,seam,.011*scale,.025*scale,.012,.004,[0,y,z+.010],'lock-toggle');}}
 }
 function surfaceFinish(g,{kind,w,h,d,front,print,seam,hardware,flap}){
