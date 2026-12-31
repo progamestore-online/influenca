@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {makeTop,makeSleeve,makeSkirt,makeTrouserYoke,editorialCoat,editorialBodice,coatFuzz,makeMidriff} from './garments.js';
 import {makeFabricMaterial,softenFabricForPhoto} from './fabric-material.js';
 import {makeFootwear,makeHandbag,makeEyewear} from './accessories.js';
+import {necklaceChainPoints} from './necklace-fit.js';
 import {legCoverage} from './clothing-coverage.js';
 import {makeEditorialHead} from './editorial-face.js';
 import {makeVroidHead} from './vroid-face.js';
@@ -129,7 +130,10 @@ function hairStyle(root,look,faceCenter,proportions){
  const reflected=new THREE.Color(selected('hair',look)).lerp(new THREE.Color('#a28c79'),.09);
  const shine=surface(reflected,.48,0,.25), dark=surface(new THREE.Color(selected('hair',look)).multiplyScalar(.67),.35);
  const [x,y,z]=faceCenter;
- renderAuthoredLongHair(root,look,proportions?.head??1,proportions?.bodyWidth??1);
+ // Issue #35: give the down and curled hair roots a small collar lift.
+ const hairRoot=new THREE.Group();hairRoot.name='collar-clearance-hair';
+ hairRoot.position.y=[0,2,5,6,8,9,11,12].includes(look.hairstyle)?.025:0;root.add(hairRoot);
+ renderAuthoredLongHair(hairRoot,look,proportions?.head??1,proportions?.bodyWidth??1);
  // Glossy bow on the side for high-extra looks.
  if(look.fringe>0){for(let i=0;i<10;i++){const px=(i-4.5)*.065;if(look.fringe===3&&Math.abs(px)<.1)continue;line(root,hair,[[px,y+.34,z+.20],[px,y+.20,z+.31],[px+(look.fringe===2?.13:0),y+.08,z+.29]],.043);}}
  if(look.headwear===1 || (look.headwear===0&&(look.extra>0 || look.top===0 || look.top===5))){
@@ -241,6 +245,7 @@ export function createCharacter(scene,look,shot,productSlot=null){
    const label=side===-1?'left':'right',arm=pivot(body,shoulder),fore=pivot(arm.content,elbow),upper=arm.content,lower=fore.content;
    rig[label+'Arm']=arm.joint;rig[label+'Elbow']=fore.joint;arm.joint.scale.x=1+v('armMorph')*.33;arm.joint.scale.z=1+v('armMorph')*.33;
    const short=look.sleeveCut===1||look.sleeveCut===2||look.sleeveCut===4;
+   const bare=short||(!look.sleeveCut&&look.top===3);
    if(!couture)ell(upper,look.sleeveCut===4?skin:top,[shoulder[0],shoulder[1]-.035,shoulder[2]],[.108,.145,.112],[0,0,side*.16]);
    if(look.sleeveCut===2||look.top===7)ell(upper,top,[side*.315,1.98,.01],[.127,.17,.13],[0,0,side*.24]);
 
@@ -252,19 +257,32 @@ export function createCharacter(scene,look,shot,productSlot=null){
    }
    else if(look.sleeveCut===4){sculptLimb(upper,skin,shoulder,elbow,.103,.083,'arm');sculptLimb(lower,skin,elbow,wrist,.074,.043,'arm');}
    else {
-     const bare=short||(!look.sleeveCut&&look.top===3),end=bare?shoulder.map((x,i)=>x+(elbow[i]-x)*(.50+sleeveLength*.23)):elbow;
+     const end=bare?shoulder.map((x,i)=>x+(elbow[i]-x)*(.50+sleeveLength*.23)):elbow;
      makeSleeve(upper,top,trim,shoulder,end,{start:.115,end:bare?.096:.091,fit:sleeveFit,fold:v('topFoldMorph'),phase:side,cuff:bare});
      if(bare){segment(upper,skin,end,elbow,.09,.083);sculptLimb(lower,skin,elbow,wrist,.074,.043,'arm');}
      else {
-       const hem=elbow.map((x,i)=>x+(wrist[i]-x)*(1-Math.max(0,-sleeveLength)*.35));
+       const armLength=V(...wrist).distanceTo(V(...elbow));
+       const braceletInset=side===-1&&look.accessory===5?.085:0;
+       const hemFraction=Math.min(1-Math.max(0,-sleeveLength)*.35,1-braceletInset/armLength);
+       const hem=elbow.map((x,i)=>x+(wrist[i]-x)*hemFraction);
        ell(lower,top,elbow,[.092,.081,.092]);
-       makeSleeve(lower,top,trim,elbow,hem,{start:.09,end:.060,fit:sleeveFit,fold:v('topFoldMorph'),phase:side+.6,cuff:true});
-       if(sleeveLength<0)segment(lower,skin,hem,wrist,.057,.043);
+       // Clear the .043 wrist or the .057 exposed forearm at a raised hem,
+       // including the ellipse and fabric folds at the edge.
+       const clearance=hemFraction<1?.066:.052;
+       const cuffRadius=Math.max(.060,clearance/(1+sleeveFit*.33));
+       const forearmSleeve=makeSleeve(lower,top,trim,elbow,hem,{start:.09,end:cuffRadius,fit:sleeveFit,fold:v('topFoldMorph'),phase:side+.6,cuff:true});forearmSleeve.name=label+'-forearm-sleeve';
+       if(hemFraction<1)segment(lower,skin,hem,wrist,.057,.043);
      }
    }
-   if(!couture)ell(lower,short?skin:top,elbow,[.081,.08,.080]);
+   if(!couture){const elbowCover=ell(lower,bare?skin:top,elbow,[.081,.08,.080]);elbowCover.name=label+'-elbow-cover';}
    markProduct(upper,0,'top',productSlot,[skin]);
    const wristPivot=pivot(lower,wrist),handRoot=wristPivot.content;rig[label+'Wrist']=wristPivot.joint;
+   if(side===-1&&look.accessory===5){
+     const axis=V(...elbow).sub(V(...wrist)).normalize(),center=V(...wrist).addScaledVector(axis,.035);
+     const bracelet=ring(handRoot,silver,center.toArray(),.058);
+     bracelet.name='wrist-bracelet';
+     bracelet.quaternion.setFromUnitVectors(V(0,0,1),axis);
+   }
    const held=side===1&&look.phone>0?'phone':side===-1&&look.bag>0?'bag':'none';
    const fittedHand=makeAnatomicalHand(handRoot,skin,wrist,elbow,side,look,proportions.hands,held);
    wristPivot.joint.userData.updateHand=fittedHand.updateWrist;
@@ -307,14 +325,12 @@ export function createCharacter(scene,look,shot,productSlot=null){
    if(look.necklace===2)mesh(body,new THREE.ShapeGeometry(heartShape(),20),look.necklaceColor?necklaceMetal:surface('#e0a0c5',.19,.25,.8),[0,y-.02,.21],[.4*pendantScale,.4*pendantScale,1]);
  }
  if(look.necklace===5||look.necklace===6){
-   const chainCurve=(depth)=>[[ -.10,2.34,.115],[-.06,2.34-depth*.7,.16],[0,2.34-depth,.20],[.06,2.34-depth*.7,.16],[.10,2.34,.115]];
-   line(body,necklaceMetal,chainCurve(.10*length),.006);
-   if(look.necklace===5)line(body,necklaceMetal,chainCurve(.15*length),.008);
-   else ell(body,look.necklaceColor?necklaceMetal:pearl,[0,2.34-.10*length-.025*pendantScale,.205],[.025*pendantScale,.034*pendantScale,.018*pendantScale]);
+   line(body,necklaceMetal,necklaceChainPoints(.10*length),.006);
+   if(look.necklace===5)line(body,necklaceMetal,necklaceChainPoints(.15*length,true),.008);
+   else ell(body,look.necklaceColor?necklaceMetal:pearl,[0,2.34-.10*length-.025*pendantScale,.214],[.025*pendantScale,.034*pendantScale,.018*pendantScale]);
  }
  markProduct(body,necklaceStart,'necklace',productSlot);
  if(look.accessory===3){ring(body,surface('#e8a1c9',.35,.05,.3),[0,2.34,.02],.12,[Math.PI/2,0,0]);line(body,trim,[[.07,2.30,.1],[.14,2.2,.15],[.22,2.12,.10]],.045);}
- if(look.accessory===5)ring(body,silver,[-.31,1.42,.17],.058,[Math.PI/2,0,0]);
  const scales=[[1,1],[.94,.94],[.96,1.08],[1.08,.98]][look.bodyStyle]??[1,1];root.scale.set(scales[0]*widthFactor,scales[1]*heightFactor,scales[0]*widthFactor);root.userData.heightRatio=scales[1]*heightFactor*(1+(legFactor-1)*.40+(proportions.torso-1)*.22+(proportions.head-1)*.22);
  // Head proportions can change independently of the fitted wardrobe.
  root.rotation.y=shot.pose===2?-.43:shot.pose===1?.20:-.13;
@@ -662,7 +678,6 @@ export function animateDoll(b,shot,time,turn){
  if(shot.motion===5&&time>0&&shot.sequence?.length>=2){
    m=sequencePose(shot.sequence,time/2.6,shot.easing,shot.loop===true);
  }
- if(shot.motion>=6&&time>0){const delta=fashionMotion(shot.motion,time);m={...m};for(const [key,value] of Object.entries(delta))m[key]=Number(m[key]||0)+value;}
  if(shot.motion>=6&&time>0){const delta=fashionMotion(shot.motion,time);m={...m};for(const [key,value] of Object.entries(delta))m[key]=Number(m[key]||0)+value;}
  const v=k=>Number(m[k]||0);
  const wave=shot.motion&&time>0?Math.sin(time/2.6*Math.PI):0, beat=Math.sin(time*7),slow=Math.sin(time*2.25);

@@ -2,6 +2,14 @@ import test from 'node:test';import assert from 'node:assert/strict';import * as
 const ankle=[.19,.29,.1],hip=[.118,1.58,0],knee=[.14,.91,.015],skin=new THREE.MeshPhysicalMaterial({color:'#ca8e72'});
 const bounds=g=>new THREE.Box3().setFromObject(g);
 const make=(shoes,varied={},worn=false)=>{const g=new THREE.Group(),upper=new THREE.Group();g.add(upper);const shoe=makeFootwear(g,ankle,1,{...defaultLook,shoes,...varied},{knee,hip,upper,skin:worn?skin:null});g.updateMatrixWorld(true);return {g,shoe,upper}};
+test('boot shaft crossing the knee attaches its upper portion to the thigh even just above the joint',()=>{
+ const r=make(3,{bootHeightMorph:13});
+ const upper=r.upper.getObjectByName('articulated-upper-boot');
+ assert.ok(upper,'shaft above knee must follow the upper leg');
+ const box=bounds(upper);
+ assert.ok(box.max.y>knee[1]);
+ assert.ok(box.min.y<knee[1]);
+});
 test('downloaded shoe shape donors have a mobile triangle budget, independent materials and finite morphed geometry',()=>{
  for(const style of [0,1,2,3,4,5,6,7,8,9]){
   for(const v of [0,10,20]){

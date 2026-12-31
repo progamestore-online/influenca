@@ -81,3 +81,17 @@ test('bag/phone grip positions follow the hand without inheriting hand scale',()
  for(const h of [phoneA,phoneB]){const phone=new THREE.Mesh(new THREE.BoxGeometry(.126,.206,.022),skin);phone.position.set(...h.grip);h.parent.add(phone);assert.ok(boxWorld(phone).distanceTo(new THREE.Vector3(.126,.206,.022))<1e-6);}
  assert.notDeepEqual(phoneA.grip,phoneB.grip);
 });
+test('distal finger vertex groups retain lateral separation in relaxed and held poses',()=>{
+ const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+ const joints=bytes(donor.joints),weights=bytes(donor.weights),starts=[1,5,9,13];
+ for(const side of [-1,1])for(const held of ['none','bag','phone']){
+  const p=position(create(side,1,held).body),boxes=starts.map(()=>new THREE.Box3());
+  for(let i=0;i<p.count;i++){
+   let strongest=0;for(let k=1;k<4;k++)if(weights[4*i+k]>weights[4*i+strongest])strongest=k;
+   const joint=joints[4*i+strongest],finger=starts.findIndex(start=>joint>=start+1&&joint<=start+3);
+   if(finger>=0)boxes[finger].expandByPoint(new THREE.Vector3().fromBufferAttribute(p,i));
+  }
+  boxes.sort((a,b)=>a.min.x-b.min.x);
+  for(let i=1;i<boxes.length;i++)assert.ok(boxes[i].min.x-boxes[i-1].max.x>.004,`${held}, side ${side}: distal finger separation`);
+ }
+});

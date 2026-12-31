@@ -66,7 +66,9 @@ function seam(parent,material,geometry,column,rows=30,sides=72,r=.003){
 // part of the smooth body surface, not an extra object.
 export function makeMidriff(parent,skin,look,{waist=1,hipRatio=1}={}){
  const span=exposedMidriff(look);if(!span)return null;const {lower,upper}=span,height=upper-lower,w=.195*waist;
- const g=clothGeometry([[upper,w,.145,0],[upper-height*.30,w*.96,.139,.002],[lower+height*.32,w*.97,.145,.004],[lower,.205*hipRatio,.151,0]],{rows:22,sides:72,folds:0});
+ // Close-fit hoodie at maximum folds: radial clearance -0.00055 before,
+ // +0.00242 after recessing this covered ring; retain the exposed band.
+ const g=clothGeometry([[upper,w-.003,.142,0],[upper-height*.30,w*.96,.139,.002],[lower+height*.32,w*.97,.145,.004],[lower,.205*hipRatio,.151,0]],{rows:22,sides:72,folds:0});
  if(height>.15){const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(z>0)p.setZ(i,z-.009*Math.exp(-Math.pow(x/.021,2)-Math.pow((y-(lower+height*.42))/.018,2)));}clothNormals(g,22,72);}
  const m=shell(parent,g,skin);m.name='exposed-midriff';return m;
 }

@@ -44,7 +44,7 @@ export function makeFootwear(parent,ankle,side,look,limb={}){
  const geo=new THREE.ExtrudeGeometry(outline,{depth:sole,bevelEnabled:true,bevelSegments:3,bevelSize:.008,bevelThickness:.008,curveSegments:16});geo.rotateX(Math.PI/2);
  if(heel){const a=geo.attributes.position;for(let i=0;i<a.count;i++){const t=Math.max(0,Math.min(1,(front-a.getZ(i))/len));const r=Math.max(0,h-.028)*t*t;a.setY(i,a.getY(i)+r);}geo.computeVertexNormals();}
  const defaultSole=mesh(g,geo,soleMat,[0,-.235+sole,0]);
- const shaft=bootShaftHeight(look),kneeGap=limb.knee?limb.knee[1]-ankle[1]:Infinity,high=limb.upper&&limb.hip&&shaft>kneeGap+.02,lowerShaft=high?kneeGap+.025:shaft;
+ const shaft=bootShaftHeight(look),kneeGap=limb.knee?limb.knee[1]-ankle[1]:Infinity,high=limb.upper&&limb.hip&&shaft>kneeGap,lowerShaft=high?kneeGap+.025:shaft;
  const centerAt=y=>{if(!limb.knee||y<=0)return [0,0];const t=Math.min(1,y/kneeGap);return [(limb.knee[0]-ankle[0])*t,(limb.knee[2]-ankle[2])*t];};
  const bootRadius=y=>Math.max(w*(.42+.07*Math.min(1,y/Math.max(.16,shaft))),.061+.040*Math.min(1,y/(Number.isFinite(kneeGap)?kneeGap:.62))+.015*Math.max(0,(y-(Number.isFinite(kneeGap)?kneeGap:.62))/.24));
  const row=(y,r=bootRadius(y),scale=1,where=centerAt)=>{const [x,z]=where(y);return [y,r*scale,r*scale*.96,z,x];};
