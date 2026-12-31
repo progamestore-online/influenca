@@ -17,6 +17,11 @@ test('linked owners have isolated bounded draft collections and saving never pos
   assert.equal((await call(null,'studio/draft?outfitId=one','DELETE')).status,401);
   assert.equal((await link(a,'draft-owner-a')).status,200);assert.equal((await link(b,'draft-owner-b')).status,200);
   const recipe={outfitId:'one',name:'My look',tags:[],look:defaultLook,shot:defaultShot,photoStyle:'Original',effect:'None',light:'Editorial',kind:'photo',requestId:'b74f4374-fcf8-44f5-94f0-76e2fbc23455',grading:{version:2,...defaultGrade,brightness:12},revisions:{outfit:1},outfitWizardStage:'Edit',outfitWizardTab:'Adjust',outfitWizardAdjustment:'brightness'};
+  const editorial={...recipe,photos:[{...recipe},{...recipe,shot:{...defaultShot,frame:1}}],photoIndex:1};
+  assert.equal((await call(a.cookie,'studio/draft','POST',{recipe:editorial})).status,204);
+  assert.deepEqual((await call(a.cookie,'studio/draft')).data.drafts[0].recipe,editorial);
+  assert.equal((await call(a.cookie,'studio/draft','POST',{recipe:{...editorial,photos:Array(5).fill(recipe)}})).status,400);
+  assert.equal((await call(a.cookie,'studio/draft','POST',{recipe:{...editorial,photos:[recipe,{...recipe,photoStyle:'invalid'}]}})).status,400);
   assert.equal((await call(a.cookie,'studio/draft','POST',{recipe})).status,204);
   const saved=(await call(a.cookie,'studio/draft')).data.drafts;
   assert.equal(saved.length,1);assert.deepEqual(saved[0].recipe,recipe);assert.equal(saved[0].outfitId,recipe.outfitId);assert.equal(saved[0].name,recipe.name);assert.ok(Number.isSafeInteger(saved[0].updatedAt));

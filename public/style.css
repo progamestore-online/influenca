@@ -506,3 +506,12 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 #wizard-preview{display:block;width:auto;max-width:100%;height:min(39vh,360px);object-fit:contain;margin:auto}
 
 .shop-filters,.shop-pages{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.shop-filters button,.shop-pages button,.shop-card button{min-height:44px}.shop-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.shop-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px;border:1px solid var(--line,#ddd);border-radius:10px}.shop-card canvas{width:100%;height:auto;aspect-ratio:4/5;object-fit:contain;border-radius:6px}.shop-card>div{display:flex;flex-wrap:wrap;gap:4px}.shop-card button{padding:6px}.shop-pages span{white-space:nowrap}@media(max-width:620px){.shop-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* A single canvas is reused as the reader changes editorial pages. */
+.post-media.has-carousel{aspect-ratio:auto}
+.carousel-controls{display:flex;justify-content:center;align-items:center;gap:4px;background:var(--paper)}
+.carousel-controls button{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--ink)}
+.editorial-sheet{display:flex;gap:8px;overflow-x:auto;max-width:100%;padding:8px 0}
+.editorial-sheet>div{flex:0 0 90px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.editorial-sheet canvas{width:72px;height:90px;object-fit:contain}
+.editorial-sheet button{min-height:44px;min-width:44px}

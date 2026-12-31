@@ -53,10 +53,10 @@ async function body(req, limit = 16384) {
   return Buffer.concat(chunks);
 }
 
-async function jsonBody(req) {
+async function jsonBody(req, limit) {
   if (req.headers['content-type'] !== 'application/json') fail(415, 'Expected JSON.');
   try {
-    const data = JSON.parse(await body(req));
+    const data = JSON.parse(await body(req, limit));
     if (data === null || typeof data !== 'object' || Array.isArray(data)) fail(400, 'Expected a JSON object.');
     return data;
   } catch (error) {
@@ -364,17 +364,21 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         res.writeHead(204);return res.end(null);
       }
       if(req.method==='POST'){
-        const input=(await jsonBody(req)).recipe;
+        const input=(await jsonBody(req,65536)).recipe;
         if(!input||typeof input!=='object'||Array.isArray(input)||typeof input.outfitId!=='string'||!input.outfitId.trim()||input.outfitId.length>128)fail(400,'Choose an outfit.');
-        const fields=['outfitId','name','tags','photoStyle','grading','revisions','outfitWizardStage','outfitWizardTab','outfitWizardAdjustment','look','shot','includePet','petCapture','photoFilter','pose','venue','background','skin','face','hair','hairColor','hairAccessory','top','bottom','shoes','bag','glasses','jewelry','nails','manicure','wizardStage','effect','light','finish','kind','requestId','petRevision'];
+        const fields=['outfitId','name','tags','photoStyle','grading','revisions','outfitWizardStage','outfitWizardTab','outfitWizardAdjustment','look','shot','includePet','petCapture','photoFilter','pose','venue','background','skin','face','hair','hairColor','hairAccessory','top','bottom','shoes','bag','glasses','jewelry','nails','manicure','wizardStage','effect','light','finish','kind','requestId','petRevision','photos','photoIndex'];
         if(Object.keys(input).some(key=>!fields.includes(key)))fail(400,'Choose valid draft settings.');
         const recipe=input;
+        if(recipe.photos!==undefined&&(!Array.isArray(recipe.photos)||recipe.photos.length>4||recipe.photos.some(photo=>!photo||typeof photo!=='object'||Array.isArray(photo)||photo.photos!==undefined||photo.outfitId!==recipe.outfitId||Object.keys(photo).some(key=>!fields.includes(key)))))fail(400,'Choose valid draft settings.');
+        if(input.photoIndex!==undefined&&(!Number.isInteger(input.photoIndex)||input.photoIndex<0||input.photoIndex>=(input.photos?.length??0)))fail(400,'Choose valid draft settings.');
+        for(const recipe of [input,...(input.photos??[])]){
         if(['name','outfitWizardStage','outfitWizardTab','outfitWizardAdjustment'].some(key=>key in recipe&&typeof recipe[key]!=='string')||('tags' in recipe&&!Array.isArray(recipe.tags))||['grading','revisions'].some(key=>key in recipe&&(!recipe[key]||typeof recipe[key]!=='object'||Array.isArray(recipe[key])))||('photoStyle' in recipe&&typeof recipe.photoStyle!=='string'))fail(400,'Choose valid draft settings.');
         if(recipe.look!==undefined&&(!recipe.look||typeof recipe.look!=='object'||Array.isArray(recipe.look)||Object.keys(recipe.look).some(key=>!Object.hasOwn(defaultLook,key))||Object.entries(clothes).some(([key,options])=>!Number.isInteger(recipe.look[key])||!options[recipe.look[key]])||Object.keys(shapeControls).some(key=>!Number.isInteger(recipe.look[key])||recipe.look[key]<0||recipe.look[key]>20)))fail(400,'Choose valid draft settings.');
         if(recipe.shot!==undefined){const s=recipe.shot;if(!s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).some(key=>!['pose','frame','motion','manual','turn','sequence','expression','easing','loop'].includes(key))||Object.entries(shots).some(([key,values])=>!Number.isInteger(s[key])||!values[s[key]])||(s.motion!==undefined&&(!Number.isInteger(s.motion)||!motions[s.motion]))||(s.turn!==undefined&&(!Number.isInteger(s.turn)||Math.abs(s.turn)>180))||(s.manual!==undefined&&(!s.manual||Object.keys(s.manual).some(key=>!Object.hasOwn(poseControls,key))||Object.entries(s.manual).some(([key,value])=>!Number.isInteger(value)||value<poseControls[key].min||value>poseControls[key].max))))fail(400,'Choose valid draft settings.');}
         if(recipe.grading!==undefined&&!validGrade(recipe.grading))fail(400,'Choose valid draft settings.');
         if(recipe.photoStyle!==undefined&&!photoFilters.includes(recipe.photoStyle))fail(400,'Choose valid draft settings.');
         if((recipe.effect!==undefined&&!photoEffects.includes(recipe.effect))||(recipe.light!==undefined&&!lightPresets.includes(recipe.light))||(recipe.finish!==undefined&&!photoFinishes.includes(recipe.finish))||(recipe.kind!==undefined&&!['photo','clip'].includes(recipe.kind))||(recipe.petRevision!==undefined&&(!Number.isInteger(recipe.petRevision)||recipe.petRevision<1))||(recipe.requestId!==undefined&&(typeof recipe.requestId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(recipe.requestId)))||(recipe.petCapture!==undefined&&!validPetCapture(recipe.petCapture,recipe.shot,recipe.kind)))fail(400,'Choose valid draft settings.');
+        }
         const serialized=JSON.stringify(recipe),timestamp=now();
         const rows=db.prepare('SELECT id,recipe FROM studio_drafts WHERE owner=?').all(owner);
         const previous=rows.find(row=>JSON.parse(row.recipe).outfitId===recipe.outfitId);
@@ -518,7 +522,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       if(!row)fail(404,'Profile picture unavailable.');return json(res,{id,recipe:JSON.parse(row.recipe)});
     }
     if (req.method === 'POST' && action === 'post') {
-      const data = await jsonBody(req);
+      const data = await jsonBody(req,65536);
       // A single browser capture gets a single receipt, even after retransmission.
       // Existing clients can omit requestId. It is a technical UUID, not user text.
       const requestId=data.requestId;
@@ -534,6 +538,9 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         if (!Number.isInteger(value) || value < 0 || value >= list.length) fail(400, 'Choose one of the available options.');
         return list[value];
       };
+      const caption=choose(captionChoices,data.caption);
+      if(data.photos!==undefined&&(!Array.isArray(data.photos)||data.photos.length<2||data.photos.length>4||data.kind!=='photo'))fail(400,'Choose two to four photos.');
+      const canonicalPhoto=(data)=>{
       // Only a finite game recipe is accepted; no user-uploaded media, captions, location or free text.
       const look = Object.fromEntries(Object.entries(clothes).map(([key, options])=>{
         const value=advancedLookKeys.includes(key)&&data.look?.[key]===undefined?0:data.look?.[key];
@@ -597,7 +604,6 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         if(data.kind!=='photo')fail(400,'Choose a photo for this finish.');
         style.finish=choose(photoFinishes,data.finish);
       }
-      const caption=choose(captionChoices,data.caption);
       const creatorVenue=typeof data.venue==='string'?creatorAssetById.get(data.venue):undefined;
       const venue=creatorVenue||data.venue===undefined||data.venue===null?null:db.prepare('SELECT * FROM photo_venues WHERE id=?').get(typeof data.venue==='string'&&data.venue.length<=60?data.venue:'');
       if(data.venue!==undefined&&data.venue!==null&&!venue&&!creatorVenue)fail(404,'Venue unavailable.');
@@ -628,6 +634,20 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         style.petCapture={position:capture.position,pose:capture.pose};
       }
       const recipe={look,shot,style,kind:data.kind,...(creatorVenue?{venue:{id:creatorVenue.id,name:sceneName(creatorVenue)}}:venue?{venue:{id:venue.id,name:venueName(venue.first,venue.last)}}:{}),...(tags.length?{tags}:{})};
+      return {recipe,look,shot,style,venue,creatorVenue};
+      };
+      let canonical=canonicalPhoto(data);
+      let recipe=canonical.recipe;
+      if(data.photos!==undefined){
+        const photos=data.photos.map(photo=>{
+          if(!photo||typeof photo!=='object'||Array.isArray(photo)||Object.keys(photo).some(key=>!['look','shot','outfitId','outfitRevision','petRevision','petCapture','venue','venueAsset','venueDesign','filter','effect','light','grade','finish'].includes(key)))fail(400,'Choose valid photos.');
+          if(photo.outfitId!==data.outfitId||photo.outfitRevision!==data.outfitRevision)fail(400,'Choose one outfit for the editorial.');
+          return canonicalPhoto({...photo,kind:'photo',tagItems:data.tagItems});
+        });
+        canonical=photos[0];
+        recipe={...canonical.recipe,photos:photos.map(photo=>photo.recipe)};
+      }
+      const {look,shot,style,venue,creatorVenue}=canonical;
       const id=randomUUID();
       const brief=currentBrief(now());
       let score;
