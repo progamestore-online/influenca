@@ -59,6 +59,21 @@ export function makeMidriff(parent,skin,look,{waist=1,hipRatio=1}={}){
  if(height>.15){const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(z>0)p.setZ(i,z-.009*Math.exp(-Math.pow(x/.021,2)-Math.pow((y-(lower+height*.42))/.018,2)));}g.computeVertexNormals();}
  const m=shell(parent,g,skin);m.name='exposed-midriff';return m;
 }
+// A continuous fitted trouser yoke follows the hips into the two leg
+// meshes. This replaces the old spherical hip/pelvis piece.
+export function makeTrouserYoke(parent,material,trim,{width=1,shorts=false}={}){
+ const rows=22,sides=72,profile=[[1.745,.192,.141,0],[1.69,.221,.157,.002],[1.60,.239,.156,.004],[1.53,.245,.140,0],[1.47,.238,.121,0]];
+ const geometry=clothGeometry(profile,{rows,sides,folds:.0025,hem:0}),p=geometry.attributes.position;
+ for(let i=0;i<=rows;i++)for(let j=0;j<=sides;j++){
+  const k=i*(sides+1)+j,t=i/rows,a=j/sides*Math.PI*2;
+  p.setX(k,p.getX(k)*(1+(width-1)*.36));p.setY(k,p.getY(k)-.054*Math.pow(t,4)*Math.pow(Math.abs(Math.cos(a)),6));
+ }
+ geometry.computeVertexNormals();geometry.computeBoundingSphere();const yoke=shell(parent,geometry,material);
+ edge(parent,trim,geometry,0,sides,.005);
+ // Restrained fly seam rather than an imposed round silhouette.
+ seam(parent,trim,geometry,0,rows,sides);
+ return yoke;
+}
 export function makeTop(parent,mat,trim,{kind=0,fit=0,length=0,waist=1,fold=0,neckline=0}={}){
  const loose=1+fit*.19, bottomY=Math.min(1.98,1.73-length*.23-(kind===5?.16:0)+(kind===6?.10:0));
  const profile=[[2.31,.127,.122,0],[2.26,.242,.158,.01],[2.18,.28*loose,.182*loose,.016],[2.05,.24*loose,.177*loose,.005],[Math.max(1.90,bottomY+.035),.215*loose*waist,.158*loose,.003],[bottomY,.24*loose,.164*loose,0]];

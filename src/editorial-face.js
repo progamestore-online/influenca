@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {fitDollNeck} from './doll-proportions.js';
 import {smoothSeamNormals} from './mesh-normals.js';
 import {renderEditorialLashes} from './editorial-lashes.js';
 import {renderDollEyes} from './editorial-eyes.js';
@@ -146,9 +147,9 @@ function faceColors(p,look){
  }return {colors:out,gloss};
 }
 function tube(parent,points,material,r){const geom=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,8,false);const m=new THREE.Mesh(geom,material);parent.add(m);return m;}
-export function makeEditorialHead(parent,look,shot){
+export function makeEditorialHead(parent,look,shot,neckFit=1){
  const {p,eyes}=deformation(look,shot),skinmat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.54,clearcoat:.24,clearcoatRoughness:.38,specularIntensity:.38,emissive:baseColor(look),emissiveIntensity:.055,sheen:.09,sheenRoughness:.7,sheenColor:baseColor(look)});
- const paint=faceColors(p,look),neck=cleanNeckMesh(p,ind,paint.colors,paint.gloss),skin=makeMesh(parent,neck.pos,neck.indices,neck.colors,skinmat);skin.userData.photoRetouch='skin';
+ const paint=faceColors(p,look),neck=cleanNeckMesh(p,ind,paint.colors,paint.gloss),skin=makeMesh(parent,fitDollNeck(neck.pos,neckFit),neck.indices,neck.colors,skinmat);skin.userData.photoRetouch='skin';
  // Directionally smooth normals on the broad stylized cheek, rather
  // than giving the scanned under-eye crease hard specular highlights.
  const normals=skin.geometry.attributes.normal,positions=skin.geometry.attributes.position,N=new THREE.Vector3(),target=new THREE.Vector3();

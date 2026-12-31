@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import {makeTop,makeSleeve,makeSkirt,editorialCoat,editorialBodice,coatFuzz,makeMidriff} from './garments.js';
+import {makeTop,makeSleeve,makeSkirt,makeTrouserYoke,editorialCoat,editorialBodice,coatFuzz,makeMidriff} from './garments.js';
 import {makeFootwear,makeHandbag,makeEyewear} from './accessories.js';
 import {legCoverage} from './clothing-coverage.js';
 import {makeEditorialHead} from './editorial-face.js';
@@ -8,6 +8,7 @@ import {authoredVenue,renderCreatorInterior,interiorSharedGeometries} from './cr
 import {venueOptions,normalizeVenue} from '../public/creations.js';
 import { renderMagazine } from './photo-finish.js';
 import { smoothPhotoMesh } from './photo-mesh.js';
+import { dollProportions } from './doll-proportions.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, draw as drawFlat } from '../public/studio.js';
 export { photoFilters, photoEffects, lightPresets, photoFinishes } from '../public/safe-content.js';
@@ -143,12 +144,12 @@ function heartGlasses(root,gold,look){
  }
  line(fit,frame,[[-.025,.035,.01],[0,.055,.025],[.025,.035,.01]],thickness);
 }
-function hairStyle(root,look,faceCenter){
+function hairStyle(root,look,faceCenter,proportions){
  const hair=surface(selected('hair',look),.42,0,.27);
  const reflected=new THREE.Color(selected('hair',look)).lerp(new THREE.Color('#a28c79'),.09);
  const shine=surface(reflected,.48,0,.25), dark=surface(new THREE.Color(selected('hair',look)).multiplyScalar(.67),.35);
  const [x,y,z]=faceCenter;
- renderAuthoredLongHair(root,look);
+ renderAuthoredLongHair(root,look,proportions?.head??1,proportions?.bodyWidth??1);
  // Glossy bow on the side for high-extra looks.
  if(look.fringe>0){for(let i=0;i<10;i++){const px=(i-4.5)*.065;if(look.fringe===3&&Math.abs(px)<.1)continue;line(root,hair,[[px,y+.34,z+.20],[px,y+.20,z+.31],[px+(look.fringe===2?.13:0),y+.08,z+.29]],.043);}}
  if(look.headwear===1 || (look.headwear===0&&(look.extra>0 || look.top===0 || look.top===5))){
@@ -169,14 +170,14 @@ function markProduct(parent,from,slot,active,exclude=[]){
 }
 function createCharacter(scene,look,shot,productSlot=null){
  const root=new THREE.Group(); scene.add(root);
- const v=k=>morph(look,k),expression=expressionFor(look,shot),ex=k=>morph(expression,k);
- const shoulderFactor=1+v('shoulderMorph')*.25,hipFactor=1+v('hipMorph')*.25,legFactor=1+v('legMorph')*.18;
+ const v=k=>morph(look,k),expression=expressionFor(look,shot),ex=k=>morph(expression,k),proportions=dollProportions(look,Boolean(productSlot));root.userData.proportions=proportions;
+ const shoulderFactor=(1+v('shoulderMorph')*.25)*proportions.bodyWidth,hipFactor=(1+v('hipMorph')*.25)*proportions.bodyWidth,legFactor=(1+v('legMorph')*.18)*proportions.legs;
  const heightFactor=1+v('heightMorph')*.18,widthFactor=1+v('widthMorph')*.24;
- const lowerBody=new THREE.Group();root.add(lowerBody);lowerBody.scale.set(hipFactor,legFactor,1);const rig={};root.userData.rig=rig;const trunk=pivot(root,[0,1.6,0]);rig.waist=trunk.joint;const body=new THREE.Group();trunk.content.add(body);body.scale.x=shoulderFactor;trunk.joint.position.y+=1.6*(legFactor-1);const headPivot=pivot(trunk.content,[0,2.42,0]);rig.headTilt=headPivot.joint;rig.headTurn=headPivot.joint;const neckRoot=headPivot.content;
+ const lowerBody=new THREE.Group();root.add(lowerBody);lowerBody.scale.set(hipFactor,legFactor,proportions.bodyWidth);const rig={};root.userData.rig=rig;const trunk=pivot(root,[0,1.6,0]);rig.waist=trunk.joint;const body=new THREE.Group();trunk.content.add(body);body.scale.set(shoulderFactor,1,proportions.bodyWidth);trunk.joint.scale.y=proportions.torso;trunk.joint.position.y+=1.6*(legFactor-1);const headPivot=pivot(trunk.content,[0,2.42,0]);rig.headTilt=headPivot.joint;rig.headTurn=headPivot.joint;const neckRoot=headPivot.content;
  // Keep the neck and articulated pivot full size, while the head and all its
  // accessories share a proportional transform. This avoids oversized toy heads.
- const headRoot=new THREE.Group(),headX=.84*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28),headY=.75*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
- headRoot.scale.set(headX,headY,.77);
+ const headRoot=new THREE.Group(),headX=.84*proportions.head*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28),headY=.75*proportions.head/proportions.torso*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
+ headRoot.scale.set(headX,headY,.77*proportions.head);
  headRoot.position.set(0,2.48*(1-headY)+.035,0);neckRoot.add(headRoot);root.userData.profileHead=headRoot;
  const skin=surface(selected('skin',look),.73,0,.035), skinWarm=surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#c48776'),.18),.78,0,.015);
  const white=surface('#eee5dd',.42,0,.14), black=surface('#302520',.65,0,.03), iris=surface(selected('eyeColor',look),.35,0,.28), pupil=surface('#201b18',.26,0,.30);
@@ -195,7 +196,7 @@ function createCharacter(scene,look,shot,productSlot=null){
 
  // The sculpted CC0 mesh and real shape targets are separate from the outfit renderer.
  const head=[0,2.78,.025];
- if(!productSlot){makeEditorialHead(headRoot,look,shot);hairStyle(headRoot,look,head);}
+ if(!productSlot){makeEditorialHead(headRoot,look,shot,proportions.neckFit);hairStyle(headRoot,look,head,proportions);}
  // Head rotates slightly as a single pose; model clothes are layered silhouettes.
  const waistFactor=1+v('waistMorph')*.31;if(couture)editorialBodice(body,top,trim,skin,{fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});else makeTop(body,top,trim,{kind:look.top,fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});
  if(look.neckline===2){box(body,trim,[0,2.24,.162],[.26,.022,.021]);for(let side of [-1,1])box(body,trim,[side*.13,2.28,.15],[.025,.10,.023]);}
@@ -223,7 +224,7 @@ function createCharacter(scene,look,shot,productSlot=null){
    const length=Math.max(.28,Math.min(1.16,baseLength+v('skirtHemMorph')*.27));
    fabricSkirt=makeSkirt(lowerBody,bottom,trim,{length,flare:v('skirtFlareMorph'),fold:v('bottomFoldMorph'),kind:look.bottom});
    root.userData.skirt=fabricSkirt;root.userData.lowerBody=lowerBody;
- } else ell(lowerBody,bottom,[0,1.58,0],[.24,.18,.17]);
+ } else makeTrouserYoke(lowerBody,bottom,trim,{width:1+v('pantWidthMorph')*.28,shorts});
  markProduct(lowerBody,0,'bottom',productSlot,[skin]);
  const hipY=1.58;
  for(let side of [-1,1]){
@@ -279,7 +280,7 @@ function createCharacter(scene,look,shot,productSlot=null){
    }
    if(!couture)ell(lower,short?skin:top,elbow,[.081,.08,.080]);
    markProduct(upper,0,'top',productSlot,[skin]);
-   const wristPivot=pivot(lower,wrist),handRoot=wristPivot.content;rig[label+'Wrist']=wristPivot.joint;
+   const wristPivot=pivot(lower,wrist),handRoot=wristPivot.content;rig[label+'Wrist']=wristPivot.joint;wristPivot.joint.scale.setScalar(proportions.hands);
    const hand=[wrist[0],wrist[1]+(raised?.07:-.076),wrist[2]+.012];
    ell(handRoot,skin,hand,[.048,.084,.034]);
    const nail=surface(selected('nails',look),.19,.05,.95);
@@ -323,8 +324,8 @@ function createCharacter(scene,look,shot,productSlot=null){
  markProduct(body,necklaceStart,'necklace',productSlot);
  if(look.accessory===3){ring(body,surface('#e8a1c9',.35,.05,.3),[0,2.34,.02],.12,[Math.PI/2,0,0]);line(body,trim,[[.07,2.30,.1],[.14,2.2,.15],[.22,2.12,.10]],.045);}
  if(look.accessory===5)ring(body,silver,[-.31,1.42,.17],.058,[Math.PI/2,0,0]);
- const scales=[[1,1],[.94,.94],[.96,1.08],[1.08,.98]][look.bodyStyle]??[1,1];root.scale.set(scales[0]*widthFactor,scales[1]*heightFactor,scales[0]*widthFactor);root.userData.heightRatio=scales[1]*heightFactor*(1+(legFactor-1)*.50);
- // Head size stays proportional across all body presets.
+ const scales=[[1,1],[.94,.94],[.96,1.08],[1.08,.98]][look.bodyStyle]??[1,1];root.scale.set(scales[0]*widthFactor,scales[1]*heightFactor,scales[0]*widthFactor);root.userData.heightRatio=scales[1]*heightFactor*(1+(legFactor-1)*.40+(proportions.torso-1)*.22+(proportions.head-1)*.22);
+ // Head proportions can change independently of the fitted wardrobe.
  root.rotation.y=shot.pose===2?-.43:shot.pose===1?.20:-.13;
  return root;
 }
@@ -659,7 +660,7 @@ function frameProfile(b,mode,zoom=1,pan={x:0,y:0}){
  const doll=b.doll,cam=b.cam,rig=doll.userData.rig,head=doll.userData.profileHead;
  doll.updateMatrixWorld(true);const h=doll.userData.heightRatio||1,center=new THREE.Vector3();let height,width;
  if(mode==='full'){const box=new THREE.Box3().setFromObject(doll),size=box.getSize(new THREE.Vector3());box.getCenter(center);height=size.y*1.065;width=Math.max(size.x,size.z)*1.10;center.z=0;}
- else if(mode==='face'||mode==='hair'){if(head)head.localToWorld(center.set(0,mode==='face'?2.79:2.62,.04));else center.set(0,(mode==='face'?2.78:2.6)*h,0);height=(mode==='face'?.82:1.42)*h;width=(mode==='face'?.74:1.22)*h;}
+ else if(mode==='face'||mode==='hair'){if(head)head.localToWorld(center.set(0,mode==='face'?2.79:2.62,.04));else center.set(0,(mode==='face'?2.78:2.6)*h,0);height=(mode==='face'?.82:1.42)*h*(doll.userData.proportions?.head??1);width=(mode==='face'?.74:1.22)*h*(doll.userData.proportions?.head??1);}
  else if(mode==='shoes'){const a=rig.leftKnee.getWorldPosition(new THREE.Vector3()),c=rig.rightKnee.getWorldPosition(new THREE.Vector3());center.copy(a.add(c).multiplyScalar(.5));center.y-=.52*h;center.z=0;height=1.04*h;width=1.03*h;}
  else if(mode==='bag'||mode==='hands'){const joint=rig.leftWrist;center.copy(joint.getWorldPosition(new THREE.Vector3()));center.y-=mode==='bag'?.15*h:.045*h;height=(mode==='bag'?1.24:.86)*h;width=(mode==='bag'?1.12:.9)*h;}
  else{center.copy(rig.waist.getWorldPosition(new THREE.Vector3()));center.y+=.34*h;center.z=0;height=1.9*h;width=1.4*h;}

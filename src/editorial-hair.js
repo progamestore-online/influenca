@@ -24,7 +24,7 @@ const base=Float32Array.from(new Int16Array(bytes(encodedPos).buffer),v=>v/10000
 const uv=Float32Array.from(new Uint16Array(bytes(encodedUV).buffer),v=>v/65535);
 const tris=new Uint16Array(bytes(encodedIndex).buffer);
 const packed=new Uint8Array(meta.width*meta.height*2);let offset=0;for(const c of chunks){const b=bytes(c);packed.set(b,offset);offset+=b.length;}
-export function renderAuthoredLongHair(root,look){
+export function renderAuthoredLongHair(root,look,headScale=1,bodyWidth=1){
  const source=choices[look.hairstyle];const pos=source?Float32Array.from(new Int16Array(bytes(source.positions).buffer),v=>v/10000):base;
  const uvs=source?Float32Array.from(new Uint16Array(bytes(source.uv).buffer),v=>v/65535):uv,indices=source?new Uint16Array(bytes(source.index).buffer):tris;
  const data=source?bytes(source.texture):packed,dimensions=source??meta;
@@ -37,6 +37,13 @@ export function renderAuthoredLongHair(root,look){
   if(!source&&y>.20)p[i+1]+=.13*Math.min(1,(y-.20)/.24);
   if(look.hairstyle===4&&p[i+2]<-.47){const f=Math.min(1,(-p[i+2]-.47)/.22);p[i]+=side*.25*f;p[i+1]+=.12*f;}
   p[i+2]+=wave*t*.065*Math.sin(11*y+side*.6);
+  // The enlarged head retains its fitted hair cap; lengths below the
+  // shoulders follow the smaller body rather than stretching to the floor.
+  if(!source&&headScale!==1&&p[i+1]<-.31){
+   const f=Math.min(1,(-p[i+1]-.31)/.40),w=f*f*(3-2*f);
+   p[i]*=1+(bodyWidth/headScale-1)*w;
+   p[i+1]=-.31+(p[i+1]+.31)*(1+(bodyWidth/headScale-1)*w);
+  }
  }
  const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.BufferAttribute(p,3));geom.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geom.setIndex(new THREE.BufferAttribute(indices,1));smoothSeamNormals(geom);
  const rgba=new Uint8Array(dimensions.width*dimensions.height*4);for(let i=0,j=0;i<data.length;i+=2,j+=4){rgba[j]=rgba[j+1]=rgba[j+2]=data[i];rgba[j+3]=data[i+1];}

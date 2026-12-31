@@ -20,6 +20,7 @@ const fabrics=choices('Original','Cotton','Satin','Velvet','Knit','Denim','Metal
 const prints=choices('Original','Stripes','Polka dots','Hearts','Stars','Gingham','Flowers','Checkerboard');
 export const advancedChoices={
  bodyStyle:choices('Regular frame','Petite frame','Tall frame','Fuller frame'),
+ proportionStyle:choices('Fashion doll','Classic model','Cute doll'),
  faceShape:choices('Classic','Round','Oval','Heart shape','Soft square'),
  eyeSize:choices('Classic','Small','Big','Extra big'),eyeShape:choices('Classic','Round','Almond','Upturned','Sleepy'),
  eyeSpacing:choices('Classic','Close','Wide'),
@@ -27,6 +28,8 @@ export const advancedChoices={
  browShape:choices('Classic','Straight','Arched','Soft','Bold','Feathered brows','Fine brows','No brows'),
  browColor:[item('Original','#201223'),item('Espresso','#473344'),item('Copper','#8d462d'),item('Blonde','#c59a62'),item('Rose pink','#ce84a7')],
  lashStyle:choices('Classic','Natural','Long lashes','Winged','Wispy lashes','Doll lashes','No lashes'),
+ lowerLashStyle:choices('Match upper','Natural lower lashes','Defined lower lashes','Doll lower lashes','Wispy lower lashes','No lower lashes'),
+ lowerLashColor:[item('Match upper','#241a20'),item('Black','#241a20'),item('Espresso','#51332e'),item('Soft brown','#855c47'),item('Rose pink','#ac6687'),item('Plum','#70436b')],
  lashColor:[item('Black','#241a20'),item('Espresso','#51332e'),item('Soft brown','#855c47'),item('Rose pink','#ac6687'),item('Plum','#70436b')],
  noseShape:choices('Classic','Button','Soft oval','Small'),
  mouthShape:choices('Classic','Small','Smile','Heart shape','Full'),
@@ -50,11 +53,12 @@ Object.assign(clothes,advancedChoices);
 // Neutral is the centre of each continuous, fictional character morph. IDs
 // remain stable and are saved alongside old preset IDs (never measurements).
 export const shapeGroups=Object.freeze({
- Body:{heightMorph:'Height',widthMorph:'Body width',shoulderMorph:'Shoulder width',waistMorph:'Waist width',hipMorph:'Hip width',legMorph:'Leg length',armMorph:'Arm width'},
+ Body:{headSizeMorph:'Head size',torsoLengthMorph:'Torso length',handSizeMorph:'Hand size',heightMorph:'Height',widthMorph:'Body width',shoulderMorph:'Shoulder width',waistMorph:'Waist width',hipMorph:'Hip width',legMorph:'Leg length',armMorph:'Arm width'},
  Face:{faceWidthMorph:'Face width',faceLengthMorph:'Face length',jawMorph:'Jaw width',cheekMorph:'Cheeks',chinMorph:'Chin length',earMorph:'Ear size'},
  Eyes:{eyeWidthMorph:'Eye width',eyeHeightMorph:'Eye openness',eyeSpacingMorph:'Eye spacing',eyeTiltMorph:'Eye tilt'},
  Brows:{browMorph:'Brow height',browAngleMorph:'Brow angle',browLengthMorph:'Brow length',browThicknessMorph:'Brow thickness',browArchMorph:'Brow arch',browTailMorph:'Brow tail',browSpacingMorph:'Brow spacing',browDensityMorph:'Brow fullness'},
- Lashes:{lashLengthMorph:'Lash length',lashDensityMorph:'Lash density',lashThicknessMorph:'Lash thickness',lashCurlMorph:'Lash curl',lashFanMorph:'Lash fan',lowerLashMorph:'Lower lash length',lashLineMorph:'Lash line'},
+ Lashes:{lashLengthMorph:'Lash length',lashDensityMorph:'Lash density',lashThicknessMorph:'Lash thickness',lashCurlMorph:'Lash curl',lashFanMorph:'Lash fan',lashLineMorph:'Lash line'},
+ 'Lower lashes':{lowerLashMorph:'Lower lash length',lowerLashDensityMorph:'Lower lash density',lowerLashThicknessMorph:'Lower lash thickness',lowerLashCurlMorph:'Lower lash curl',lowerLashFanMorph:'Lower lash fan',lowerLashLineMorph:'Lower lash line'},
  Nose:{noseWidthMorph:'Nose width',noseLengthMorph:'Nose length',noseDepthMorph:'Nose projection',noseTipMorph:'Nose tip'},
  Mouth:{mouthWidthMorph:'Mouth width',upperLipMorph:'Upper lip fullness',lowerLipMorph:'Lower lip fullness',mouthPositionMorph:'Mouth position'},
  Makeup:{eyeShadowStrengthMorph:'Shadow intensity',linerStrengthMorph:'Liner intensity',blushStrengthMorph:'Blush intensity',lipGlossMorph:'Lip gloss',highlightMorph:'Highlighter'},
