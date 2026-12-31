@@ -107,7 +107,7 @@ function faceColors(p,look){
 function tube(parent,points,material,r){const geom=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,8,false);const m=new THREE.Mesh(geom,material);parent.add(m);return m;}
 export function makeEditorialHead(parent,look,shot){
  const {p,eyes}=deformation(look,shot),skinmat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.46,clearcoat:.19,clearcoatRoughness:.36,specularIntensity:.62,sheen:.12,sheenRoughness:.7,sheenColor:baseColor(look)});
- const neck=cleanNeckMesh(p,ind,faceColors(p,look));makeMesh(parent,neck.pos,neck.indices,neck.colors,skinmat);
+ const neck=cleanNeckMesh(p,ind,faceColors(p,look));makeMesh(parent,neck.pos,neck.indices,neck.colors,skinmat).userData.photoRetouch='skin';
  // Both eyes use real proxy geometry. A radial color field provides a customizable iris independent of skin tone.
  const bounds=[-1,1].map(s=>{let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minZ=Infinity,maxZ=-Infinity;for(let i=0;i<eyes.length;i+=3)if(s*eyes[i]>=0){minX=Math.min(minX,eyes[i]);maxX=Math.max(maxX,eyes[i]);minY=Math.min(minY,eyes[i+1]);maxY=Math.max(maxY,eyes[i+1]);minZ=Math.min(minZ,eyes[i+2]);maxZ=Math.max(maxZ,eyes[i+2]);}return {x:(maxX+minX)/2,y:(minY+maxY)/2,rx:(maxX-minX)/2,ry:(maxY-minY)/2,z:maxZ,minZ};});
  const eyeCols=new Float32Array(eyes.length),iris=new THREE.Color(lookColor('eyeColor',look)),white=new THREE.Color('#fbf1e9'),pupil=new THREE.Color('#1e141d'),limbal=new THREE.Color('#483127');

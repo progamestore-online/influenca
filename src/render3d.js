@@ -7,6 +7,7 @@ import {renderAuthoredLongHair} from './editorial-hair.js';
 import {authoredVenue,renderCreatorInterior,interiorSharedGeometries} from './creator-interiors.js';
 import {venueOptions,normalizeVenue} from '../public/creations.js';
 import { renderMagazine } from './photo-finish.js';
+import { smoothPhotoMesh } from './photo-mesh.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, draw as drawFlat } from '../public/studio.js';
 export { photoFilters, photoEffects, lightPresets, photoFinishes } from '../public/safe-content.js';
@@ -62,7 +63,7 @@ function weaveTexture(fabric){
 }
 function fabricSurface(color,fabric=0,pattern=0){
  const finish=[[.35,.08,.32],[.84,0,.02],[.22,.03,.68],[.90,.01,.02],[.85,0,.02],[.70,.04,.05],[.22,.55,.72]][fabric]??[.35,.08,.32];
- const m=surface(color,...finish);if([1,3,4,5].includes(fabric)){m.bumpMap=weaveTexture(fabric);m.bumpScale=fabric===4?.015:.006;}
+ const m=surface(color,...finish);m.userData.photoFabric=fabric;if([1,3,4,5].includes(fabric)){m.bumpMap=weaveTexture(fabric);m.bumpScale=fabric===4?.015:.006;}
  if(fabric===3||fabric===4){m.sheen=1;m.sheenColor.set(color);m.sheenRoughness=.72;}
  if(pattern){
   const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
@@ -547,12 +548,31 @@ function makeScene(look,shot,style){
  else if(shot.frame===1){cam.position.set(.18,2.1*h,6.5*h);cam.lookAt(0,1.7*h,-.1);}
  else {cam.position.set(.16,1.94*h,5.18*h);cam.lookAt(0,1.68*h,.01);}
  if(style.finish==='Magazine finish'&&!style.profileFocus){
-  scene.environmentIntensity=.62;fill.intensity=.80;rim.intensity=1.40;
+  // Model a soft studio key and separation/rim light instead of
+  // flooding the front with flat brightness. Retain the chosen light colour.
+  scene.environmentIntensity=.48;hemi.intensity=.35;
+  key.position.set(-3.3,4.8,2.8);key.intensity*=.88;
+  fill.position.set(3,2.7,4.5);fill.intensity=.90;
+  rim.position.set(2.6,3.6,-2.3);rim.intensity=1.75;
+  const bounce=new THREE.DirectionalLight('#ffe2d5',.22);bounce.position.set(0,.5,3);scene.add(bounce);
   key.shadow.mapSize.set(2048,2048);key.shadow.normalBias=.010;
   // The low-resolution bump texel derivatives exaggerate individual
   // triangles at photo resolution. Preserve the imported colour/alpha
   // texture but use smoother, broader anisotropic hair highlights.
-  doll.traverse(o=>{if(o.userData.photoRetouch==='hair'){o.material.bumpScale=.0005;o.material.roughness=.56;o.material.clearcoat=.04;o.material.anisotropy=.36;}});
+  doll.traverse(o=>{
+   if(o.userData.photoRetouch==='hair'){
+    const refined=smoothPhotoMesh(o.geometry);if(refined){o.geometry.dispose();o.geometry=refined;}
+    o.material.bumpScale=.00035;o.material.roughness=.58;o.material.clearcoat=.03;o.material.anisotropy=.48;
+   }
+   if(o.userData.photoRetouch==='skin'){
+    o.material.roughness=.57;o.material.clearcoat=.08;o.material.specularIntensity=.43;
+   }
+   if(o.material?.userData?.photoFabric!==undefined){
+    const m=o.material,k=m.userData.photoFabric;if([1,3,4,5].includes(k)){
+     m.bumpScale=Math.min(m.bumpScale,.0025);m.sheen=Math.max(m.sheen,.40);m.sheenColor.copy(m.color);m.sheenRoughness=.64;
+    }else if(k===2){m.roughness=.36;m.clearcoat=.30;m.sheen=.25;m.sheenColor.copy(m.color);}
+   }
+  });
  }
  return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue),Boolean(style.profileFocus),style.finish??null]),base:doll.rotation.y};
 }

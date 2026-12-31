@@ -34,15 +34,18 @@ function setup(){
    vec3 c=mix(base,sum/weight,blur*.92);
    // A subtle edge-aware beauty pass smooths harsh shading on the subject
    // without smearing eyes, lip contours, garment edges or jewellery.
-   vec3 soft=base;float softWeight=1.;
+   vec3 soft=base;float softWeight=1.;float contact=0.;
    for(int i=0;i<8;i++){
     float a=float(i)*.785398163;
     vec2 q=clamp(p+vec2(cos(a),sin(a))*max(1.5,blurPixels*.32)*texel,texel*.5,1.-texel*.5);
     vec3 sampleColor=texture2D(colorTex,q).rgb;
-    float w=exp(-length(sampleColor-base)*6.)*(1.-smoothstep(.012,.045,abs(distanceAt(q)-d)));
+    float delta=d-distanceAt(q);
+    float w=exp(-length(sampleColor-base)*6.)*(1.-smoothstep(.012,.045,abs(delta)));
+    contact+=smoothstep(.009,.035,delta)*(1.-smoothstep(.045,.15,delta));
     soft+=sampleColor*w;softWeight+=w;
    }
-   c=mix(c,soft/softWeight,(1.-blur)*.34);
+   c=mix(c,soft/softWeight,(1.-blur)*.28);
+   c*=1.-contact*.022*(1.-blur);
    // A restrained editorial grade: warm highlights, rich midtones, gentle
    // optical falloff, without changing the chosen outfit or expressions.
    float lum=dot(c,vec3(.2126,.7152,.0722));
@@ -67,7 +70,7 @@ export function renderMagazine(renderer,bundle,width,height){
  try{
   pipeline??=setup();
   const {target,material,scene,cam}=pipeline;
-  target.samples=Math.min(2,renderer.capabilities.maxSamples||0);
+  target.samples=Math.min(4,renderer.capabilities.maxSamples||0);
   target.setSize(width,height);
   const camera=bundle.cam;
   camera.updateMatrixWorld(true);
@@ -77,7 +80,7 @@ export function renderMagazine(renderer,bundle,width,height){
   const u=material.uniforms;
   u.nearClip.value=camera.near;u.farClip.value=camera.far;
   u.focusFar.value=depth+.65*(bundle.doll.userData.heightRatio||1);
-  u.texel.value.set(1/width,1/height);u.blurPixels.value=Math.max(3,height*.013);
+  u.texel.value.set(1/width,1/height);u.blurPixels.value=Math.max(3,height*.022);
   renderer.setRenderTarget(target);renderer.render(bundle.scene,camera);
   renderer.setRenderTarget(null);renderer.render(scene,cam);
   return true;
