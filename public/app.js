@@ -72,18 +72,18 @@ const icon = name => '<svg width="21" height="21" viewBox="0 0 24 24" fill="none
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
-const lookLabels = { bodyStyle:'Body style',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brows',browColor:'Brow color',lashStyle:'Lashes',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
+const lookLabels = { bodyStyle:'Body style',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brows',browColor:'Brow color',lashStyle:'Lashes',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
 let profileId;
 let state;
 let search = '';
 const wardrobeGroups = {
-  Outfit: ['top','bottom','shoes','topColor','bottomColor','shoeColor'],
+  Outfit: ['top','bottom','topColor','bottomColor'],
   Garments:[],Details:['topFabric','bottomFabric','topPrint','bottomPrint','sleeveCut','neckline','skirtLength','legFit','trimColor'],
   Body:[],Face:[],Eyes:['eyeColor','browShape','browColor','lashStyle'],Nose:[],Mouth:[],Expression:[],
   Hair:['hairstyle','hair','fringe','skin','headwear'],
   Makeup:['lipColor','blush','freckles','nails'],
-  Accessories:['phone','bag','bagColor','glasses','earrings','necklace','accessory','extra'],
+  Shoes:['shoes','shoeColor','shoeMaterial','shoeToe','shoeHardware'], Bags:['bag','bagColor','bagMaterial','bagPrint','bagLock'], Glasses:['glasses','glassesColor','glassesLens'], Jewelry:['earrings','necklace','accessory'], Other:['phone','extra'],
   Shop:[], 'My looks':[],
 };
 const poseLabels={leftArm:'Left arm',rightArm:'Right arm',leftElbow:'Left elbow',rightElbow:'Right elbow',leftLeg:'Left leg',rightLeg:'Right leg',leftKnee:'Left knee',rightKnee:'Right knee',headTilt:'Head tilt',headTurn:'Head turn',waist:'Waist',leftArmForward:'Left arm forward',rightArmForward:'Right arm forward',leftElbowBend:'Left elbow bend',rightElbowBend:'Right elbow bend',leftWrist:'Left wrist',rightWrist:'Right wrist',leftLegForward:'Left leg forward',rightLegForward:'Right leg forward',headNod:'Head nod',waistTurn:'Waist turn',waistLean:'Waist lean'};

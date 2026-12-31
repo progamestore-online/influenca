@@ -32,7 +32,10 @@ export const advancedChoices={
  lipColor:[item('Original','#bd497a'),item('Rosy','#d36f98'),item('Cherry red','#ac264d'),item('Peach','#e6a083'),item('Plum','#773a70'),item('Nude','#bc837b')],
  blush:choices('Original','Soft pink','Peach','Bold blush','None'),freckles:choices('None','Light freckles','Star freckles'),fringe:choices('Original','Full fringe','Side fringe','Curtain bangs'),
  headwear:choices('Original','Hair bow','Beret','Tiara','Headband','Cat ears','None'),earrings:choices('Original','Pearl studs','Star drops','Heart drops','Gold hoops','None'),
- necklace:choices('Original','Pearl collar','Heart pendant','Gold chain','None'),glasses:choices('Original','Round glasses','Heart shades','Black shades','None'),
+ necklace:choices('Original','Pearl collar','Heart pendant','Gold chain','None'),glasses:choices('Original','Round glasses','Heart shades','Black shades','None','Cat-eye glasses','Rectangular glasses','Aviator glasses','Oval glasses','Oversized shades'),
+ shoeMaterial:choices('Original','Smooth leather','Patent leather','Suede','Satin','Metallic'), shoeToe:choices('Original','Rounded toe','Pointed toe','Square toe'), shoeHardware:choices('Original','Plain','Buckles','Laces','Ankle straps'),
+ bagMaterial:choices('Original','Smooth leather','Patent leather','Suede','Satin','Metallic'),bagPrint:choices('Original','Quilted','Croc texture','Contrast piping'),bagLock:choices('Original','Square clasp','Round clasp','Turn lock','No clasp'),
+ glassesColor:palette, glassesLens:choices('Original','Clear lenses','Rose lenses','Smoke lenses','Amber lenses'),
  topColor:palette,bottomColor:palette,shoeColor:palette,bagColor:palette,trimColor:palette,
  topFabric:fabrics,bottomFabric:fabrics,topPrint:prints,bottomPrint:prints,
  sleeveCut:choices('Original','Short sleeve','Puff sleeve','Long sleeve','Sleeveless'),
@@ -49,6 +52,9 @@ export const shapeGroups=Object.freeze({
  Nose:{noseWidthMorph:'Nose width',noseLengthMorph:'Nose length',noseDepthMorph:'Nose projection',noseTipMorph:'Nose tip'},
  Mouth:{mouthWidthMorph:'Mouth width',upperLipMorph:'Upper lip fullness',lowerLipMorph:'Lower lip fullness',mouthPositionMorph:'Mouth position'},
  Expression:{smileMorph:'Smile',mouthOpenMorph:'Mouth opening',squintMorph:'Eye expression',browLiftMorph:'Brow expression'},
+ Shoes:{shoeWidthMorph:'Shoe width',shoeLengthMorph:'Shoe length',heelHeightMorph:'Heel height',soleHeightMorph:'Sole thickness',bootHeightMorph:'Boot height',strapWidthMorph:'Strap width'},
+ Bags:{bagWidthMorph:'Bag width',bagHeightMorph:'Bag height',bagDepthMorph:'Bag depth',bagHandleMorph:'Handle length',bagShapeMorph:'Bag roundness'},
+ Glasses:{frameSizeMorph:'Frame size',frameWidthMorph:'Frame width',frameThicknessMorph:'Frame thickness',templeLengthMorph:'Temple length'},
  Garments:{topFitMorph:'Top fit',topLengthMorph:'Top length',sleeveWidthMorph:'Sleeve width',sleeveLengthMorph:'Sleeve length',topFoldMorph:'Top folds',skirtFlareMorph:'Skirt flare',skirtHemMorph:'Skirt length',bottomFoldMorph:'Fabric folds',pantWidthMorph:'Trouser width'},
 });
 export const shapeControls=Object.freeze(Object.assign({},...Object.values(shapeGroups)));

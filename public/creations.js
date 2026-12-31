@@ -9,7 +9,7 @@ export const venueEndings=['Café','Coffee Bar','Tea Room','Garden Café','Fashi
 export const designSlots=Object.freeze({
  top:['top','topColor','topFabric','topPrint','sleeveCut','neckline','trimColor','topFitMorph','topLengthMorph','sleeveWidthMorph','sleeveLengthMorph','topFoldMorph'],
  bottom:['bottom','bottomColor','bottomFabric','bottomPrint','skirtLength','legFit','skirtFlareMorph','skirtHemMorph','bottomFoldMorph','pantWidthMorph'],
- shoes:['shoes','shoeColor'],bag:['bag','bagColor'],
+ shoes:['shoes','shoeColor','shoeMaterial','shoeToe','shoeHardware','shoeWidthMorph','shoeLengthMorph','heelHeightMorph','soleHeightMorph','bootHeightMorph','strapWidthMorph'],bag:['bag','bagColor','bagMaterial','bagPrint','bagLock','bagWidthMorph','bagHeightMorph','bagDepthMorph','bagHandleMorph','bagShapeMorph'],
 });
 export const venueOptions=Object.freeze({
  wall:[['Blush pink','#edc1d6'],['Lilac','#cab8e7'],['Mint','#b4d4c5'],['Ivory','#efd8be'],['Sky blue','#b2c8e2'],['Mocha','#b99b8c']],
@@ -28,7 +28,7 @@ export function venueName(first,last){return venueWords[first]+' '+venueEndings[
 export function normalizeDesign(slot,input){
  if(typeof slot!=='string'||!Object.hasOwn(designSlots,slot)||!input||typeof input!=='object'||Array.isArray(input))return null;
  const allowed=designSlots[slot];if(Object.keys(input).some(key=>!allowed.includes(key)))return null;
- const entries=Object.fromEntries(allowed.map(key=>[key,input[key]??(Object.hasOwn(shapeControls,key)?shapeNeutral:undefined)]));
+ const entries=Object.fromEntries(allowed.map(key=>[key,input[key]??(Object.hasOwn(shapeControls,key)?shapeNeutral:['shoeMaterial','shoeToe','shoeHardware','bagMaterial','bagPrint','bagLock'].includes(key)?0:undefined)]));
  if((slot==='bag'&&entries.bag===0)||allowed.some(key=>Object.hasOwn(shapeControls,key)?!Number.isInteger(entries[key])||entries[key]<0||entries[key]>20:!validIndex(clothes[key],entries[key])||shopPrice(key,entries[key])))return null;
  return entries;
 }

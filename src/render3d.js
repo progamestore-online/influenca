@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {makeTop,makeSleeve,makeSkirt} from './garments.js';
+import {makeFootwear,makeHandbag,makeEyewear} from './accessories.js';
 import {authoredVenue,renderCreatorInterior,interiorSharedGeometries} from './creator-interiors.js';
 import {venueOptions,normalizeVenue} from '../public/creations.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -293,19 +294,7 @@ function createCharacter(scene,look,shot){
      makeSleeve(lower,pant,trim,knee,ankle,{start:.09*wide,end:.069*flare,fold:v('bottomFoldMorph'),phase:side+.7,cuff:true});
    }
    if(!skirt&&!shorts){line(upper,trim,[[hip[0]+side*.07,1.5,.07],[knee[0]+side*.055,.95,.07]],.006);line(lower,trim,[[knee[0]+side*.055,.95,.07],[ankle[0]+side*.025,.29,.06]],.006);}
-   const shoe=surface(selected('shoes',look),.55,.02,.19), sole=surface(look.shoes===1?'#e0dfea':'#6b3557',.37,.03,.4);
-   if(look.shoes!==3){ell(lower,shoe,[ankle[0],.20,ankle[2]+.072],[.105,.15,.19]);
-   ell(lower,sole,[ankle[0],.075,ankle[2]+.085],[.114,.066,.20]);}
-   if(look.shoes===0){segment(lower,shoe,[ankle[0],.21,ankle[2]],[ankle[0],.52,ankle[2]],.095,.088);
-     for(let i=0;i<3;i++){ring(lower,trim,[ankle[0],.28+i*.075,ankle[2]],.093,[Math.PI/2,0,0]);ell(lower,gold,[ankle[0]+side*.076,.28+i*.075,ankle[2]+.06],[.025,.026,.015]);}}
-   else if(look.shoes===3){
-       const boot=surface(look.shoeColor?selected('shoes',look):'#bc4f90',.25,.07,.42),metal=surface('#ffdcf0',.17,.73,.6);
-       segment(lower,boot,[ankle[0],.22,ankle[2]],[ankle[0],.72,ankle[2]],.108,.114);
-       box(lower,boot,[ankle[0],.105,ankle[2]+.085],[.23,.16,.35]);
-       ell(lower,boot,[ankle[0],.198,ankle[2]+.088],[.119,.116,.186]);
-       for(let i=0;i<4;i++){const y=.32+i*.09;ring(lower,metal,[ankle[0],y,ankle[2]],.111,[Math.PI/2,0,0]);box(lower,metal,[ankle[0]+side*.078,y,ankle[2]+.088],[.06,.049,.028]);}
-     }
-   else for(let i=0;i<3;i++)line(lower,trim,[[ankle[0]-.059,.255-i*.019,ankle[2]+.115+i*.029],[ankle[0]+.059,.255-i*.019,ankle[2]+.115+i*.029]],.0075);
+   makeFootwear(lower,ankle,side,look);
  }
  // Bent arms built from posed joints, glossy cuffs and fingers instead of flat limbs.
  for(let side of [-1,1]){
@@ -339,19 +328,13 @@ function createCharacter(scene,look,shot){
    for(let i=0;i<4;i++){const x=hand[0]+(i-1.5)*.018;ell(handRoot,skin,[x,hand[1]-.055,hand[2]+.012],[.012,.049,.015]);ell(handRoot,nail,[x,hand[1]-.081,hand[2]+.024],[.010,.020,.007]);}
    ell(handRoot,skin,[hand[0]-side*.044,hand[1]-.008,hand[2]+.018],[.016,.037,.018],[0,0,-side*.42]);
    if(side===1 && look.phone>0){const ph=surface(selected('phone',look),.20,.32,.8);box(handRoot,ph,[hand[0],hand[1]+.015,hand[2]+.046],[.126,.206,.022],[0,0,-.18]);box(handRoot,black,[hand[0],hand[1]+.015,hand[2]+.060],[.108,.182,.008],[0,0,-.18]);}
-   if(side===-1&&look.bag>0){ const bm=surface(selected('bag',look),.24,.21,.66); const by=hand[1]-.23; roundedSquare(handRoot,bm,[hand[0],by,hand[2]+.02],.32,.27,.15);line(handRoot,bm,[[hand[0]-.10,by+.04,hand[2]],[hand[0]-.10,by+.22,hand[2]],[hand[0]+.10,by+.22,hand[2]],[hand[0]+.10,by+.04,hand[2]]],.023);box(handRoot,gold,[hand[0],by+.04,hand[2]+.10],[.075,.04,.02]);for(let n=-2;n<=2;n++)line(handRoot,trim,[[hand[0]+n*.035,by-.084,hand[2]+.073],[hand[0]+n*.035+.033,by+.075,hand[2]+.071]],.004);}
+   if(side===-1&&look.bag>0)makeHandbag(handRoot,hand,look);
  }
  // Game accessory selections; each uses the same character identity.
  if(look.glasses===2||(look.glasses===0&&look.accessory===6)){heartGlasses(headRoot,gold);if(look.earrings===0&&look.accessory===6)for(let s of [-1,1])cherryPin(headRoot,s*.411,2.60,.14,.65);}
- else if(look.glasses===3||(look.glasses===0&&look.accessory===1)){
-   for(let s of [-1,1]){
-     const cx=s*.153, y=2.79,z=.399;
-     ell(headRoot,surface('#5d2149',.13,.25,.9),[cx,y,z],[.141,.090,.022],[0,0,s*.11]);
-     const pts=[];for(let i=0;i<=40;i++){let t=i/40*2*Math.PI;pts.push([cx+.146*Math.cos(t),y+.096*Math.sin(t),z+.012]);}line(headRoot,gold,pts,.010);
-   }
-   line(headRoot,gold,[[-.031,2.80,.4],[0,2.823,.414],[.031,2.80,.4]],.010);
- }
- if(look.glasses===1){for(let side of [-1,1])ring(headRoot,gold,[side*.155,2.79,.384],.123);line(headRoot,gold,[[-.035,2.79,.40],[0,2.81,.41],[.035,2.79,.4]],.008);}
+ else if(look.glasses===0&&look.accessory===1)makeEyewear(headRoot,{...look,glasses:3},faceWidth,spacing);
+ else if(look.glasses>0)makeEyewear(headRoot,look,faceWidth,spacing);
+
  if(look.earrings===4||(look.earrings===0&&![1,6].includes(look.accessory)&&(look.accessory===2||look.extra>=1))){
    for(let s of [-1,1])ring(headRoot,gold,[s*.411,2.615,.12],.067);
  }
