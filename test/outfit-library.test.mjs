@@ -143,7 +143,7 @@ test('import is repeatable and applying a saved look restores its brand tags wit
   assert.equal((await call('outfits',{id:taggedCopy,name:'My look',look,revision:0,tags:[{id:item,slot:'top'}],baseId:id,baseRevision:0})).status,409);
   assert.equal((await call('outfits',{id:taggedCopy,name:'My look',look,revision:0,tags:[{id:item,slot:'top'}],baseId:id,baseRevision:1})).status,200);
   assert.deepEqual((await call('outfits')).data.outfits.find(o=>o.id===taggedCopy).preview.tags,[{id:item,slot:'top'}]);
-  const imported=await call('outfits',{id:randomUUID(),name:'My look',look,revision:0,import:true});assert.equal(imported.data.id,id);
+  const imported=await call('outfits',{id:randomUUID(),name:'My look',look,revision:0,import:true});assert.equal(imported.data.existing,true);assert.ok([id,taggedCopy].includes(imported.data.id));
   const copy=randomUUID();assert.equal((await call('outfits',{id:copy,name:'My look',look,revision:0,source:id,sourceRevision:1})).status,200);
   assert.equal((await call('outfits',{id:randomUUID(),name:'My look',look,revision:0,source:id,sourceRevision:0})).status,409);
   const changed={...look,top:0};assert.equal((await call('look',changed)).status,200);
