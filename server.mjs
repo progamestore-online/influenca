@@ -6,11 +6,16 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gameApi } from './game.mjs';
+import {characterMcp} from './character-mcp.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const files = new Map([
   ['/', ['index.html', 'text/html']],
   ['/style.css', ['style.css', 'text/css']],
+  ['/connect-character', ['connect-character.html', 'text/html']],
+  ['/connect-character.html', ['connect-character.html', 'text/html']],
+  ['/connect-character.js', ['connect-character.js', 'text/javascript']],
+  ['/creative.css', ['creative.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
   ['/i18n.js', ['i18n.js', 'text/javascript']],
   ['/creations.js', ['creations.js', 'text/javascript']],
@@ -27,7 +32,7 @@ export function createGame(filename = resolve(root, 'data/game.sqlite'),options=
   if (filename !== ':memory:') mkdirSync(dirname(filename), { recursive: true });
   const db = new DatabaseSync(filename);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  const handle = gameApi({
+  const adapter = {
     prepare: query => db.prepare(query),
     exec: query => db.exec(query),
     transaction(run) {
@@ -40,7 +45,8 @@ export function createGame(filename = resolve(root, 'data/game.sqlite'),options=
         throw error;
       }
     },
-  },options);
+  };
+  const handle=gameApi(adapter,options),characters=characterMcp(adapter);
   async function serve(req, res) {
     const url = new URL(req.url, 'http://' + req.headers.host);
     if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/')) {
@@ -49,7 +55,8 @@ export function createGame(filename = resolve(root, 'data/game.sqlite'),options=
         options.body = Readable.toWeb(req);
         options.duplex = 'half';
       }
-      const reply = await handle(new Request(url, options));
+      const request = new Request(url,options);
+      const reply = await (url.pathname==='/api/character-connect'?characters.browser(request):handle(request));
       res.writeHead(reply.status, Object.fromEntries(reply.headers));
       return res.end(Buffer.from(await reply.arrayBuffer()));
     }
@@ -73,6 +80,7 @@ export function createGame(filename = resolve(root, 'data/game.sqlite'),options=
       }
     });
   });
+  server.characterAction=characters.action; // Node integration tests; never an HTTP route.
   server.on('close', () => db.close());
   return server;
 }

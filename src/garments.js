@@ -84,10 +84,10 @@ export function makeTop(parent,mat,trim,{kind=0,fit=0,length=0,waist=1,fold=0,ne
  }
  return top;
 }
-export function makeSleeve(parent,mat,trim,a,b,{start=.11,end=.085,fit=0,fold=0,phase=0,cuff=false}={}){
+export function makeSleeve(parent,mat,trim,a,b,{start=.11,end=.085,fit=0,fold=0,phase=0,cuff=false,puff=0}={}){
  const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),delta=B.clone().sub(A),length=delta.length();
  const k=1+fit*.33;
- const p=[[0,start*k,start*k*.92,0],[length*.18,start*k*.99,start*k*.94,0],[length*.54,mix(start,end,.5)*k,mix(start,end,.5)*k*.95,0],[length*.86,end*k*1.08,end*k,0],[length,end*k,end*k*.93,0]];
+ const p=[[0,start*k,start*k*.92,0],[length*.18,start*k*.99+puff*.7,start*k*.94+puff*.7,0],[length*.54,mix(start,end,.5)*k+puff,mix(start,end,.5)*k*.95+puff*.95,0],[length*.86,end*k*1.08+puff*.5,end*k+puff*.5,0],[length,end*k,end*k*.93,0]];
  const g=clothGeometry(p,{rows:18,sides:40,folds:Math.max(.003,.008+.006*fold),phase});
  const group=new THREE.Group();
  group.position.copy(A);group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());parent.add(group);
@@ -116,4 +116,55 @@ export function makeSkirt(parent,mat,trim,{length=.42,flare=0,fold=0,kind=3}={})
    }
    p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
  }};
+}
+
+// An open-front coat is one continuous tailored surface: curved collar,
+// overlapping panel edges, flared hem and pose-compatible separate sleeves.
+// Corsetry is cut as a fitted, curved textile shell with princess seams and a
+// sweetheart neckline. It is not a flattened graphic or a primitive cylinder.
+export function editorialBodice(parent,material,trim,skin,{fit=0,waist=1,length=0,fold=0,neckline=0}={}){
+ const scale=1+fit*.16, bottom=1.69-length*.22;
+ const torso=clothGeometry([[2.33,.105,.105,0],[2.28,.21,.13,0],[2.20,.275,.16,.012],[2.10,.229,.159,.010],[2.04,.18,.12,0],[1.92,.145*waist,.11,0],[bottom,.145,.105,0]],{rows:40,sides:96,folds:0});
+ shell(parent,torso,skin);
+ const profile=[[2.12,.259*scale,.19*scale,.016],[2.05,.253*scale,.188*scale,.007],[1.96,.218*scale,.168*scale,0],[1.85,.192*scale*waist,.154*scale,0],[bottom,.236*scale,.177*scale,.001]];
+ const g=clothGeometry(profile,{rows:44,sides:96,folds:.009+Math.max(0,fold)*.008,phase:1.3}),p=g.attributes.position;
+ for(let row=0;row<=44;row++)for(let c=0;c<=96;c++){const i=row*97+c,a=c/96*TAU,front=Math.max(0,Math.cos(a)),cup=Math.sin(a*2)**2;const y=p.getY(i)+Math.pow(1-row/44,5)*(neckline===2?.018:neckline===3?-.06*front:front*(.075*cup-.024));p.setY(i,y);}
+ g.computeVertexNormals();shell(parent,g,material);edge(parent,trim,g,0,96,.005);edge(parent,trim,g,44,96,.004);
+ for(const c of [0,12,24,48,72,84,96])seam(parent,trim,g,c,44,96);
+ const gold=new THREE.MeshPhysicalMaterial({color:'#f9d8a4',roughness:.25,metalness:.7});
+ for(let row=6;row<38;row+=6){const a=row*97, b=(row+4)*97;const y=p.getY(a),y2=p.getY(b),z=p.getZ(a)+.009,z2=p.getZ(b)+.009;stitch(parent,gold,[[-.025,y,z],[.025,y2,z2]],.003);stitch(parent,gold,[[.025,y,z],[-.025,y2,z2]],.003);}
+ return g;
+}
+export function editorialCoat(parent,material,trim,{fold=0,fit=0,length=0}={}){
+ const rows=48,sides=84,pos=[],uv=[],ix=[];
+ const profile=[[2.20,.24,.16,-.015],[2.10,.40,.25,-.015],[1.98,.40,.28,-.025],[1.75,.37,.29,-.025],[1.53,.45,.32,-.025],[1.25,.53,.37,-.020],[.89-length*.19,.59,.39,-.025]];
+ for(let r=0;r<=rows;r++){
+  const t=r/rows,[y,w,d,z]=section(profile,t);const opening=.76+Math.pow(t,.72)*.16;
+  for(let c=0;c<=sides;c++){
+   const a=opening+(TAU-2*opening)*c/sides,front=Math.cos(a),side=Math.sin(a);
+   const wave=(.012+.007*fold)*Math.sin(a*10+t*13)+.013*Math.sin(a*4-t*10)*Math.sin(Math.PI*t);
+   const collar=.04*Math.pow(1-t,4)*Math.sin(c/sides*Math.PI);
+   pos.push(side*(w*(1+fit*.13)+wave),y+collar+.016*t*t*Math.sin(a*7),z+front*(d+wave*.6));
+   uv.push(c/sides,1-t);
+   if(r<rows&&c<sides){const j=r*(sides+1)+c,k=j+sides+1;ix.push(j,j+1,k,j+1,k+1,k);}
+  }
+ }
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ix);geo.computeVertexNormals();
+ const m=shell(parent,geo,material);
+ for(const col of [0,sides]){const p=geo.attributes.position,points=[];for(let r=0;r<=rows;r++){const i=r*(sides+1)+col;points.push([p.getX(i),p.getY(i),p.getZ(i)]);}stitch(parent,trim,points,.024);}
+ return m;
+}
+// Fine curved fibers grow from vertices of the authored garment surface,
+// rather than from separate round masses.
+export function coatFuzz(mesh,color,count=18000){
+ const p=mesh.geometry.attributes.position,n=mesh.geometry.attributes.normal,seed=mesh.geometry.index.array,mat=new THREE.MeshStandardMaterial({color,roughness:.94});
+ const strand=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(0,0,0),new THREE.Vector3(.12,.04,.46),new THREE.Vector3(.34,.12,.72)]),3,.052,3,false);
+ const f=new THREE.InstancedMesh(strand,mat,count),dummy=new THREE.Object3D(),norm=new THREE.Vector3(),pos=new THREE.Vector3(),A=new THREE.Vector3(),B=new THREE.Vector3(),C=new THREE.Vector3(),up=new THREE.Vector3(0,0,1);
+ let state=1713;const rand=()=>((state=(Math.imul(1664525,state)+1013904223)>>>0)/4294967296);
+ for(let i=0;i<count;i++){const j=Math.floor(rand()*(seed.length/3))*3,a=seed[j],b=seed[j+1],c=seed[j+2];let u=rand(),v=rand();if(u+v>1){u=1-u;v=1-v;}const w=1-u-v;
+  norm.set(0,0,0).addScaledVector(A.fromBufferAttribute(n,a),w).addScaledVector(B.fromBufferAttribute(n,b),u).addScaledVector(C.fromBufferAttribute(n,c),v).normalize();
+  pos.set(0,0,0).addScaledVector(A.fromBufferAttribute(p,a),w).addScaledVector(B.fromBufferAttribute(p,b),u).addScaledVector(C.fromBufferAttribute(p,c),v);
+  dummy.position.copy(pos).addScaledVector(norm,.002);dummy.quaternion.setFromUnitVectors(up,norm);dummy.rotateZ(rand()*TAU);const l=.022+rand()*.026;dummy.scale.set(.021,.019,l);dummy.updateMatrix();f.setMatrixAt(i,dummy.matrix);let shade=.91+rand()*.09;f.setColorAt(i,new THREE.Color(shade,shade*.99,shade));
+ }
+ f.instanceMatrix.needsUpdate=true;f.instanceColor.needsUpdate=true;f.castShadow=false;f.receiveShadow=true;mesh.add(f);
 }

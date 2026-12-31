@@ -1,0 +1,25 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createGame} from '../server.mjs';
+const owner='verified-pgs-owner',other='different-owner';
+test('character MCP requires session possession, single-use consent, isolation, ownership and fresh revisions',async()=>{
+ const s=createGame(':memory:');await new Promise(r=>s.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+s.address().port;
+ const state=async cookie=>{const r=await fetch(url+'/api/state',{headers:cookie?{Cookie:cookie}:{}});return {cookie:r.headers.get('set-cookie')?.split(';')[0]??cookie,data:await r.json()};};
+ const post=async (cookie,body,origin=url,path='/api/character-connect')=>{const r=await fetch(url+path,{method:'POST',headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};};
+ try{const a=await state(),b=await state(),id=a.data.me.handle,action=s.characterAction,read=(who,id)=>action(who,{category:'character',action:'get',id});
+  assert.equal(read(owner,id).status,404);assert.equal(action(owner,{category:'character',action:'list'}).drafts.length,0);
+  const link={category:'character-link',action:'save',id,expected_revision:0,asset:{schema:1,id,revision:1}};
+  const receipt=action(owner,link),token=new URLSearchParams(new URL(receipt.link_url).hash.slice(1)).get('token');
+  assert.equal((await post(b.cookie,{action:'link',token})).status,403,'wrong profile cannot claim');
+  assert.equal((await post(a.cookie,{action:'link',token},'https://evil.example')).status,403,'cross-origin claim denied');
+  assert.equal((await post(a.cookie,{action:'link',token})).status,200);assert.equal((await post(a.cookie,{action:'link',token})).status,410,'token consumed');
+  assert.equal(read(other,id).status,404);const current=read(owner,id);assert.equal(current.revision,1);
+  const write={category:'character',action:'save',id,expected_revision:1,asset:{...current.asset,revision:2,look:{...current.asset.look,top:5,shoes:3,bag:4,glasses:2}}};
+  assert.equal(action(other,write).status,404);assert.equal(action(owner,{...write,asset:{...write.asset,look:{...write.asset.look,top:6}}}).status,403,'no purchases');
+  assert.equal(action(owner,{...write,action:'validate'}).valid,true);assert.equal(read(owner,id).revision,1);assert.equal(action(owner,write).revision,2);
+  assert.equal((await state(a.cookie)).data.me.look.top,5);assert.equal((await state(b.cookie)).data.me.look.top,0);assert.equal(action(owner,write).status,409);
+  const browserUpdate={...(await state(a.cookie)).data.me.look,hair:2};assert.equal((await post(a.cookie,browserUpdate,url,'/api/look')).status,200);assert.equal(read(owner,id).revision,3);
+  const rival=action(other,link);const rivalToken=new URLSearchParams(new URL(rival.link_url).hash.slice(1)).get('token');assert.equal((await post(a.cookie,{action:'link',token:rivalToken})).status,409);
+  assert.equal((await post(a.cookie,{action:'unlink'})).status,200);assert.equal(read(owner,id).status,404);
+ }finally{await new Promise(r=>s.close(r));}
+});

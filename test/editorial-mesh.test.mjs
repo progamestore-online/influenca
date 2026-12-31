@@ -1,0 +1,19 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import {makeEditorialHead} from '../src/editorial-face.js';
+import {renderAuthoredLongHair} from '../src/editorial-hair.js';
+import {editorialBodice,editorialCoat} from '../src/garments.js';
+import {defaultLook,defaultShot} from '../public/studio.js';
+test('authored face, eyes and hair render finite mesh topology and preserve continuous shape changes',()=>{
+ const a=new THREE.Group(),b=new THREE.Group();const first=makeEditorialHead(a,defaultLook,defaultShot);const modified=makeEditorialHead(b,{...defaultLook,eyeWidthMorph:20,noseWidthMorph:0,mouthWidthMorph:0},defaultShot);
+ assert.notDeepEqual(first.p,modified.p);assert.notDeepEqual(first.eyes,modified.eyes);assert.ok(first.p.length>1000);
+ const hair=renderAuthoredLongHair(a,defaultLook);assert.ok(hair.geometry.attributes.uv.count>1000);assert.ok(hair.material.map.image.data.length>0);
+ for(const group of [a,b])group.traverse(x=>{if(x.isMesh)assert.ok(Array.from(x.geometry.attributes.position.array).every(Number.isFinite));});
+});
+test('couture bodice and open coat change fit without breaking topology',()=>{
+ const parent=new THREE.Group(),mat=new THREE.MeshStandardMaterial({color:'#dc78a1'}),skin=mat.clone(),trim=mat.clone();
+ const bodice=editorialBodice(parent,mat,trim,skin,{fit:0}),wide=editorialBodice(parent,mat,trim,skin,{fit:1});
+ bodice.computeBoundingBox();wide.computeBoundingBox();assert.ok(wide.boundingBox.max.x>bodice.boundingBox.max.x);
+ const coat=editorialCoat(parent,mat,trim,{fit:1,length:1});assert.ok(coat.geometry.attributes.position.count>2000);assert.ok(Array.from(coat.geometry.attributes.position.array).every(Number.isFinite));
+});

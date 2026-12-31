@@ -1,6 +1,7 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { gameApi } from './game.mjs';
 import { creativeStore,browserCreator } from './creator-assets.mjs';
+import { characterMcp } from './character-mcp.mjs';
 
 export class InfluencaWorld extends DurableObject {
   constructor(ctx, env) {
@@ -18,11 +19,13 @@ export class InfluencaWorld extends DurableObject {
     };
     this.handle = gameApi(db);
     this.design = creativeStore(db);
+    this.characters = characterMcp(db);
   }
 
-  creatorAction(owner,input){return this.design(owner,input);}
+  creatorAction(owner,input){return ['character','character-link'].includes(input?.category)?this.characters.action(owner,input):this.design(owner,input); }
 
   fetch(request) {
+    if(new URL(request.url).pathname==='/api/character-connect')return this.characters.browser(request);
     return this.handle(request);
   }
 }

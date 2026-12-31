@@ -217,7 +217,7 @@ function postCard(post) {
   </article>`;
 }
 
-let recipeObserver;
+let recipeObserver,recipePlayback=0;
 function showRecipe(canvas,time=0) {
   const post=state.posts.find(p=>p.id===canvas.dataset.recipe);
   if(!post?.recipe)return;
@@ -225,7 +225,7 @@ function showRecipe(canvas,time=0) {
   drawPhoto(canvas,look,time,shot,style);
 }
 function paintRecipes() {
-  recipeObserver?.disconnect();
+  recipePlayback++;recipeObserver?.disconnect();
   recipeObserver = typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
     for(const entry of entries)if(entry.isIntersecting){showRecipe(entry.target);recipeObserver.unobserve(entry.target);}
   }, {rootMargin:'160px'}):null;
@@ -234,12 +234,13 @@ function paintRecipes() {
 async function playRecipe(id) {
   const canvas=main.querySelector('canvas[data-recipe="'+CSS.escape(id)+'"]');
   if(!canvas)return;
-  const start=performance.now();
-  for(let time=0;time<2.6 && canvas.isConnected;) {
+  const playback=++recipePlayback,start=performance.now();
+  for(let time=0;time<2.6 && canvas.isConnected && playback===recipePlayback;) {
     time=await new Promise(resolve=>requestAnimationFrame(now=>resolve((now-start)/1000)));
+    if(playback!==recipePlayback||!canvas.isConnected)return;
     showRecipe(canvas,time);
   }
-  if(canvas.isConnected) showRecipe(canvas,0);
+  if(canvas.isConnected && playback===recipePlayback) showRecipe(canvas,0);
 }
 function heading(kicker, title, description = '') {
   return `<header class="page-heading"><h1>${title}</h1></header>`;
