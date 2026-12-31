@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { clothes, defaultLook, shots, advancedLookKeys, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions } from './public/studio.js';
 import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
+import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
 
 const demoCreators = [
@@ -57,6 +58,18 @@ export function gameApi(db) {
     CREATE TABLE IF NOT EXISTS profiles (
       id TEXT PRIMARY KEY, handle TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
       bio TEXT NOT NULL DEFAULT '', look TEXT NOT NULL, npc INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS fashion_brands (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL UNIQUE REFERENCES profiles(id), first INTEGER NOT NULL, last INTEGER NOT NULL, style INTEGER NOT NULL, created INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS brand_items (
+      id TEXT PRIMARY KEY, brand TEXT NOT NULL REFERENCES fashion_brands(id), slot TEXT NOT NULL, design TEXT NOT NULL, created INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS worn_brand_items (
+      player TEXT NOT NULL REFERENCES profiles(id), slot TEXT NOT NULL, item TEXT NOT NULL REFERENCES brand_items(id), PRIMARY KEY(player,slot)
+    );
+    CREATE TABLE IF NOT EXISTS photo_venues (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL UNIQUE REFERENCES profiles(id), first INTEGER NOT NULL, last INTEGER NOT NULL, design TEXT NOT NULL, created INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player TEXT NOT NULL REFERENCES profiles(id));
     CREATE TABLE IF NOT EXISTS posts (
@@ -126,6 +139,35 @@ export function gameApi(db) {
     const owned=new Set(wallet(player).owned);
     for(const {key,index} of shopItems)if(look[key]===index&&!owned.has(itemKey(key,index)))fail(403,'Try on or buy this item first.');
   }
+  function publicBrand(row,player){
+    if(!row)return null;
+    return {id:row.id,name:brandName(row.first,row.last),first:row.first,last:row.last,style:row.style,mine:row.owner===player};
+  }
+  function publicVenue(row,player){
+    if(!row)return null;
+    return {id:row.id,name:venueName(row.first,row.last),first:row.first,last:row.last,design:JSON.parse(row.design),mine:row.owner===player};
+  }
+  function publicItem(row){
+    const design=JSON.parse(row.design);
+    return {id:row.id,brand:row.brand,slot:row.slot,name:designName(row.slot,design),design};
+  }
+  function wornItems(player,look){
+    return db.prepare('SELECT i.*,b.first,b.last FROM worn_brand_items w JOIN brand_items i ON w.item=i.id JOIN fashion_brands b ON i.brand=b.id WHERE w.player=?').all(player)
+      .map(row=>({...publicItem(row),brandName:brandName(row.first,row.last)}))
+      .filter(item=>Object.entries(item.design).every(([key,value])=>look[key]===value));
+  }
+  function catalogue(player,target,look){
+    const brands=db.prepare('SELECT * FROM fashion_brands ORDER BY (owner=? OR id=?) DESC,created DESC LIMIT 60').all(player,target??'');
+    const venues=db.prepare('SELECT * FROM photo_venues ORDER BY (owner=? OR id=?) DESC,created DESC LIMIT 60').all(player,target??'');
+    const byBrand=new Map();
+    if(brands.length){
+      const placeholders=brands.map(()=>'?').join(',');
+      for(const row of db.prepare('SELECT * FROM brand_items WHERE brand IN ('+placeholders+') ORDER BY created DESC').all(...brands.map(b=>b.id))){
+        const group=byBrand.get(row.brand)??[];if(group.length<12)group.push(publicItem(row));byBrand.set(row.brand,group);
+      }
+    }
+    return {brands:brands.map(row=>({...publicBrand(row,player),items:byBrand.get(row.id)??[]})),venues:venues.map(row=>publicVenue(row,player)),worn:wornItems(player,look)};
+  }
   function snapshot(player, page, target) {
     const profiles = db.prepare(`
       SELECT id, handle, name, bio, look, npc,
@@ -187,7 +229,7 @@ export function gameApi(db) {
     const entered = db.prepare('SELECT score, post FROM brief_entries WHERE day = ? AND player = ?').get(brief.id, player);
     const leaderboard = db.prepare('SELECT player, score FROM brief_entries WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
     return {
-      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard,
+      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard,
       posts: posts.map(post => {
         const author=profiles.find(p=>p.id===post.author);
         const cleanComments=comments.all(post.id).filter(c=>commentChoices.includes(c.text)).map(c=>{
@@ -239,7 +281,12 @@ export function gameApi(db) {
       const style = {filter:choose(photoFilters,data.filter),effect:choose(photoEffects,data.effect),light:choose(lightPresets,data.light)};
       if (data.kind!=='photo' && data.kind!=='clip') fail(400,'Choose a photo or clip.');
       const caption=choose(captionChoices,data.caption);
-      const recipe={look,shot,style,kind:data.kind};
+      const venue=data.venue===undefined||data.venue===null?null:db.prepare('SELECT * FROM photo_venues WHERE id=?').get(typeof data.venue==='string'&&data.venue.length<=60?data.venue:'');
+      if(data.venue!==undefined&&data.venue!==null&&!venue)fail(404,'Venue unavailable.');
+      // Freeze the chosen venue and actual equipped item tags. Never trust client tags or artwork.
+      if(venue){const snapshot=publicVenue(venue,player);style.venue=snapshot.design;}
+      const tags=data.tagItems===true?wornItems(player,look).map(({id,brand,name,brandName})=>({id,brand,name,brandName})):[];
+      const recipe={look,shot,style,kind:data.kind,...(venue?{venue:{id:venue.id,name:venueName(venue.first,venue.last)}}:{}),...(tags.length?{tags}:{})};
       const id=randomUUID();
       const brief=currentBrief();
       let score;
@@ -250,7 +297,7 @@ export function gameApi(db) {
       }
       db.transaction(()=>{
         if(score!==undefined&&db.prepare('SELECT 1 FROM brief_entries WHERE day=? AND player=?').get(brief.id,player))fail(409,'You’ve already entered today’s brief.');
-        db.prepare('INSERT INTO posts(id,author,caption,location,type,created) VALUES (?,?,?,?,?,?)').run(id,player,caption,clothes.scene[look.scene][0],data.kind==='clip'?'video/game-recipe':'image/game-recipe',Date.now());
+        db.prepare('INSERT INTO posts(id,author,caption,location,type,created) VALUES (?,?,?,?,?,?)').run(id,player,caption,venue?venueName(venue.first,venue.last):clothes.scene[look.scene][0],data.kind==='clip'?'video/game-recipe':'image/game-recipe',Date.now());
         db.prepare('INSERT INTO post_recipes(post,recipe) VALUES (?,?)').run(id,JSON.stringify(recipe));
         if(score!==undefined)db.prepare('INSERT INTO brief_entries VALUES (?,?,?,?,?)').run(brief.id,player,id,score,Date.now());
       });
@@ -273,8 +320,58 @@ export function gameApi(db) {
           return [key, index];
         }));
         verifyOwned(player,look);
-        db.prepare('UPDATE profiles SET look = ? WHERE id = ?').run(JSON.stringify(look), player);
+        db.transaction(()=>{
+          db.prepare('UPDATE profiles SET look = ? WHERE id = ?').run(JSON.stringify(look), player);
+          // A changed garment cannot retain a misleading brand tag.
+          for(const row of db.prepare('SELECT w.slot,i.design FROM worn_brand_items w JOIN brand_items i ON w.item=i.id WHERE w.player=?').all(player)){
+            if(Object.entries(JSON.parse(row.design)).some(([key,value])=>look[key]!==value))db.prepare('DELETE FROM worn_brand_items WHERE player=? AND slot=?').run(player,row.slot);
+          }
+        });
         break;
+      }
+      case 'save-brand': {
+        const {first,last,style}=data;
+        if(!validIndex(brandWords,first)||!validIndex(brandEndings,last)||!validIndex(brandStyles,style))fail(400,'Choose an approved option.');
+        const old=db.prepare('SELECT id FROM fashion_brands WHERE owner=?').get(player),id=old?.id??randomUUID();
+        if(old)db.prepare('UPDATE fashion_brands SET first=?,last=?,style=? WHERE owner=?').run(first,last,style,player);
+        else db.prepare('INSERT INTO fashion_brands VALUES (?,?,?,?,?,?)').run(id,player,first,last,style,Date.now());
+        return json(res,{id});
+      }
+      case 'design-item': {
+        const brand=db.prepare('SELECT * FROM fashion_brands WHERE owner=?').get(player);
+        if(!brand)fail(403,'Create your brand first.');
+        const design=normalizeDesign(data.slot,data.design);if(!design)fail(400,'Choose an approved option.');
+        const id=randomUUID();
+        db.transaction(()=>{
+          const count=db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=?').get(brand.id).n;
+          if(count>=12)fail(400,'Your collection is full.');
+          db.prepare('INSERT INTO brand_items VALUES (?,?,?,?,?)').run(id,brand.id,data.slot,JSON.stringify(design),Date.now());
+        });
+        return json(res,{id});
+      }
+      case 'wear-brand-item': {
+        const id=field(data.item,60,true),row=db.prepare('SELECT * FROM brand_items WHERE id=?').get(id);
+        if(!row)fail(404,'Item unavailable.');
+        const item=publicItem(row);
+        db.transaction(()=>{
+          const old={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
+          const next={...old,...item.design};verifyOwned(player,next);
+          db.prepare('UPDATE profiles SET look=? WHERE id=?').run(JSON.stringify(next),player);
+          db.prepare('INSERT INTO worn_brand_items VALUES (?,?,?) ON CONFLICT(player,slot) DO UPDATE SET item=excluded.item').run(player,item.slot,item.id);
+          // Shared options (for example trim) can affect a different previously tagged garment.
+          for(const worn of db.prepare('SELECT w.slot,i.design FROM worn_brand_items w JOIN brand_items i ON w.item=i.id WHERE w.player=?').all(player)){
+            if(Object.entries(JSON.parse(worn.design)).some(([key,value])=>next[key]!==value))db.prepare('DELETE FROM worn_brand_items WHERE player=? AND slot=?').run(player,worn.slot);
+          }
+        });
+        return json(res,{ok:true});
+      }
+      case 'save-venue': {
+        const {first,last}=data,design=normalizeVenue(data.design);
+        if(!validIndex(venueWords,first)||!validIndex(venueEndings,last)||!design)fail(400,'Choose an approved option.');
+        const old=db.prepare('SELECT id FROM photo_venues WHERE owner=?').get(player),id=old?.id??randomUUID();
+        if(old)db.prepare('UPDATE photo_venues SET first=?,last=?,design=? WHERE owner=?').run(first,last,JSON.stringify(design),player);
+        else db.prepare('INSERT INTO photo_venues VALUES (?,?,?,?,?,?)').run(id,player,first,last,JSON.stringify(design),Date.now());
+        return json(res,{id});
       }
       case 'buy': {
         const key=data.key,index=data.index,price=shopPrice(key,index);

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {venueOptions,normalizeVenue} from '../public/creations.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clothes, defaultLook, defaultShot, lookColor, draw as drawFlat } from '../public/studio.js';
 export { photoFilters, photoEffects, lightPresets } from '../public/safe-content.js';
@@ -432,6 +433,48 @@ function editorialCar(scene,look,ivory){
  ell(car,grille,[1.307,.331,0],[.022,.105,.235]);ell(car,chrome,[1.321,.245,0],[.017,.021,.250]);
  for(let i=-3;i<=3;i++)line(car,chrome,[[1.326,.252,i*.057],[1.335,.331,i*.057],[1.326,.414,i*.050]],.006);
 }
+// Modular, original café interior. Every recipe comes from the finite game palette.
+function createVenueSet(scene,design){
+ const color=(key)=>venueOptions[key][design[key]][1],wall=surface(color('wall'),.68),floor=surface(color('floor'),.61),counter=surface(color('counter'),.4,.03,.25),furniture=surface(color('furniture'),.4),decor=surface(color('decor'),.55),gold=surface('#d0a87c',.3,.65,.3),ivory=surface('#fff4e9',.6);
+ scene.background=new THREE.Color(color('wall'));
+ const oak=surface('#956e50',.8),chips=[surface('#bd9db7',.8),surface('#f7e6df',.8)];
+ box(scene,floor,[0,-.07,0],[20,.1,18]);box(scene,wall,[0,2.5,-3.0],[12,5.5,.2]);box(scene,wall,[-5.6,2.5,0],[.2,5.5,8]);box(scene,wall,[5.6,2.5,0],[.2,5.5,8]);
+ // Each floor style has actual geometric detail, not a filter.
+ for(let x=-7;x<=7;x++)for(let z=-5;z<=5;z++){
+   if(design.floor===2&&((x+z)%2===0))box(scene,ivory,[x*.7,-.012,z*.7],[.69,.012,.69]);
+   else if(design.floor===1)box(scene,oak,[x*.58,-.016,z*.7],[.018,.008,.68]);
+   else if(design.floor===3){const m=chips[Math.abs(x+z)%2];ell(scene,m,[x*.65,-.012,z*.6],[.07,.009,.05]);}
+ }
+ const opposite=design.layout===1?-1:1;
+ // An inviting café counter with glass pastry case, cups and coffee machine.
+ const cx=opposite*2.0,cz=-1.8;
+ box(scene,counter,[cx,.58,cz],[2.5,1.16,.85]);box(scene,ivory,[cx,1.18,cz],[2.58,.11,.93]);
+ for(let k=-4;k<=4;k++)box(scene,gold,[cx+k*.25,.56,cz+.442],[.015,1.03,.016]);
+ box(scene,surface('#907783',.25,.45,.6),[cx+.60,1.49,cz-.05],[.65,.48,.45]);
+ for(let k=0;k<3;k++){const xx=cx-.64+k*.19;mesh(scene,geometry.cylinder,ivory,[xx,1.33,cz+.12],[.065,.10,.065]);ring(scene,ivory,[xx+.07,1.32,cz+.12],.041,[0,Math.PI/2,0]);}
+ for(let k=0;k<4;k++){ell(scene,surface('#d69c77',.5),[cx-1.0+k*.13,1.29,cz+.23],[.065,.035,.065]);}
+ // Window arches and a feature wall.
+ for(const x of [-2.25,0,2.25]){
+   if(Math.abs(x-cx)<.6)continue;
+   const panel=surface(design.layout===1?'#b9d8e7':'#f2deeb',.5,.02,.16);
+   box(scene,panel,[x,2.5,-2.85],[1.52,2.1,.08]);
+   for(let k of [-1,1])box(scene,gold,[x+k*.77,2.5,-2.79],[.025,2.15,.025]);
+   box(scene,gold,[x,2.45,-2.79],[1.52,.02,.025]);box(scene,gold,[x,2.5,-2.79],[.022,2.1,.02]);
+ }
+ for(let side of [-1,1]){
+   const x=side*(design.layout===2?1.8:1.34),z=-.75;
+   if(design.furniture===1){box(scene,furniture,[x,.37,z-1.1],[.95,.7,.65]);box(scene,furniture,[x,.88,z-1.45],[.95,.75,.2]);}
+   if(design.furniture===2){for(let j of [-1,1]){mesh(scene,geometry.cylinder,gold,[x+j*.40,.39,z],[.025,.71,.025]);mesh(scene,geometry.cylinder,furniture,[x+j*.40,.76,z],[.16,.08,.16]);}}
+   else{mesh(scene,geometry.cylinder,gold,[x,.45,z],[.032,.86,.032]);mesh(scene,geometry.cylinder,ivory,[x,.88,z],[.47,.065,.47]);
+     for(let j of [-1,1]){mesh(scene,geometry.cylinder,furniture,[x+j*.5,.38,z+.2],[.21,.10,.21]);for(let k of [-1,1])box(scene,gold,[x+j*.5+k*.11,.17,z+.19],[.035,.34,.035]);if(design.furniture===3)box(scene,furniture,[x+j*.5,.69,z+.0],[.33,.40,.08]);}}
+   // Decorations and pendant lamps use actual geometry.
+   const lamp=surface(color('lighting'),.33,.05,.4);segment(scene,gold,[x,4.05,-.95],[x,3.25,-.95],.016,.016);ell(scene,lamp,[x,3.18,-.95],[.24,.15,.24]);ell(scene,ivory,[x,3.04,-.95],[.085,.034,.085]);
+   if(design.decor===0||design.decor===1){shapeLathe(scene,counter,[[.13,0],[.18,.07],[.13,.30],[.17,.4]],[side*2.3,0,-.1],[1,1,1]);for(let k=0;k<6;k++){const a=k*2.4;segment(scene,surface('#759165',.7),[side*2.3,.3,-.1],[side*2.3+Math.cos(a)*.2,.65+k*.045,-.1+Math.sin(a)*.14],.012,.008);ell(scene,decor,[side*2.3+Math.cos(a)*.2,.65+k*.045,-.1+Math.sin(a)*.14],[.07,.09,.05]);}}
+   if(design.decor===2||design.decor===4){for(let k=0;k<5;k++){const gx=side*(1.35+k*.17),gy=3.05+.18*Math.sin(k*1.9);if(design.decor===4)mesh(scene,new THREE.ShapeGeometry(heartShape(),20),decor,[gx,gy,-2.72],[.55,.55,1]);else{const star=new THREE.Shape();for(let n=0;n<10;n++){const a=n*Math.PI/5,r=n%2?.045:.10;n?star.lineTo(r*Math.cos(a),r*Math.sin(a)):star.moveTo(r*Math.cos(a),r*Math.sin(a));}star.closePath();mesh(scene,new THREE.ShapeGeometry(star),decor,[gx,gy,-2.72]);}}}
+   if(design.decor===3){box(scene,ivory,[side*1.7,2,-2.66],[.8,.06,.25]);for(let k=0;k<6;k++)box(scene,surface(k%2?'#b27b92':'#8899b5',.6),[side*1.7-.29+k*.115,2.16,-2.62],[.10,.28,.17]);}
+ }
+ const ambient=new THREE.PointLight(color('lighting'),1.1,8,2);ambient.position.set(0,3.3,-1.3);scene.add(ambient);
+}
 function createSet(scene,look){
  const backdrop=surface(['#efd0e4','#c8afd1','#d5c2ec','#dbc4a8','#c0cde1'][look.scene]??'#ead1e5',.70,0,.06);
  const floor=surface(['#b891b5','#c0a3bd','#b9a4d6','#c49e85','#b0b2c3'][look.scene]??'#c2a6bf',.39,.05,.3);
@@ -478,7 +521,7 @@ function getRenderer(){
 }
 function makeScene(look,shot,style){
  const scene=new THREE.Scene();scene.background=new THREE.Color('#f6dce8');scene.environment=envMap;scene.environmentIntensity=.9;
- createSet(scene,look);const doll=createDoll(scene,look,shot);
+ const venue=normalizeVenue(style.venue);if(venue)createVenueSet(scene,venue);else createSet(scene,look);const doll=createDoll(scene,look,shot);if(style.emptyVenue)doll.visible=false;
  const hemi=new THREE.HemisphereLight('#fff5ef','#a5729e',1.2);scene.add(hemi);
  const lightSettings={Editorial:['#fff0df','#e4bbfd',3.2], 'Golden hour':['#ffc592','#f7bdd2',3.5], 'Soft pink':['#ffd4e8','#d8bbff',3.3],Runway:['#ffffff','#c6dbff',4.0],Moody:['#f9b8dc','#9c98ff',2.1]};
  const [keyColor,rimColor,intensity]=lightSettings[style.light]??lightSettings.Editorial;
@@ -486,10 +529,11 @@ function makeScene(look,shot,style){
  const fill=new THREE.DirectionalLight('#e8d8ff',1.0);fill.position.set(3,2,5);scene.add(fill);
  const rim=new THREE.DirectionalLight(rimColor,1.9);rim.position.set(2,4,-3);scene.add(rim);
  const cam=new THREE.PerspectiveCamera(39,450/560,.1,45);
- if(shot.frame===2){cam.position.set(.15,2.35,3.2);cam.lookAt(0,2.36,0);}
+ if(style.emptyVenue){cam.position.set(0,2.1,6.8);cam.lookAt(0,1.5,-.6);}
+ else if(shot.frame===2){cam.position.set(.15,2.35,3.2);cam.lookAt(0,2.36,0);}
  else if(shot.frame===1){cam.position.set(.18,2.1,6.5);cam.lookAt(0,1.7,-.1);}
  else {cam.position.set(.16,1.94,5.18);cam.lookAt(0,1.68,.01);}
- return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,style.light]),base:doll.rotation.y};
+ return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,style.light,style.venue??null,Boolean(style.emptyVenue)]),base:doll.rotation.y};
 }
 function disposeBundle(){
  if(!bundle)return;
@@ -557,7 +601,7 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
  const cleanStyle={filter:'Original',effect:'None',light:'Editorial',...style};
  try {
   if(failed)throw new Error('3D unavailable');
-  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,cleanStyle.light]);
+  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,cleanStyle.light,cleanStyle.venue??null,Boolean(cleanStyle.emptyVenue)]);
   if(!bundle||bundle.key!==key){disposeBundle();bundle=makeScene(look,shot,cleanStyle);}
   if(r.domElement.width!==canvas.width||r.domElement.height!==canvas.height){r.setSize(canvas.width,canvas.height,false);}
   bundle.cam.aspect=canvas.width/canvas.height;bundle.cam.updateProjectionMatrix();

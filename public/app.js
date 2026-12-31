@@ -2,6 +2,7 @@ import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey
 import { drawPhoto, poseHandles, photoFilters, photoEffects, lightPresets } from './render3d.js';
 import { scoreBrief } from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
+import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName} from './creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
 
 const main = document.querySelector('#main');
@@ -88,6 +89,17 @@ const wardrobeGroups = {
 const poseLabels={leftArm:'Left arm',rightArm:'Right arm',leftElbow:'Left elbow',rightElbow:'Right elbow',leftLeg:'Left leg',rightLeg:'Right leg',leftKnee:'Left knee',rightKnee:'Right knee',headTilt:'Head tilt',headTurn:'Head turn',waist:'Waist'};
 const owned=(key,index)=>!shopPrice(key,index)||Boolean(state?.wardrobe?.owned?.includes(itemKey(key,index)));
 let tryItem,profileTurn=0,dragPose;
+let discoverTab='Brands',selectedVenue,venueDraft,venueDraftId,designSlot='top',designDraft;
+const catalog=()=>state.creations??{brands:[],venues:[],worn:[]};
+const currentVenue=()=>catalog().venues.find(venue=>venue.id===selectedVenue);
+const venueStyle=()=>currentVenue()?{...photoStyle,venue:currentVenue().design}:photoStyle;
+const brandById=id=>catalog().brands.find(b=>b.id===id);
+const itemById=id=>catalog().brands.flatMap(b=>b.items).find(i=>i.id===id);
+const venueById=id=>catalog().venues.find(v=>v.id===id);
+const ownBrand=()=>catalog().brands.find(b=>b.mine);
+const ownVenue=()=>catalog().venues.find(v=>v.mine);
+const selectOptions=(list,value)=>list.map((label,index)=>`<option value="${index}" ${value===index?'selected':''}>${esc(Array.isArray(label)?t(label[0]):t(label))}</option>`).join('');
+
 let wardrobeGroup = 'Outfit';
 let lookCategory = 'top';
 let shot = { ...defaultShot,manual:neutralPose() };
@@ -189,6 +201,7 @@ function postCard(post) {
         <button class="icon-button save" data-action="save" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.saved)}" aria-label="Save post">${icon('saved')}</button>
       </div>
       ${post.caption ? `<p><strong>@${esc(post.handle)}</strong> ${esc(post.caption)}</p>` : ''}
+      ${post.recipe?.tags?.length||post.recipe?.venue?`<div class="creation-tags">${(post.recipe.tags??[]).map(tag=>`<button data-action="brand" data-id="${esc(tag.brand)}">#${esc(tag.brandName)} · ${esc(tag.name)}</button>`).join('')}${post.recipe.venue?`<button data-action="venue" data-id="${esc(post.recipe.venue.id)}">📍 ${esc(post.recipe.venue.name)}</button>`:''}</div>`:''}
 
     </div>
   </article>`;
@@ -232,6 +245,8 @@ function renderPage() {
   if (page === 'studio') return renderStudio();
   if (page === 'star') return renderBrief();
   if (page === 'explore') return renderExplore();
+  if (page === 'brand') return renderBrand();
+  if (page === 'venue') return renderVenue();
   if (page === 'profile') return renderProfile();
   if (page === 'heart') {
     const verbs = { follow: 'followed you', like: 'liked your post', comment: 'commented on your post' };
@@ -254,8 +269,53 @@ function renderPage() {
 }
 
 function renderExplore() {
-  main.innerHTML = heading('CURATED GAME CREATORS', 'Discover', 'Find inspiration, then choose the creators you want to follow.') +
-    '<section class="creator-list" id="creator-list">'+state.profiles.filter(person=>person.id!==state.me.id).map(creatorRow).join('')+'</section>';
+  const c=catalog(),tabs=['Brands','Venues','Creators'];
+  const actions=`<div class="discover-tabs">${tabs.map(tab=>`<button data-action="discover-tab" data-id="${tab}" aria-pressed="${discoverTab===tab}">${t(tab)}</button>`).join('')}</div>`;
+  let contents;
+  if(discoverTab==='Brands')contents=`<button class="primary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><div class="creative-grid">${c.brands.map(b=>`<button class="creation-card" data-action="brand" data-id="${esc(b.id)}"><span class="brand-logo" style="--brand-color:${['#ef9fc6','#bbaccf','#93bfaf','#c69f83','#9abbdf','#945f95','#b5b8bf'][b.style]??'#ef9fc6'}">${icon('star')}</span><strong>${esc(b.name)}</strong><small>${b.items.length} ${t('Items')}</small></button>`).join('')}</div>`;
+  else if(discoverTab==='Venues')contents=`<button class="primary" data-action="my-venue">${t(ownVenue()?'My venue':'Create venue')}</button><div class="creative-grid">${c.venues.map(v=>`<button class="creation-card" data-action="venue" data-id="${esc(v.id)}"><span class="venue-logo" style="--venue-color:${venueOptions.wall[v.design.wall][1]}">☕</span><strong>${esc(v.name)}</strong><small>${t('Visit')}</small></button>`).join('')}</div>`;
+  else contents='<section class="creator-list" id="creator-list">'+state.profiles.filter(person=>person.id!==state.me.id).map(creatorRow).join('')+'</section>';
+  main.innerHTML=heading('','Discover')+actions+contents;
+}
+function nameForm(kind,value){
+ const brand=kind==='brand',first=brand?brandWords:venueWords,last=brand?brandEndings:venueEndings;
+ return `<div class="name-options"><label>First word<select name="first">${selectOptions(first,value?.first??0)}</select></label><label>Second word<select name="last">${selectOptions(last,value?.last??0)}</select></label>${brand?`<label>Collection style<select name="style">${selectOptions(brandStyles,value?.style??0)}</select></label>`:''}</div>`;
+}
+function drawDesign(){
+ const canvas=main.querySelector('#design-preview');if(!canvas||!designDraft)return;
+ drawPhoto(canvas,{...defaultLook,...designDraft,scene:0,car:0},0,defaultShot);
+}
+function initDesign(slot){designSlot=slot;designDraft=Object.fromEntries(designSlots[slot].map(key=>[key,key==='bag'?1:0]));}
+function renderBrand(){
+ const brand=profileId?brandById(profileId):ownBrand();
+ if(profileId&&!brand){main.innerHTML=heading('','Brand unavailable');return;}
+ const mine=!brand||brand.mine;
+ if(!designDraft)initDesign('top');
+ main.innerHTML=heading('',brand?esc(brand.name):t('Create brand'))+`
+ <button class="subtle" data-action="page" data-id="explore">← ${t('Discover')}</button>
+ ${mine?`<form class="creation-form" data-create="brand">${nameForm('brand',brand)}<button class="primary">${t(brand?'Save brand':'Create brand')}</button></form>`:''}
+ ${brand?`<div class="section-title"><h2>Collection</h2><span>${t(brandStyles[brand.style])}</span></div><div class="creative-grid">${brand.items.map(item=>`<button class="creation-card" data-action="try-brand-item" data-id="${esc(item.id)}"><span class="item-swatch" style="--item-color:${clothes[item.slot][item.design[item.slot]][1]}">${icon('star')}</span><strong>${esc(item.name)}</strong><small>${t('Try on')}</small></button>`).join('')}</div>
+ ${mine&&brand.items.length<12?`<section class="wardrobe design-section"><h2>Design an item</h2><div class="profile-editor"><canvas id="design-preview" width="540" height="672" aria-label="Design preview"></canvas><form class="creation-form" data-create="item"><label>Item<select data-design-slot>${Object.keys(designSlots).map(slot=>`<option value="${slot}" ${designSlot===slot?'selected':''}>${t(lookLabels[slot])}</option>`).join('')}</select></label>${designSlots[designSlot].map(key=>`<label>${t(lookLabels[key])}<select data-design-key="${key}">${optionsForDesign(key).filter(o=>!(designSlot==='bag'&&key==='bag'&&o.index===0)).map(o=>`<option value="${o.index}" ${designDraft[key]===o.index?'selected':''}>${esc(t(o.label))}</option>`).join('')}</select></label>`).join('')}<button class="primary">Publish item</button></form></div></section>`:''}`:''}`;
+ drawDesign();
+}
+function drawVenuePreview(){const canvas=main.querySelector('#venue-preview');if(!canvas||!venueDraft)return;drawPhoto(canvas,defaultLook,0,{...defaultShot,frame:1},{venue:venueDraft,emptyVenue:true});}
+function renderVenue(){
+ const venue=profileId?venueById(profileId):ownVenue();
+ if(profileId&&!venue){main.innerHTML=heading('','Venue unavailable');return;}
+ const key=venue?.id??'new';
+ if(venueDraftId!==key||!venueDraft){venueDraft={...defaultVenue,...venue?.design};venueDraftId=key;}
+ const mine=!venue||venue.mine;
+ main.innerHTML=heading('',venue?esc(venue.name):t('Create venue'))+`<button class="subtle" data-action="page" data-id="explore">← ${t('Discover')}</button>
+ <section class="wardrobe venue-builder"><canvas id="venue-preview" width="720" height="650" aria-label="Venue preview"></canvas>
+ ${venue?`<button class="primary" data-action="visit-venue" data-id="${esc(venue.id)}">${t('Visit & take photos')}</button>`:''}
+ ${mine?`<form class="creation-form" data-create="venue">${nameForm('venue',venue)}<div class="venue-controls">${Object.entries(venueOptions).map(([key,options])=>`<label>${t(venueLabels[key])}<select data-venue-key="${key}">${selectOptions(options,venueDraft[key])}</select></label>`).join('')}</div><button class="primary">${t(venue?'Save venue':'Publish venue')}</button></form>`:''}</section>`;
+ drawVenuePreview();
+}
+const venueLabels={wall:'Walls',floor:'Floor',furniture:'Furniture',decor:'Decor',lighting:'Lighting',counter:'Counter',layout:'Layout'};
+function showBrandTryOn(id){
+ const item=itemById(id);if(!item)return;
+ modal(esc(item.name),`<canvas class="preview" id="brand-try" width="540" height="672" aria-label="Try-on preview"></canvas><button class="primary" data-action="wear-brand-item" data-id="${esc(item.id)}">${t('Wear item')}</button>`);
+ drawPhoto(dialog.querySelector('#brand-try'),{...look,...item.design,scene:0,car:0},0,defaultShot);
 }
 
 function renderProfile() {
@@ -269,7 +329,7 @@ function renderProfile() {
     ${avatar(person, 'large')}<div><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats">
     <span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>
     ${own ? `<div class="profile-actions"><button class="follow" data-action="edit">Edit profile</button>${languageControl()}</div>` : followButton(person)}
-    </section>${own ? profileStyling() : ''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}`;
+    </section>${own ? `<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="my-venue">${t(ownVenue()?'My venue':'Create venue')}</button></div>${profileStyling()}` : ''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}`;
   queueMicrotask(paintRecipes);
   if (own) drawProfileAvatar();
   localize(main);
@@ -343,7 +403,8 @@ function renderStudio() {
       <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" width="900" height="1120" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>3D is unavailable on this browser; using the original drawing.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
-      ${['scene','car'].map(key => `<label>${lookLabels[key]}<select data-set="${key}">${clothes[key].map(([name],index)=>`<option value="${index}" ${look[key]===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`).join('')}
+      <label>Venue<select data-venue-select><option value="">${t('No venue')}</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${selectedVenue===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
+      ${(currentVenue()?[]:['scene','car']).map(key => `<label>${lookLabels[key]}<select data-set="${key}">${clothes[key].map(([name],index)=>`<option value="${index}" ${look[key]===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`).join('')}
       <label>Lighting<select data-style="light">${lightPresets.map(v=>`<option value="${esc(v)}" ${photoStyle.light===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label></div>
       <div class="pose-tools"><label>Motion<select data-motion>${motions.map((name,index)=>`<option value="${index}" ${shot.motion===index?'selected':''}>${name}</option>`).join('')}</select></label><button class="secondary" data-action="preview-motion">Preview motion</button></div>
       ${shot.pose===3?`<details class="manual-pose" open><summary>Pose editor</summary><p class="muted">Drag a joint to pose</p><div class="pose-sliders">${Object.entries(poseControls).map(([key,p])=>`<label>${poseLabels[key]}<input type="range" data-pose-key="${key}" aria-label="${t(poseLabels[key])}" min="${p.min}" max="${p.max}" step="1" value="${shot.manual?.[key]??0}"></label>`).join('')}</div><button class="secondary" data-action="reset-pose">Reset pose</button></details>`:''}
@@ -359,7 +420,7 @@ const photoFilterPreview = { Original:'#f1d9e8', Gloss:'#ffaabd', Dream:'#dbc3ff
 
 function updateStage() {
   const stage = main.querySelector('#stage');
-  const rendered3d = drawPhoto(stage, look, 0, shot, photoStyle);
+  const rendered3d = drawPhoto(stage, look, 0, shot, venueStyle());
   const note = main.querySelector('#render-note');
   if (note) note.hidden = rendered3d;
   const handles=main.querySelector('#pose-handles');
@@ -390,6 +451,10 @@ main.addEventListener('pointermove',event=>{
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture'])main.addEventListener(type,()=>{dragPose=undefined;});
 main.addEventListener('change', async event => {
+  if(event.target.matches('select[data-design-slot]')){initDesign(event.target.value);renderBrand();localize(main);return;}
+  if(event.target.matches('select[data-design-key]')){designDraft[event.target.dataset.designKey]=Number(event.target.value);drawDesign();return;}
+  if(event.target.matches('select[data-venue-key]')){venueDraft[event.target.dataset.venueKey]=Number(event.target.value);drawVenuePreview();return;}
+  if(event.target.matches('select[data-venue-select]')){selectedVenue=event.target.value||undefined;renderStudio();return;}
   if(event.target.matches('select[data-language]')){selectLanguage(event.target.value);return;}
   if(event.target.matches('select[data-look-category]')){if(wardrobeGroups[wardrobeGroup].includes(event.target.value)){lookCategory=event.target.value;renderProfile();}return;}
   if(event.target.matches('select[data-motion]')){shot.motion=Number(event.target.value);return;}
@@ -418,10 +483,10 @@ function modal(title, contents) {
 
 function composer(kind) {
   const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot)>0 ? state.brief.id : undefined;
-  draft={kind,brief,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual}},style:{...photoStyle}};
+  draft={kind,brief,venue:currentVenue()?.id,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual}},style:{...venueStyle()}};
   modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="900" height="1120" aria-label="Your in-game photo"></canvas>
     <form data-submit="publish"><label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
-    <p class="muted">${esc(t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
+    ${catalog().worn.length?`<label class="tag-choice"><input type="checkbox" name="tagItems" checked> ${t('Tag worn brand items')}</label>`:''}<p class="muted">${esc(currentVenue()?.name??t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
   const canvas=dialog.querySelector('#draft-preview');
   drawPhoto(canvas,draft.look,0,draft.shot,draft.style);
   if(kind==='clip'){
@@ -448,6 +513,14 @@ document.addEventListener('click', async event => {
   button.disabled = true;
   try {
     switch (action) {
+      case 'discover-tab': discoverTab=id;render();break;
+      case 'my-brand': await navigate('brand',ownBrand()?.id);break;
+      case 'brand': await navigate('brand',id);break;
+      case 'my-venue': venueDraftId=undefined;await navigate('venue',ownVenue()?.id);break;
+      case 'venue': venueDraftId=undefined;await navigate('venue',id);break;
+      case 'visit-venue': selectedVenue=id;shootBrief=false;await navigate('studio');break;
+      case 'try-brand-item': showBrandTryOn(id);break;
+      case 'wear-brand-item': await write('wear-brand-item',{item:id});dialog.close();await navigate('profile');break;
       case 'page':
         if (id === 'studio') shootBrief = false;
         await navigate(id);
@@ -546,7 +619,7 @@ document.addEventListener('click', async event => {
       case 'reset-pose': shot.manual=neutralPose();renderStudio();break;
       case 'preview-motion': {
         if(page!=='studio')break;const canvas=main.querySelector('#stage'),start=performance.now();recording=true;
-        try{for(let seconds=0;seconds<2.6;){seconds=await new Promise(resolve=>requestAnimationFrame(now=>resolve((now-start)/1000)));drawPhoto(canvas,look,seconds,shot,photoStyle);}}
+        try{for(let seconds=0;seconds<2.6;){seconds=await new Promise(resolve=>requestAnimationFrame(now=>resolve((now-start)/1000)));drawPhoto(canvas,look,seconds,shot,venueStyle());}}
         finally{recording=false;updateStage();}break;
       }
       case 'photo': composer('photo'); break;
@@ -563,6 +636,16 @@ document.addEventListener('click', async event => {
   }
 });
 
+main.addEventListener('submit',async event=>{
+ const form=event.target;if(!form.matches('form[data-create]'))return;
+ event.preventDefault();const values=Object.fromEntries(new FormData(form)),btn=event.submitter??form.querySelector('button');btn.disabled=true;
+ try{
+  const action=form.dataset.create;
+  if(action==='brand'){const result=await write('save-brand',{first:Number(values.first),last:Number(values.last),style:Number(values.style)});await navigate('brand',result.id);}
+  if(action==='item'){await write('design-item',{slot:designSlot,design:{...designDraft}});await refresh();announce(t('Item published.'));}
+  if(action==='venue'){const result=await write('save-venue',{first:Number(values.first),last:Number(values.last),design:{...venueDraft}});venueDraftId=undefined;await navigate('venue',result.id);}
+ }catch(error){announce(error.message);}finally{btn.disabled=false;}
+});
 dialog.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target;
@@ -573,7 +656,7 @@ dialog.addEventListener('submit', async event => {
   button.disabled = true;
   try {
     if (form.dataset.submit === 'publish') {
-      const payload = {caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
+      const payload = {caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.venue?{venue:draft.venue}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       const result = await write('post', payload);
       dialog.close();
       shootBrief=false;

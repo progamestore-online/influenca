@@ -45,3 +45,7 @@ The interface, fixed captions, friendly comments, wardrobe, effects and daily br
 ## Wardrobe and motion
 
 The Profile mirror has curated face, hair, makeup, garment cut, colour, fabric, print and accessory controls. Existing items remain free. New shop pieces can be previewed before spending pretend coins (initial 250 plus daily brief scores); no real payments, text or uploads. Up to six looks are stored locally for the current guest. The Studio supports bounded manual posing through joint handles and sliders, plus four original procedural clip motions. Photo and clip recipes preserve the selected snapshot instead of reading the player's current look when rendered later.
+
+## Player creations
+
+Create a fictional fashion brand, choose an approved name and style, and publish up to twelve clothing designs using the curated wardrobe recipes. Other guests can discover the brand, try on its designs and wear them for free. Posts can tag actually equipped brand items; the server derives the tags from the worn recipe rather than taking text from the client. Build a coffee-shop photo venue using fixed wall, floor, furniture, décor, lighting, counter and layout options. Other players visit the saved venue in Studio. Published photos and clips preserve the venue design and verified item tags even if the owner changes the venue or the player changes outfits. No custom text, personal data, uploads, real businesses, real payments, direct messaging or AI-generated feeds.
