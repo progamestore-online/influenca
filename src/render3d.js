@@ -511,20 +511,49 @@ function createSet(scene,look){
  }
  if(look.car>0)editorialCar(scene,look,ivory);
 }
-let renderer,envMap, bundle, failed=false;
+let renderer, environment, bundle, rendererUnavailable=false;
+const interruptedPreviews=new Map();
+
+function restorePreviews(){
+ disposeBundle();
+ environment?.dispose();
+ environment=undefined;
+ const previews=[...interruptedPreviews];
+ interruptedPreviews.clear();
+ for(const [canvas, redraw] of previews){
+  if(canvas.isConnected)redraw();
+ }
+}
+
 function getRenderer(){
- if(renderer)return renderer;
- renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
- renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;
- renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.87;
- renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
- const pmrem=new THREE.PMREMGenerator(renderer);
- const room=new RoomEnvironment();envMap=pmrem.fromScene(room,.04).texture;room.dispose();pmrem.dispose();
- renderer.domElement.addEventListener('webglcontextlost',()=>{failed=true;});
+ if(rendererUnavailable)throw new Error('3D unavailable');
+ if(!renderer){
+  try{
+   renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+  }catch(error){
+   rendererUnavailable=true;
+   throw error;
+  }
+  renderer.setPixelRatio(1);renderer.outputColorSpace=THREE.SRGBColorSpace;
+  renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.87;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+  renderer.domElement.addEventListener('webglcontextrestored',restorePreviews);
+ }
+ if(renderer.getContext().isContextLost())throw new Error('3D context lost');
+ if(!environment){
+  const pmrem=new THREE.PMREMGenerator(renderer);
+  const room=new RoomEnvironment();
+  try{
+   environment=pmrem.fromScene(room,.04);
+  }finally{
+   room.dispose();
+   pmrem.dispose();
+  }
+ }
  return renderer;
 }
 function makeScene(look,shot,style){
- const scene=new THREE.Scene();scene.background=new THREE.Color('#f6dce8');scene.environment=envMap;scene.environmentIntensity=.50;
+ const scene=new THREE.Scene();scene.background=new THREE.Color('#f6dce8');scene.environment=environment.texture;scene.environmentIntensity=.50;
  const ownerScene=style.venueScene??authoredVenue(style.venueAsset),venue=normalizeVenue(style.venue);if(ownerScene)renderCreatorInterior(scene,ownerScene);else if(venue)createVenueSet(scene,venue);else createSet(scene,look);const doll=createCharacter(scene,look,shot);if(style.emptyVenue)doll.visible=false;
  const hemi=new THREE.HemisphereLight('#fff1e4','#9c8284',.43);scene.add(hemi);
  const [keyColor,rimColor,intensity]=lightSettings[style.light]??lightSettings.Editorial;
@@ -575,29 +604,31 @@ function disposeBundle(){if(bundle){disposeScene(bundle.scene);bundle=null;}
 const filterCSS={ Original:'none',Gloss:'saturate(1.25) contrast(1.07) brightness(1.04)',Dream:'saturate(.88) brightness(1.12) contrast(.90)',Editorial:'contrast(1.18) saturate(.83)',Sunset:'sepia(.21) saturate(1.24) brightness(1.08)',Noir:'grayscale(1) contrast(1.18)',Vintage:'sepia(.38) saturate(.88) contrast(.92)' };
 function composite(canvas,source,style){
  const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
- ctx.save();ctx.clearRect(0,0,w,h);ctx.filter=filterCSS[style.filter]??'none';ctx.drawImage(source,0,0,w,h);ctx.filter='none';
- // Blend a controlled pigment overlay so the effect works even where canvas.filter is unsupported.
- const overlays={Gloss:['#ed83b9',.11],Dream:['#e6cbff',.15],Editorial:['#5780b0',.05],Sunset:['#ef9864',.13],Vintage:['#c99a70',.17]};
- if(overlays[style.filter]){const [hex,a]=overlays[style.filter];ctx.fillStyle=hex;ctx.globalAlpha=a;ctx.fillRect(0,0,w,h);ctx.globalAlpha=1;}
- if(style.filter==='Noir' && !('filter' in ctx)){const d=ctx.getImageData(0,0,w,h);for(let i=0;i<d.data.length;i+=4){const y=.2126*d.data[i]+.7152*d.data[i+1]+.0722*d.data[i+2];d.data[i]=d.data[i+1]=d.data[i+2]=y;}ctx.putImageData(d,0,0);}
- if(style.effect==='Vignette'||style.effect==='Soft glow'){
-  const g=ctx.createRadialGradient(w*.5,h*.43,Math.min(w,h)*.11,w*.5,h*.43,h*.65);
-  g.addColorStop(0,style.effect==='Soft glow'?'#fff9ed32':'#0000');g.addColorStop(1,style.effect==='Soft glow'?'#ffb4d647':'#2a10388c');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
- }
- if(style.effect==='Sparkles'||style.effect==='Heart bokeh'){
-   for(let i=0;i<24;i++){
-     const x=((Math.sin(i*682.1)*4375.49)%1+1)%1*w,y=((Math.sin(i*712.7)*2015.11)%1+1)%1*h;
-     if(x>w*.28&&x<w*.72&&y>h*.17&&y<h*.65)continue;
-     let r=(.008+((i%5)/550))*w;ctx.fillStyle=i%2?'#fff4efc9':'#ffd7ffb0';ctx.beginPath();
-     if(style.effect==='Sparkles'){ctx.moveTo(x,y-r*1.7);ctx.quadraticCurveTo(x+.15*r,y,x+r,y);ctx.quadraticCurveTo(x,y+.15*r,x,y+r*1.7);ctx.quadraticCurveTo(x-.15*r,y,x-r,y);ctx.quadraticCurveTo(x,y-.15*r,x,y-r*1.7);}
-     else {ctx.moveTo(x,y+r);ctx.bezierCurveTo(x-3*r,y-r,x-r,y-2*r,x,y-r/2);ctx.bezierCurveTo(x+r,y-2*r,x+3*r,y-r,x,y+r);}
-     ctx.fill();
-   }
- }
- if(style.effect==='Film grain'){
-   ctx.globalAlpha=.16;for(let i=0;i<950;i++){const x=((Math.sin(i*91.5)*3311)%1+1)%1*w,y=((Math.sin(i*57.9)*6679)%1+1)%1*h;ctx.fillStyle=i%2?'#fff':'#30232c';ctx.fillRect(x,y,Math.max(1,w/450),Math.max(1,w/450));}ctx.globalAlpha=1;
- }
- ctx.restore();
+ ctx.save();
+ try{
+  ctx.clearRect(0,0,w,h);ctx.filter=filterCSS[style.filter]??'none';ctx.drawImage(source,0,0,w,h);ctx.filter='none';
+  // Blend a controlled pigment overlay so the effect works even where canvas.filter is unsupported.
+  const overlays={Gloss:['#ed83b9',.11],Dream:['#e6cbff',.15],Editorial:['#5780b0',.05],Sunset:['#ef9864',.13],Vintage:['#c99a70',.17]};
+  if(overlays[style.filter]){const [hex,a]=overlays[style.filter];ctx.fillStyle=hex;ctx.globalAlpha=a;ctx.fillRect(0,0,w,h);ctx.globalAlpha=1;}
+  if(style.filter==='Noir' && !('filter' in ctx)){const d=ctx.getImageData(0,0,w,h);for(let i=0;i<d.data.length;i+=4){const y=.2126*d.data[i]+.7152*d.data[i+1]+.0722*d.data[i+2];d.data[i]=d.data[i+1]=d.data[i+2]=y;}ctx.putImageData(d,0,0);}
+  if(style.effect==='Vignette'||style.effect==='Soft glow'){
+   const g=ctx.createRadialGradient(w*.5,h*.43,Math.min(w,h)*.11,w*.5,h*.43,h*.65);
+   g.addColorStop(0,style.effect==='Soft glow'?'#fff9ed32':'#0000');g.addColorStop(1,style.effect==='Soft glow'?'#ffb4d647':'#2a10388c');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+  }
+  if(style.effect==='Sparkles'||style.effect==='Heart bokeh'){
+    for(let i=0;i<24;i++){
+      const x=((Math.sin(i*682.1)*4375.49)%1+1)%1*w,y=((Math.sin(i*712.7)*2015.11)%1+1)%1*h;
+      if(x>w*.28&&x<w*.72&&y>h*.17&&y<h*.65)continue;
+      let r=(.008+((i%5)/550))*w;ctx.fillStyle=i%2?'#fff4efc9':'#ffd7ffb0';ctx.beginPath();
+      if(style.effect==='Sparkles'){ctx.moveTo(x,y-r*1.7);ctx.quadraticCurveTo(x+.15*r,y,x+r,y);ctx.quadraticCurveTo(x,y+.15*r,x,y+r*1.7);ctx.quadraticCurveTo(x-.15*r,y,x-r,y);ctx.quadraticCurveTo(x,y-.15*r,x,y-r*1.7);}
+      else {ctx.moveTo(x,y+r);ctx.bezierCurveTo(x-3*r,y-r,x-r,y-2*r,x,y-r/2);ctx.bezierCurveTo(x+r,y-2*r,x+3*r,y-r,x,y+r);}
+      ctx.fill();
+    }
+  }
+  if(style.effect==='Film grain'){
+    ctx.globalAlpha=.16;for(let i=0;i<950;i++){const x=((Math.sin(i*91.5)*3311)%1+1)%1*w,y=((Math.sin(i*57.9)*6679)%1+1)%1*h;ctx.fillStyle=i%2?'#fff':'#30232c';ctx.fillRect(x,y,Math.max(1,w/450),Math.max(1,w/450));}ctx.globalAlpha=1;
+  }
+ }finally{ctx.restore();}
 }
 const radians=d=>d*Math.PI/180;
 function animateDoll(b,shot,time,turn){
@@ -659,6 +690,7 @@ function frameProfile(b,mode,zoom=1,pan={x:0,y:0}){
 /** Draw one actual three-dimensional frame into the same capture surface used by Profile, Studio and shared recipe posts. */
 export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
  if(!canvas)return false;
+ interruptedPreviews.delete(canvas);
  canvas.dataset.renderFinish='natural';
  const look={...defaultLook,...input};
  const cleanStyle={filter:'Original',effect:'None',light:'Editorial',...style};
@@ -667,7 +699,6 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
    const c=canvas.getContext('2d');c.fillStyle='#e9dce8';c.fillRect(0,0,canvas.width,canvas.height);c.fillStyle='#6d526d';c.font='20px sans-serif';c.textAlign='center';c.fillText('Venue unavailable',canvas.width/2,canvas.height/2);return false;
  }
  try {
-  if(failed)throw new Error('3D unavailable');
   const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,cleanStyle.venueAsset??null,cleanStyle.venueScene??null,Boolean(cleanStyle.emptyVenue),Boolean(cleanStyle.profileFocus),cleanStyle.finish??null]);
   if(!bundle||bundle.key!==key){disposeBundle();bundle=makeScene(look,shot,cleanStyle);}
   if(r.domElement.width!==canvas.width||r.domElement.height!==canvas.height){r.setSize(canvas.width,canvas.height,false);}
@@ -676,12 +707,15 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
   if(cleanStyle.profileFocus)frameProfile(bundle,cleanStyle.profileFocus,cleanStyle.profileZoom,cleanStyle.profilePan);
   const finished=cleanStyle.finish==='Magazine finish'&&!cleanStyle.profileFocus&&time===0&&renderMagazine(r,bundle,canvas.width,canvas.height);
   if(!finished)r.render(bundle.scene,bundle.cam);
+  if(r.getContext().isContextLost())throw new Error('3D context lost');
   canvas.dataset.renderFinish=renderFinish(cleanStyle.finish==='Magazine finish',!cleanStyle.profileFocus&&time===0,finished);
   composite(canvas,r.domElement,cleanStyle);
   return true;
- } catch(error) {
+ } catch {
   canvas.dataset.renderFinish='fallback';
-  failed=true;
+  if(canvas.isConnected&&renderer?.getContext().isContextLost()){
+   interruptedPreviews.set(canvas,()=>drawPhoto(canvas,input,time,shot,style));
+  }
   const tmp=document.createElement('canvas');tmp.width=canvas.width;tmp.height=canvas.height;
   drawFlat(tmp,look,time,shot);composite(canvas,tmp,cleanStyle);
   return false;
@@ -694,7 +728,7 @@ export function drawBrandProduct(canvas,slot,input){
  let scene;
  try{
   const r=getRenderer(),look={...defaultLook,...input};
-  scene=new THREE.Scene();scene.background=new THREE.Color('#f3e8e7');scene.environment=envMap;scene.environmentIntensity=.7;
+  scene=new THREE.Scene();scene.background=new THREE.Color('#f3e8e7');scene.environment=environment.texture;scene.environmentIntensity=.7;
   const root=createCharacter(scene,look,defaultShot,slot);root.rotation.set(0,0,0);root.updateMatrixWorld(true);
   const bounds=new THREE.Box3();let count=0;
   root.traverse(o=>{if(o.isMesh){o.visible=o.userData.productSlot===slot;if(o.visible){bounds.union(new THREE.Box3().setFromObject(o));count++;}}});
@@ -708,6 +742,7 @@ export function drawBrandProduct(canvas,slot,input){
   const key=new THREE.DirectionalLight('#fff9f4',3.4);key.position.set(-3,5,5);scene.add(key);
   const fill=new THREE.DirectionalLight('#ffffff',1.5);fill.position.set(3,0,4);scene.add(fill);
   r.setSize(canvas.width,canvas.height,false);r.render(scene,cam);
+  if(r.getContext().isContextLost())return false;
   canvas.getContext('2d').drawImage(r.domElement,0,0,canvas.width,canvas.height);return true;
  }catch{return false;}finally{if(scene)disposeScene(scene);}
 }
