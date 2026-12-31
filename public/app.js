@@ -218,6 +218,7 @@ async function refresh() {
   render();
 }
 window.addEventListener('online',()=>{if(page==='outfits')void loadOutfits().then(()=>{if(page==='outfits')renderOutfits();});if(editorActive()&&wardrobeGroup==='My looks')void loadOutfits().then(()=>{if(editorActive()&&wardrobeGroup==='My looks')renderProfile();});});
+window.addEventListener('offline',()=>{outfitsOnline=false;if(page==='outfits')renderOutfits();});
 
 async function navigate(target, profile) {
   if (recording) return;
@@ -591,6 +592,7 @@ function renderWardrobeDraft(){
  main.querySelector('.shape-sliders').insertAdjacentHTML('beforebegin',`<p data-draft-tag-notice ${wardrobeDraft.removedTags?'':'hidden'}>A brand tag was removed because its item no longer matches this draft or is no longer owned.</p>`);
  if(options.length)main.querySelector('.shape-sliders').insertAdjacentHTML('beforeend',`<label>Owned brand item <select data-draft-brand><option value="">Choose an item</option>${options.map(item=>`<option value="${esc(item.id)}">${esc(item.name)} · ${esc(item.brandName)}</option>`).join('')}</select></label>`);
  if(wardrobeDraft.id)main.querySelector('.outfit-toolbar:last-child').insertAdjacentHTML('beforeend','<button data-action="save-wardrobe-copy">Save as new</button>');
+ if(!outfitsOnline){main.querySelector('.outfit-library h1').insertAdjacentHTML('afterend','<p role="status">You are offline. Your draft stays here; reconnect before saving.</p>');for(const button of main.querySelectorAll('[data-action=save-wardrobe-draft],[data-action=save-wardrobe-copy]'))button.disabled=true;}
  drawWardrobeDraft();localize(main);
 }
 function drawWardrobeDraft(){const canvas=main.querySelector('#wardrobe-draft-preview');if(canvas&&wardrobeDraft)drawPhoto(canvas,{...wardrobeDraft.look,scene:0,car:0},0,defaultShot,{profileFocus:'full',profileZoom:wardrobeZoom});}
@@ -1168,7 +1170,7 @@ document.addEventListener('click', async event => {
       case 'wizard-filter': if(draft?.outfitId&&photoFilters.includes(id)){draft.style.filter=id;renderOutfitWizard();}break;
       case 'wizard-reset': if(draft?.outfitId){draft.style.filter='Original';draft.style.grade={version:1,...defaultGrade};renderOutfitWizard();}break;
       case 'wardrobe-shop': await navigate('profile');await selectEditorGroup('Shop');break;
-      case 'create-wardrobe-draft': wardrobeDraft={owner:state.me.id,name:'My look',look:{...look},revision:0,tags:catalog().worn.filter(item=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===item.id)).map(({id,slot})=>({id,slot}))};wardrobeZoom=1;renderOutfits();break;
+      case 'create-wardrobe-draft': wardrobeDraft={owner:state.me.id,name:'My look',look:{...look},revision:0,tags:catalog().worn.filter(item=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===item.id)).map(({id,slot})=>({id,slot}))};wardrobeCategory='Outfit';wardrobeZoom=1;renderOutfits();break;
       case 'edit-wardrobe-draft': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const fashion=new Set([...Object.values(designSlots).flat(),'accessory','phone','extra','headwear']);const next={...look};for(const key of fashion)if(Object.hasOwn(next,key))next[key]=item.look[key]??defaultLook[key];wardrobeDraft={owner:state.me.id,id:item.id,name:item.name,look:next,revision:item.revision,tags:(item.preview?.tags??[]).map(tag=>({...tag}))};retainDraftTags();wardrobeZoom=1;renderOutfits();break;}
       case 'wardrobe-zoom-in': wardrobeZoom=Math.min(2.6,wardrobeZoom+.2);drawWardrobeDraft();break;
       case 'wardrobe-zoom-out': wardrobeZoom=Math.max(.65,wardrobeZoom-.2);drawWardrobeDraft();break;
