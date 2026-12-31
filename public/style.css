@@ -489,3 +489,7 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .post-pager { display:grid; justify-content:center; padding:12px 0; }
 .post-pager button { min-height:44px; }
 .post-pager button[aria-disabled="true"] { opacity:.65; cursor:wait; }
+
+/* Outfits collection */
+.outfit-library h1{font-size:40px;margin:0 0 8px}.outfit-library .outfit-toolbar{margin:12px 0}.outfit-select{display:flex;align-items:center;gap:8px;min-height:44px}.outfit-select input{width:24px;height:24px}.outfit-card small{overflow-wrap:anywhere}.outfit-actions button{min-height:44px}.outfit-library .outfit-grid{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
+@media(max-width:620px){nav button[data-id=outfits] span{display:block;font-size:9px}nav button[data-id=outfits]{min-width:44px}}

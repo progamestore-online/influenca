@@ -66,8 +66,35 @@ test('import is repeatable and applying a saved look restores its brand tags wit
   assert.equal((await call('outfits',{id:randomUUID(),name:'My look',look,revision:0,source:id,sourceRevision:0})).status,409);
   const changed={...look,top:0};assert.equal((await call('look',changed)).status,200);
   const afterChange=(await call('state')).data;assert.equal(afterChange.creations.worn.length,0);
+  assert.equal((await call('outfits',{id,name:'Dreamy',look:changed,revision:1})).status,200);
+  const edited=(await call('outfits')).data.outfits.find(outfit=>outfit.id===id);
+  assert.deepEqual(edited.preview.tags,[{id:item,slot:'top'}]);
+  assert.deepEqual((await call('state')).data.me.look,changed);
   assert.equal((await call('outfits/apply',{id,revision:1,expectedLook:look})).status,409);
   assert.equal((await call('outfits/apply',{id:copy,revision:1,expectedLook:changed})).status,200);
   const applied=(await call('state')).data;assert.deepEqual(applied.me.look,look);assert.equal(applied.creations.worn[0].id,item);assert.deepEqual(applied.posts,original.posts);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
+test('rename and duplicate preserve snapshots and selected deletions leave other outfits intact',async()=>{
+ const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');
+ const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const initial=await fetch(base+'/api/state'),cookie=initial.headers.get('set-cookie').split(';')[0];
+  const call=async(path,method='GET',data)=>{const response=await fetch(base+'/api/'+path,{method,headers:{cookie,...(method==='GET'?{}:{origin:base,'content-type':'application/json'})},...(data?{body:JSON.stringify(data)}:{})});return {status:response.status,data:await response.json()};};
+  const id=randomUUID(),copy=randomUUID(),other=randomUUID();
+  assert.equal((await call('outfits','POST',{id,name:'My look',look:defaultLook,revision:0})).status,200);
+  const before=(await call('outfits')).data.outfits[0];
+  assert.equal((await call('outfits','POST',{id,name:'Dreamy',look:before.look,revision:1})).status,200);
+  let renamed=(await call('outfits')).data.outfits.find(item=>item.id===id);
+  assert.equal(renamed.revision,2);assert.deepEqual(renamed.look,before.look);assert.deepEqual(renamed.preview,before.preview);
+  assert.equal((await call('outfits','POST',{id,name:'Party',look:before.look,revision:1})).status,409);
+  assert.equal((await call('outfits','POST',{id:copy,name:renamed.name,look:renamed.look,revision:0,source:id,sourceRevision:2})).status,200);
+  assert.equal((await call('outfits','POST',{id:other,name:'Party',look:defaultLook,revision:0})).status,200);
+  const duplicate=(await call('outfits')).data.outfits.find(item=>item.id===copy);
+  assert.equal(duplicate.revision,1);assert.deepEqual(duplicate.look,renamed.look);assert.deepEqual(duplicate.preview,renamed.preview);
+  assert.equal((await call(`outfits/${id}?revision=2`,'DELETE')).status,200);
+  assert.equal((await call(`outfits/${copy}?revision=1`,'DELETE')).status,200);
+  assert.deepEqual((await call('outfits')).data.outfits.map(item=>item.id),[other]);
  }finally{await new Promise(resolve=>server.close(resolve));}
 });

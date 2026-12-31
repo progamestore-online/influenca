@@ -369,7 +369,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       for(const [key,options] of Object.entries(clothes)) if(!Number.isInteger(look[key])||!options[look[key]]) fail(400,'Choose an approved look.');
       for(const key of Object.keys(shapeControls)) if(!Number.isInteger(look[key])||look[key]<0||look[key]>20) fail(400,'Choose an approved look.');
       verifyOwned(player,look);
-      const old=db.prepare('SELECT revision FROM outfit_library WHERE player=? AND id=?').get(player,data.id);
+      const old=db.prepare('SELECT revision,preview FROM outfit_library WHERE player=? AND id=?').get(player,data.id);
       if(!Number.isInteger(data.revision)||data.revision!==(old?.revision??0)) fail(409,'This outfit changed on another device. Refresh and try again.');
       const serialized=JSON.stringify(look);
       if(data.import===true){
@@ -378,7 +378,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       }
       if(!old&&db.prepare('SELECT COUNT(*) AS n FROM outfit_library WHERE player=?').get(player).n>=60) fail(409,'Your outfit library is full.');
       // Preview is a game recipe, never an uploaded image. Brand tags come from the server.
-      let preview=JSON.stringify({tags:wornItems(player,look).map(({id,slot})=>({id,slot}))});
+      let preview=old ? old.preview : JSON.stringify({tags:wornItems(player,look).map(({id,slot})=>({id,slot}))});
       if(data.source!==undefined){
         const source=db.prepare('SELECT look,preview,revision FROM outfit_library WHERE player=? AND id=?').get(player,typeof data.source==='string'?data.source:'');
         if(!source||source.revision!==data.sourceRevision||source.look!==serialized)fail(409,'This outfit changed on another device. Refresh and try again.');
