@@ -485,3 +485,7 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
   .studio-preview .capture-actions > button { justify-content:center; }
   body:has(.studio-grid) #toast { bottom:calc(119px + env(safe-area-inset-bottom)); }
 }
+
+.post-pager { display:grid; justify-content:center; padding:12px 0; }
+.post-pager button { min-height:44px; }
+.post-pager button[aria-disabled="true"] { opacity:.65; cursor:wait; }

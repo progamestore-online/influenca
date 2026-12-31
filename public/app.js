@@ -278,6 +278,49 @@ function renderChrome() {
   </div>`;
 }
 
+function postPager() {
+  return state.nextPostCursor ? '<div class="post-pager"><button class="secondary" data-action="more-posts">Load more posts</button></div>' : '';
+}
+
+async function loadMorePosts(button) {
+  if (button.getAttribute('aria-disabled') === 'true' || !state.nextPostCursor) return;
+  const params = new URLSearchParams({page:page==='home'?'following':page,cursor:state.nextPostCursor});
+  if (profileId) params.set('profile',profileId);
+  const version = refreshVersion;
+  const pager = button.parentElement;
+  button.setAttribute('aria-disabled','true');
+  button.textContent = t('Loading posts…');
+  try {
+    const next = await api('posts?' + params);
+    if (version !== refreshVersion || !button.isConnected) return;
+    const seen = new Set(state.posts.map(post=>post.id));
+    const added = next.posts.filter(post=>!seen.has(post.id));
+    state.posts.push(...added);
+    state.nextPostCursor = next.nextPostCursor;
+    const batch = document.createElement('div');
+    batch.innerHTML = added.map(postCard).join('');
+    localize(batch);
+    const first = batch.firstElementChild;
+    const canvases = batch.querySelectorAll('canvas[data-recipe]');
+    pager.before(...batch.children);
+    if (first && document.activeElement===button) {
+      first.tabIndex = -1;
+      first.focus({preventScroll:true});
+      first.scrollIntoView({block:'nearest'});
+    }
+    if (!state.nextPostCursor) pager.remove();
+    for (const canvas of canvases) observeRecipe(canvas);
+    paintAvatars();
+  } catch (error) {
+    if (version === refreshVersion && button.isConnected) announce(error.message);
+  } finally {
+    if (button.isConnected) {
+      button.removeAttribute('aria-disabled');
+      button.textContent = t('Load more posts');
+    }
+  }
+}
+
 function postCard(post) {
   const person = profileFor(post.author) ?? { id: post.author, name: post.name, handle: post.handle };
   const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Fashion editorial" loading="lazy">`
@@ -290,7 +333,7 @@ function postCard(post) {
     <div class="post-body">
       <div class="post-actions">
         <button class="icon-button like" data-action="like" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.liked)}" aria-label="Like post">${icon('heart')}</button><b class="like-count">${post.likes}</b>
-        <button class="icon-button" data-action="comments" data-id="${esc(post.id)}" aria-label="View comments">${icon('comment')}</button><span>${post.comments.length}</span>
+        <button class="icon-button" data-action="comments" data-id="${esc(post.id)}" aria-label="View comments">${icon('comment')}</button><span data-comment-count>${post.comments.length}</span>
         ${post.author===state.me.id&&post.recipe?`<button class="icon-button" data-action="use-profile-picture" data-id="${esc(post.id)}" aria-label="${t('Use as profile picture')}" title="${t('Use as profile picture')}" aria-pressed="${state.me.profile_picture===post.id}">${icon('profile')}</button>`:''}<button class="icon-button save" data-action="save" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.saved)}" aria-label="Save post">${icon('saved')}</button>
       </div>
       ${post.caption ? `<p><strong>@${esc(post.handle)}</strong> ${esc(post.caption)}</p>` : ''}
@@ -307,12 +350,16 @@ function showRecipe(canvas,time=0) {
   const {look,shot,style}=post.recipe;
   drawPhoto(canvas,storedPhotoLook(look),time,shot,style);
 }
+function observeRecipe(canvas) {
+  if (recipeObserver) recipeObserver.observe(canvas);
+  else showRecipe(canvas);
+}
 function paintRecipes() {
   recipePlayback++;recipeObserver?.disconnect();
   recipeObserver = typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
     for(const entry of entries)if(entry.isIntersecting){showRecipe(entry.target);recipeObserver.unobserve(entry.target);}
   }, {rootMargin:'160px'}):null;
-  for(const canvas of main.querySelectorAll('canvas[data-recipe]')) recipeObserver?recipeObserver.observe(canvas):showRecipe(canvas);
+  for(const canvas of main.querySelectorAll('canvas[data-recipe]')) observeRecipe(canvas);
 }
 async function playRecipe(id) {
   const canvas=main.querySelector('canvas[data-recipe="'+CSS.escape(id)+'"]');
@@ -354,13 +401,13 @@ function renderPage() {
     return;
   }
   if (page === 'saved') {
-    main.innerHTML = heading('YOUR COLLECTION', 'Saved posts') + (state.posts.map(postCard).join('') || '<p class="empty">Save a photo or clip from your feed to find it here.</p>');
+    main.innerHTML = heading('YOUR COLLECTION', 'Saved posts') + (state.posts.map(postCard).join('') || '<p class="empty">Save a photo or clip from your feed to find it here.</p>') + postPager();
     return;
   }
   const creators = state.profiles.filter(person => person.npc || person.followed).slice(0, 7);
   main.innerHTML = `
     <section class="creators-strip" aria-label="Creator profiles"><button data-action="page" data-id="studio"><span class="avatar plus-avatar">${icon('plus')}</span><span>Your studio</span></button>${creators.filter(person=>person.followed).map(person=>`<button data-action="person" data-id="${esc(person.id)}">${avatar(person,'ring')}<span>${esc(person.name.split(' ')[0])}</span></button>`).join('')}</section>
-    ${state.posts.map(postCard).join('') || '<section class="empty"><p>Follow creators to see their style here.</p><button class="primary" data-action="page" data-id="explore">Discover creators</button></section>'}`;
+    ${state.posts.map(postCard).join('') || '<section class="empty"><p>Follow creators to see their style here.</p><button class="primary" data-action="page" data-id="explore">Discover creators</button></section>'}${postPager()}`;
 
 }
 
@@ -464,7 +511,7 @@ function renderProfile() {
     if(typeof ResizeObserver==='function'){profileResize=new ResizeObserver(()=>queuePreview(drawProfileAvatar));profileResize.observe(canvas);}
     drawProfileAvatar();paintOutfitThumbnails();void pollProfileMcp();return;
   }
-  main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="page" data-id="studio">Go to Studio</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}`;
+  main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="page" data-id="studio">Go to Studio</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}${postPager()}`;
   queueMicrotask(paintRecipes);queueMicrotask(paintAvatars);localize(main);
 }
 function autoProfileFocus(){return wardrobeGroup==='Nails'?'hands':['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Brows','Lashes','Lower lashes','Nose','Mouth','Expression','Makeup','Eyeliner','Lips','Glasses','Jewelry'].includes(wardrobeGroup)?'face':wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
@@ -908,6 +955,7 @@ document.addEventListener('click', async event => {
   if(editorActive()&&profileEdits.busy&&!viewOnly)await profileEdits.wait();
   if (recording || (lookWriting&&!viewOnly) || submitting || creating) return;
   const { action, id } = button.dataset;
+  if (action === 'more-posts') return loadMorePosts(button);
   button.disabled = true;
   try {
     switch (action) {
@@ -1149,11 +1197,26 @@ dialog.addEventListener('submit', async event => {
       petProfile=await write('pet',{pet,revision:petProfile.revision});
       dialog.close();announce(pet?'Pet saved.':'Pet removed.');
     } else if (form.dataset.submit === 'comment') {
-      await write('comment', { post: form.dataset.id, choice:Number(data.choice) });
-      await refresh();
-      commentDialog(form.dataset.id);
+      const id = form.dataset.id;
+      const result = await write('comment', { post:id, choice:Number(data.choice) });
+      const post = state.posts.find(item=>item.id===id);
+      if (post && result.comments) {
+        post.comments = result.comments;
+        const count = main.querySelector('[data-post="'+CSS.escape(id)+'"] [data-comment-count]');
+        if (count) count.textContent = post.comments.length;
+      }
+      if (form.isConnected && dialog.open) commentDialog(id);
+    } else if (form.dataset.submit === 'delete') {
+      const id = form.dataset.id;
+      await write('delete',{post:id});
+      state.posts = state.posts.filter(post=>post.id!==id);
+      const me = profileFor(state.me.id);
+      me.post_count = Math.max(0,me.post_count-1);
+      if (me.profile_picture===id) me.profile_picture=null;
+      dialog.close();
+      render();
     } else {
-      await write(form.dataset.submit, form.dataset.submit === 'delete' ? { post: form.dataset.id } : form.dataset.submit==='profile'?{first:Number(data.first),last:Number(data.last),bio:Number(data.bio)}:data);
+      await write(form.dataset.submit, form.dataset.submit==='profile'?{first:Number(data.first),last:Number(data.last),bio:Number(data.bio)}:data);
       dialog.close();
       await refresh();
     }

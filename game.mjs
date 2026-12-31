@@ -14,6 +14,29 @@ const demoCreators = [
   ['nia', 'niaafterfive', 'Nia Ellis', 'Finding an excuse to get dressed up.', 'Studio', 'A little studio time before the city wakes up.', 'studio.jpg', 43],
 ];
 
+const postsPageSize = 60;
+const postFilters = Object.freeze({
+  following: 'p.author = viewer.id OR EXISTS(SELECT 1 FROM follows WHERE player = viewer.id AND target = p.author)',
+  saved: "EXISTS(SELECT 1 FROM reactions WHERE post = p.id AND player = viewer.id AND kind = 'save')",
+  profile: 'p.author = viewer.target',
+});
+
+function readPostCursor(value) {
+  if (!value || value.length > 120 || !/^[a-zA-Z0-9_-]+$/.test(value)) fail(400, 'Invalid post cursor.');
+  let cursor;
+  try { cursor = JSON.parse(Buffer.from(value,'base64url').toString('utf8')); }
+  catch { fail(400, 'Invalid post cursor.'); }
+  if (!Array.isArray(cursor) || cursor.length !== 2 || !Number.isSafeInteger(cursor[0]) ||
+      typeof cursor[1] !== 'string' || !cursor[1] || cursor[1].length > 60) fail(400, 'Invalid post cursor.');
+  return cursor;
+}
+
+function publicIdentity(row, id = row.id) {
+  if (row.npc) return {name:row.name,handle:row.handle};
+  const name = safeName(row.name) ?? fallbackName(id);
+  return {name,handle:handleFor(name,id)};
+}
+
 function fail(status, message) {
   throw Object.assign(new Error(message), { status });
 }
@@ -141,6 +164,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
   `);
   if(!db.prepare('PRAGMA table_info(brand_items)').all().some(column=>column.name==='retired')) db.exec('ALTER TABLE brand_items ADD COLUMN retired INTEGER NOT NULL DEFAULT 0');
   db.exec('CREATE INDEX IF NOT EXISTS brand_items_catalog ON brand_items(brand,retired,created DESC,id DESC)');
+  db.exec('CREATE INDEX IF NOT EXISTS posts_timeline ON posts(created DESC,id DESC)');
+  db.exec('CREATE INDEX IF NOT EXISTS posts_by_author ON posts(author,created DESC,id DESC)');
   for (const [index, creator] of demoCreators.entries()) {
     const [id, handle, name, bio, location, caption, art, likes] = creator;
     db.prepare('INSERT OR IGNORE INTO profiles VALUES (?, ?, ?, ?, ?, 1)').run(id, handle, name, bio, JSON.stringify(defaultLook));
@@ -203,6 +228,40 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     const row=db.prepare('SELECT pet,revision FROM player_pets WHERE player=?').get(player);
     return {pet:row?JSON.parse(row.pet):null,revision:row?.revision??0};
   }
+  const commentsForPost = db.prepare(`
+    SELECT c.id, c.author, p.name, p.handle, p.npc, c.text
+    FROM comments c JOIN profiles p ON p.id=c.author
+    WHERE c.post=? ORDER BY c.created DESC, c.id DESC LIMIT 50
+  `);
+  function postComments(id) {
+    return commentsForPost.all(id).filter(c=>commentChoices.includes(c.text))
+      .map(c=>({id:c.id,...publicIdentity(c,c.author),text:c.text})).reverse();
+  }
+
+  function postPage(player, page, target, cursor) {
+    const filter = Object.hasOwn(postFilters,page) ? postFilters[page] : postFilters.following;
+    const rows = db.prepare(`
+      WITH viewer AS (SELECT ? AS id, ? AS target)
+      SELECT p.id, p.author, p.caption, p.location, p.type, p.artwork, p.created, profiles.name, profiles.handle, profiles.npc, (SELECT recipe FROM post_recipes WHERE post=p.id) AS recipe,
+        (SELECT score FROM brief_entries WHERE post = p.id) AS brief_score,
+        p.base_likes + (SELECT COUNT(*) FROM reactions WHERE post = p.id AND kind = 'like') AS likes,
+        EXISTS(SELECT 1 FROM reactions WHERE post = p.id AND player = viewer.id AND kind = 'like') AS liked,
+        EXISTS(SELECT 1 FROM reactions WHERE post = p.id AND player = viewer.id AND kind = 'save') AS saved
+      FROM posts p JOIN profiles ON profiles.id = p.author CROSS JOIN viewer
+      WHERE (${filter}) AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id))
+      ${cursor ? 'AND (p.created, p.id) < (?, ?)' : ''}
+      ORDER BY p.created DESC, p.id DESC LIMIT ?
+    `).all(player, target ?? player, ...(cursor ?? []), postsPageSize+1);
+    const hasMore = rows.length > postsPageSize;
+    if (hasMore) rows.pop();
+    const last = rows.at(-1);
+    return {
+      posts:rows.map(({npc,...post})=>({...post,...publicIdentity({...post,npc},post.author),
+        recipe:post.recipe?JSON.parse(post.recipe):null,comments:postComments(post.id)})),
+      nextPostCursor:hasMore?Buffer.from(JSON.stringify([last.created,last.id])).toString('base64url'):null,
+    };
+  }
+
   function snapshot(player, page, target, selectedVenue) {
     const profiles = db.prepare(`
       SELECT id, handle, name, bio, look, npc,
@@ -217,31 +276,10 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     `).all(player);
     for (const profile of profiles) {
       profile.look = { ...defaultLook, ...JSON.parse(profile.look) };
-      if (!profile.npc) {
-        profile.name = safeName(profile.name) ?? fallbackName(profile.id);
-        profile.handle = handleFor(profile.name, profile.id);
-        profile.bio = bioChoices.includes(profile.bio) ? profile.bio : bioChoices[0];
-      }
+      Object.assign(profile,publicIdentity(profile));
+      if (!profile.npc) profile.bio = bioChoices.includes(profile.bio) ? profile.bio : bioChoices[0];
       profile.tier = creatorTier(profile.points);
     }
-    const filters = {
-      following: 'p.author = viewer.id OR EXISTS(SELECT 1 FROM follows WHERE player = viewer.id AND target = p.author)',
-      saved: "EXISTS(SELECT 1 FROM reactions WHERE post = p.id AND player = viewer.id AND kind = 'save')",
-      profile: 'p.author = viewer.target',
-    };
-    const filter = Object.hasOwn(filters, page) ? filters[page] : filters.following;
-    const posts = db.prepare(`
-      WITH viewer AS (SELECT ? AS id, ? AS target)
-      SELECT p.id, p.author, p.caption, p.location, p.type, p.artwork, p.created, profiles.name, profiles.handle, (SELECT recipe FROM post_recipes WHERE post=p.id) AS recipe,
-        (SELECT score FROM brief_entries WHERE post = p.id) AS brief_score,
-        p.base_likes + (SELECT COUNT(*) FROM reactions WHERE post = p.id AND kind = 'like') AS likes,
-        EXISTS(SELECT 1 FROM reactions WHERE post = p.id AND player = viewer.id AND kind = 'like') AS liked,
-        EXISTS(SELECT 1 FROM reactions WHERE post = p.id AND player = viewer.id AND kind = 'save') AS saved
-      FROM posts p JOIN profiles ON profiles.id = p.author CROSS JOIN viewer
-      WHERE (${filter}) AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id))
-      ORDER BY p.created DESC, p.id DESC LIMIT 60
-    `).all(player, target ?? player);
-    const comments = db.prepare('SELECT comments.id, comments.author, profiles.name, profiles.handle, comments.text FROM comments JOIN profiles ON profiles.id = comments.author WHERE post = ? ORDER BY created DESC LIMIT 50');
     const targetId = target ?? player;
     const connections = {
       followers: db.prepare('SELECT player AS id FROM follows WHERE target = ?').all(targetId).map(row => row.id),
@@ -271,14 +309,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     const leaderboard = db.prepare('SELECT player, score FROM brief_rewards WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
     return {
       me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard, ...(briefProgress ? {briefProgress} : {}), ...(page==='studio'?{petProfile:petProfile(player)}:{}),
-      posts: posts.map(post => {
-        const author=profiles.find(p=>p.id===post.author);
-        const cleanComments=comments.all(post.id).filter(c=>commentChoices.includes(c.text)).map(c=>{
-          const who=profiles.find(p=>p.id===c.author);
-          return {id:c.id,name:who?.name??'Creator',handle:who?.handle??'creator',text:c.text};
-        }).reverse();
-        return {...post, name:author?.name??'Creator',handle:author?.handle??'creator', recipe:post.recipe?JSON.parse(post.recipe):null, comments:cleanComments};
-      }),
+      ...postPage(player,page,target),
     };
   }
 
@@ -364,6 +395,12 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       if(!Number.isInteger(revision)||revision!==old.revision)fail(409,'This outfit changed on another device. Refresh and try again.');
       db.prepare('DELETE FROM outfit_library WHERE player=? AND id=?').run(player,id);
       return json(res,{ok:true});
+    }
+    if (req.method === 'GET' && action === 'posts') {
+      const page = url.searchParams.get('page');
+      if (!Object.hasOwn(postFilters,page)) fail(400,'Choose a post list.');
+      const cursor = readPostCursor(url.searchParams.get('cursor'));
+      return json(res,postPage(player,page,url.searchParams.get('profile'),cursor));
     }
     if (req.method === 'GET' && action === 'state') return json(res, snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
     if(req.method==='GET'&&action==='brand-items'){
@@ -661,8 +698,10 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         if (!post) fail(404, 'This post is unavailable.');
         if (action === 'comment') {
           if (!Number.isInteger(data.choice) || !commentChoices[data.choice]) fail(400,'Choose a friendly comment from the list.');
-          if (db.prepare('SELECT 1 FROM comments WHERE author=? AND post=? AND text=?').get(player,id,commentChoices[data.choice])) return json(res,{ok:true});
-          db.prepare('INSERT INTO comments VALUES (?,?,?,?,?)').run(randomUUID(), player, id, commentChoices[data.choice], Date.now());
+          if (!db.prepare('SELECT 1 FROM comments WHERE author=? AND post=? AND text=?').get(player,id,commentChoices[data.choice])) {
+            db.prepare('INSERT INTO comments VALUES (?,?,?,?,?)').run(randomUUID(), player, id, commentChoices[data.choice], Date.now());
+          }
+          return json(res,{ok:true,comments:postComments(id)});
         } else if (action === 'delete') {
           if (post.author !== player) fail(403, 'Only the author can delete this post.');
           db.transaction(() => {
