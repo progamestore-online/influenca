@@ -20,7 +20,8 @@ const fabrics=choices('Original','Cotton','Satin','Velvet','Knit','Denim','Metal
 const prints=choices('Original','Stripes','Polka dots','Hearts','Stars','Gingham','Flowers','Checkerboard');
 export const advancedChoices={
  bodyStyle:choices('Regular frame','Petite frame','Tall frame','Fuller frame'),
- proportionStyle:choices('Fashion doll','Classic model','Cute doll'),
+ proportionStyle:choices('Fashion doll','Classic model','Cute doll','Anime figure'),
+ faceModel:choices('Anime sculpt','Editorial sculpt'),
  faceShape:choices('Classic','Round','Oval','Heart shape','Soft square'),
  eyeSize:choices('Classic','Small','Big','Extra big'),eyeShape:choices('Classic','Round','Almond','Upturned','Sleepy'),
  eyeSpacing:choices('Classic','Close','Wide'),
@@ -78,6 +79,9 @@ export const morph=(look,k)=>((Number.isFinite(look[k])?look[k]:shapeNeutral)-sh
 export const clampShape=value=>Math.min(20,Math.max(0,Math.round(Number(value)||0)));
 export const advancedLookKeys=Object.freeze([...Object.keys(advancedChoices),...Object.keys(shapeControls)]);
 export const defaultLook = {...Object.fromEntries(Object.keys(clothes).map(key => [key, 0])),...neutralShape()};
+// Stored photos before these options existed depict the previous sculpt and
+// proportions. Live profiles use the latest defaults; historical photos do not.
+export function storedPhotoLook(look){return {...look,proportionStyle:look?.proportionStyle??1,faceModel:look?.faceModel??1};}
 export function lookColor(key,look){
  const override={top:'topColor',bottom:'bottomColor',shoes:'shoeColor',bag:'bagColor'}[key];
  if(override&&look[override]>0)return clothes[override][look[override]]?.[1]??clothes[key][look[key]]?.[1]??clothes[key][0][1];

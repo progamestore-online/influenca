@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import {fitDollNeck} from './doll-proportions.js';
+import {neckRadii} from './doll-proportions.js';
 import {smoothSeamNormals} from './mesh-normals.js';
 import {renderEditorialLashes} from './editorial-lashes.js';
 import {renderDollEyes} from './editorial-eyes.js';
 import {browMeshes} from './editorial-brows.js';
 import {morph,expressionFor,lookColor} from '../public/studio.js';
 import headData from './character-data/head-points.js';
+import animeDonor from './character-data/anime-head-delta.js';
 import headIndex from './character-data/head-index.js';
 import eyeData from './character-data/eye-points.js';
 import eyeWidthMorph from './character-data/morph-eyeWidthMorph.js';
@@ -34,6 +35,7 @@ const targets={eyeWidthMorph,noseTipMorph,eyeHeightMorph,noseLengthMorph,mouthWi
 function bytes(x){const str=atob(x);return Uint8Array.from(str,c=>c.charCodeAt(0));}
 const short=x=>new Int16Array(bytes(x).buffer), index=x=>new Uint16Array(bytes(x).buffer);
 const bp=Float32Array.from(short(headData.positions),x=>x/10000),ep=Float32Array.from(short(eyeData.positions),x=>x/10000);
+const animeDepth=short(animeDonor.z);
 const hc=bytes(headData.colors),ind=index(headIndex),ei=index(eyeData.index);
 const decoded=Object.fromEntries(Object.entries(targets).map(([key,p])=>[key,p.map(q=>q.map(s=>short(s))) ]));
 const adjacency=Array.from({length:bp.length/3},()=>new Set());
@@ -55,6 +57,7 @@ function softenCheekDepth(p){
 }
 function deformation(look,shot){
  const p=bp.slice(),eyes=ep.slice(),ex=expressionFor(look,shot),values={...look,...ex};
+ if((look.faceModel??0)===0)for(let i=0;i<animeDepth.length;i++)p[i*3+2]+=animeDepth[i]/10000;
  const gain=key=> {
   const raw=morph(values,key);
   const offsets={eyeWidthMorph:([0,-.35,.28,.6][look.eyeSize]??0),eyeHeightMorph:([0,.3,-.16,.08,-.35][look.eyeShape]??0),eyeSpacingMorph:([0,-.3,.3][look.eyeSpacing]??0),
@@ -93,9 +96,12 @@ const baseColor=(look)=>new THREE.Color(lookColor('skin',look));
 // Clip the licensed head at an exact neck cross-section, then continue that
 // ring as a single narrow sculpted neck into the torso. No shoulder geometry
 // moves with the head, and the skin remains one continuous material.
-export function cleanNeckMesh(pos,indices,colors,gloss=null){
+export function cleanNeckMesh(pos,indices,colors,gloss=null,neckFit=1){
  const cut=-.43,positions=[],col=[],lipGloss=[],tri=[],boundary=new Map();
- const vertex=i=>({p:[pos[i*3],pos[i*3+1],pos[i*3+2]],c:[colors[i*3],colors[i*3+1],colors[i*3+2]],g:gloss?.[i]??0});
+ const ease=t=>{const u=Math.max(0,Math.min(1,t));return u*u*(3-2*u);};
+ // Only the original neck surface under and behind the jaw is narrowed;
+ // the chin, cheek and mouth contours are not part of this adjustment.
+ const vertex=i=>({p:[pos[i*3]*(1-.34*ease((-pos[i*3+1]-.365)/.070)*ease((-pos[i*3+2]-.09)/.09)),pos[i*3+1],pos[i*3+2]],c:[colors[i*3],colors[i*3+1],colors[i*3+2]],g:gloss?.[i]??0});
  const add=v=>{const i=positions.length/3;positions.push(...v.p);col.push(...v.c);lipGloss.push(v.g??0);return i;};
  const cross=(a,b)=>{const t=(cut-a.p[1])/(b.p[1]-a.p[1]),v={p:a.p.map((x,j)=>x+(b.p[j]-x)*t),c:a.c.map((x,j)=>x+(b.c[j]-x)*t),g:a.g+(b.g-a.g)*t};v.p[1]=cut;const k=[v.p[0],v.p[2]].map(x=>Math.round(x*10000)).join(',');if(!boundary.has(k))boundary.set(k,v);return v;};
  // Reuse intact triangles' original vertices; clip only the crossing triangles.
@@ -108,8 +114,9 @@ export function cleanNeckMesh(pos,indices,colors,gloss=null){
   const angle=v=>Math.atan2(v.p[2]-cz,v.p[0]),sorted=ring.sort((a,b)=>angle(a)-angle(b));let prev=sorted.map(add);
   // Narrow ellipse at the base is entirely inside the torso neckline. The
   // extension is continuous with the clipped neck ring, not the shoulders.
-  for(const [y,mix,rx,rz] of [[-.50,.45,.155,.145],[-.60,.88,.135,.135],[-.78,1,.135,.128]]){
-   const next=sorted.map(v=>{const a=angle(v);return add({p:[v.p[0]*(1-mix)+Math.cos(a)*rx*mix,y,v.p[2]*(1-mix)+(-.31+Math.sin(a)*rz)*mix],c:v.c});});
+  for(const [y,mix,rx,rz] of [[-.447,.13,.115,.112],[-.467,.38,.108,.106],[-.490,.72,.103,.101],[-.525,.96,.101,.099],[-.60,1,.103,.102],[-.74,1,.110,.108]]){
+   const [fitX,fitZ]=neckRadii(rx,rz,neckFit);
+   const next=sorted.map(v=>{const a=angle(v);return add({p:[v.p[0]*(1-mix)+Math.cos(a)*fitX*mix,y,v.p[2]*(1-mix)+(-.31+Math.sin(a)*fitZ)*mix],c:v.c});});
    for(let j=0;j<next.length;j++){const k=(j+1)%next.length;tri.push(prev[j],prev[k],next[j],prev[k],next[k],next[j]);}prev=next;
   }
   const center=add({p:[0,-.78,-.31],c:sorted[0].c});for(let j=0;j<prev.length;j++)tri.push(prev[j],prev[(j+1)%prev.length],center);
@@ -149,7 +156,7 @@ function faceColors(p,look){
 function tube(parent,points,material,r){const geom=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,8,false);const m=new THREE.Mesh(geom,material);parent.add(m);return m;}
 export function makeEditorialHead(parent,look,shot,neckFit=1){
  const {p,eyes}=deformation(look,shot),skinmat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.54,clearcoat:.24,clearcoatRoughness:.38,specularIntensity:.38,emissive:baseColor(look),emissiveIntensity:.055,sheen:.09,sheenRoughness:.7,sheenColor:baseColor(look)});
- const paint=faceColors(p,look),neck=cleanNeckMesh(p,ind,paint.colors,paint.gloss),skin=makeMesh(parent,fitDollNeck(neck.pos,neckFit),neck.indices,neck.colors,skinmat);skin.userData.photoRetouch='skin';
+ const paint=faceColors(p,look),neck=cleanNeckMesh(p,ind,paint.colors,paint.gloss,neckFit),skin=makeMesh(parent,neck.pos,neck.indices,neck.colors,skinmat);skin.userData.photoRetouch='skin';
  // Directionally smooth normals on the broad stylized cheek, rather
  // than giving the scanned under-eye crease hard specular highlights.
  const normals=skin.geometry.attributes.normal,positions=skin.geometry.attributes.position,N=new THREE.Vector3(),target=new THREE.Vector3();

@@ -1,4 +1,4 @@
-import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, clampPose, shapeGroups, shapeControls, expressionControls, neutralShape, expressionFor, clampShape } from './studio.js';
+import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, clampPose, shapeGroups, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
 import { drawPhoto, drawBrandProduct, poseHandles, photoFilters, photoEffects, lightPresets, photoFinishes } from './render3d.js';
 import { scoreBrief } from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
@@ -75,7 +75,7 @@ const icon = name => '<svg width="21" height="21" viewBox="0 0 24 24" fill="none
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
-const lookLabels = { bodyStyle:'Body style',proportionStyle:'Proportions',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',lowerLashStyle:'Lower lash style',lowerLashColor:'Lower lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',eyeShadow:'Eyeshadow',eyeLiner:'Eyeliner',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint',earringColor:'Earring color',necklaceColor:'Necklace color', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
+const lookLabels = { bodyStyle:'Body style',proportionStyle:'Proportions',faceModel:'Face model',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',lowerLashStyle:'Lower lash style',lowerLashColor:'Lower lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',eyeShadow:'Eyeshadow',eyeLiner:'Eyeliner',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint',earringColor:'Earring color',necklaceColor:'Necklace color', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
 let profileId;
 let state;
@@ -83,7 +83,7 @@ let search = '';
 const wardrobeGroups = {
   Outfit: ['top','bottom','topColor','bottomColor'],
   Garments:[],Details:['topFabric','bottomFabric','topPrint','bottomPrint','sleeveCut','neckline','skirtLength','legFit','trimColor'],
-  Body:['proportionStyle','bodyStyle'],Face:[],Eyes:['eyeColor'],Brows:['browShape','browColor'],Lashes:['lashStyle','lashColor'],'Lower lashes':['lowerLashStyle','lowerLashColor'],Nose:[],Mouth:[],Expression:[],
+  Body:['proportionStyle','bodyStyle'],Face:['faceModel','faceShape'],Eyes:['eyeColor'],Brows:['browShape','browColor'],Lashes:['lashStyle','lashColor'],'Lower lashes':['lowerLashStyle','lowerLashColor'],Nose:[],Mouth:[],Expression:[],
   Hair:['hairstyle','hair','fringe','skin','headwear'],
   Makeup:['eyeShadow','eyeLiner','lipColor','blush','freckles','nails'],
   Shoes:['shoes','shoeColor','shoeMaterial','shoeToe','shoeHardware'], Bags:['bag','bagColor','bagMaterial','bagPrint','bagLock'], Glasses:['glasses','glassesColor','glassesLens'], Jewelry:['earrings','earringColor','necklace','necklaceColor','accessory'], Other:['phone','extra'],
@@ -197,7 +197,7 @@ const avatarCache=new Map(),avatarPending=new Map(),pickerRecipes=new Map();let 
 function avatarData(id,recipe){
  if(avatarCache.has(id))return Promise.resolve(avatarCache.get(id));if(avatarPending.has(id))return avatarPending.get(id);
  const task=(async()=>{const photo=recipe??(await api('avatar?post='+encodeURIComponent(id))).recipe;if(!photo?.look||!photo.shot)return null;
-  const source=document.createElement('canvas');source.width=240;source.height=300;drawPhoto(source,photo.look,0,photo.shot,photo.style);
+  const source=document.createElement('canvas');source.width=240;source.height=300;drawPhoto(source,storedPhotoLook(photo.look),0,photo.shot,photo.style);
   const out=document.createElement('canvas');out.width=out.height=144;const frame=photo.shot.frame??0,side=source.width*(frame===2?.88:frame===1?.48:.62),top=frame===2?5:frame===1?source.height*.15:source.height*.065;
   out.getContext('2d').drawImage(source,(source.width-side)/2,top,side,side,0,0,144,144);const value=out.toDataURL('image/webp',.85);avatarCache.set(id,value);if(avatarCache.size>96)avatarCache.delete(avatarCache.keys().next().value);return value;
  })().catch(()=>null).finally(()=>avatarPending.delete(id));avatarPending.set(id,task);return task;
@@ -263,7 +263,7 @@ function showRecipe(canvas,time=0) {
   const post=state.posts.find(p=>p.id===canvas.dataset.recipe);
   if(!post?.recipe)return;
   const {look,shot,style}=post.recipe;
-  drawPhoto(canvas,look,time,shot,style);
+  drawPhoto(canvas,storedPhotoLook(look),time,shot,style);
 }
 function paintRecipes() {
   recipePlayback++;recipeObserver?.disconnect();

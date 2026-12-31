@@ -178,7 +178,7 @@ function createCharacter(scene,look,shot,productSlot=null){
  // accessories share a proportional transform. This avoids oversized toy heads.
  const headRoot=new THREE.Group(),headX=.84*proportions.head*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28),headY=.75*proportions.head/proportions.torso*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
  headRoot.scale.set(headX,headY,.77*proportions.head);
- headRoot.position.set(0,2.48*(1-headY)+.035,0);neckRoot.add(headRoot);root.userData.profileHead=headRoot;
+ headRoot.position.set(0,2.48*(1-headY)+.012-(proportions.head-1)*.13,0);neckRoot.add(headRoot);root.userData.profileHead=headRoot;
  const skin=surface(selected('skin',look),.73,0,.035), skinWarm=surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#c48776'),.18),.78,0,.015);
  const white=surface('#eee5dd',.42,0,.14), black=surface('#302520',.65,0,.03), iris=surface(selected('eyeColor',look),.35,0,.28), pupil=surface('#201b18',.26,0,.30);
  const lipstick=surface(look.lipColor?selected('lipColor',look):look.nails===3?'#804654':'#ad746c',.55,0,.12), gold=surface('#ffd18a',.20,.94,.5), silver=surface('#dbdcef',.18,.9,.55), pearl=surface('#fff0dd',.20,.25,.75);
@@ -280,14 +280,15 @@ function createCharacter(scene,look,shot,productSlot=null){
    }
    if(!couture)ell(lower,short?skin:top,elbow,[.081,.08,.080]);
    markProduct(upper,0,'top',productSlot,[skin]);
-   const wristPivot=pivot(lower,wrist),handRoot=wristPivot.content;rig[label+'Wrist']=wristPivot.joint;wristPivot.joint.scale.setScalar(proportions.hands);
+   const wristPivot=pivot(lower,wrist),handRoot=wristPivot.content;rig[label+'Wrist']=wristPivot.joint;const palmPivot=pivot(handRoot,wrist),palmRoot=palmPivot.content;palmPivot.joint.scale.setScalar(proportions.hands);
    const hand=[wrist[0],wrist[1]+(raised?.07:-.076),wrist[2]+.012];
-   ell(handRoot,skin,hand,[.048,.084,.034]);
+   ell(palmRoot,skin,hand,[.048,.084,.034]);
    const nail=surface(selected('nails',look),.19,.05,.95);
-   for(let i=0;i<4;i++){const x=hand[0]+(i-1.5)*.018;ell(handRoot,skin,[x,hand[1]-.055,hand[2]+.012],[.012,.049,.015]);ell(handRoot,nail,[x,hand[1]-.081,hand[2]+.024],[.010,.020,.007]);}
-   ell(handRoot,skin,[hand[0]-side*.044,hand[1]-.008,hand[2]+.018],[.016,.037,.018],[0,0,-side*.42]);
-   if(side===1 && look.phone>0){const ph=surface(selected('phone',look),.20,.32,.8);box(handRoot,ph,[hand[0],hand[1]+.015,hand[2]+.046],[.126,.206,.022],[0,0,-.18]);box(handRoot,black,[hand[0],hand[1]+.015,hand[2]+.060],[.108,.182,.008],[0,0,-.18]);}
-   if(side===-1&&look.bag>0){const at=handRoot.children.length;makeHandbag(handRoot,hand,look);markProduct(handRoot,at,'bag',productSlot);}
+   for(let i=0;i<4;i++){const x=hand[0]+(i-1.5)*.018;ell(palmRoot,skin,[x,hand[1]-.055,hand[2]+.012],[.012,.049,.015]);ell(palmRoot,nail,[x,hand[1]-.081,hand[2]+.024],[.010,.020,.007]);}
+   ell(palmRoot,skin,[hand[0]-side*.044,hand[1]-.008,hand[2]+.018],[.016,.037,.018],[0,0,-side*.42]);
+   const grip=hand.map((x,i)=>wrist[i]+(x-wrist[i])*proportions.hands);
+   if(side===1 && look.phone>0){const ph=surface(selected('phone',look),.20,.32,.8);box(handRoot,ph,[grip[0],grip[1]+.015,grip[2]+.046],[.126,.206,.022],[0,0,-.18]);box(handRoot,black,[grip[0],grip[1]+.015,grip[2]+.060],[.108,.182,.008],[0,0,-.18]);}
+   if(side===-1&&look.bag>0){const at=handRoot.children.length;makeHandbag(handRoot,grip,look);markProduct(handRoot,at,'bag',productSlot);}
  }
  // Game accessory selections; each uses the same character identity.
  const glassesStart=headRoot.children.length;
