@@ -4,6 +4,7 @@ import { languageNames, resolveLanguage,translate,hasTranslation } from '../publ
 import { bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes } from '../public/safe-content.js';
 import { clothes,shots } from '../public/studio.js';
 import { briefs,creatorTier } from '../public/briefs.js';
+import {gradeKeys} from '../public/photo-grade.js';
 
 test('fixed translations cover curated game content without changing canonical choices',()=>{
   const choices=[...bioChoices,...captionChoices,...commentChoices,...photoFilters,...photoEffects,...lightPresets,...photoFinishes,
@@ -14,7 +15,8 @@ test('fixed translations cover curated game content without changing canonical c
     'My items','My outfits','Create outfit','Wear outfit','Post this outfit','Edit outfit','Search items','Save as new',
     'Could not load your outfits. Showing cached looks; refresh to try again.',
     'You are offline. Your draft stays here; reconnect before saving.',
-    'A brand tag was removed because its item no longer matches this draft or is no longer owned.'];
+    'A brand tag was removed because its item no longer matches this draft or is no longer owned.',
+    'Shoot','Edit','Share','Shoot / Edit / Share','Current look','Fashion pose','Choose a pose','Filter','Adjust','Hold for original','Intensity','Adjustment','Back','Next',...gradeKeys.filter(key=>key!=='intensity')];
   for(const language of Object.keys(languageNames).filter(lang=>lang!=='en')){
     for(const choice of choices) assert.ok(hasTranslation(choice,language),language+': '+choice);
   }

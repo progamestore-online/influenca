@@ -60,6 +60,9 @@ test('posting a saved outfit checks its owner, revision and exact snapshot witho
   assert.deepEqual(after.me.look,a.state.me.look);
   assert.deepEqual(after.posts.find(item=>item.id===result.data.id).recipe.look,look);
   assert.deepEqual(after.posts.find(item=>item.id===result.data.id).recipe.style.grade,grade);
+  const grade2={version:2,...defaultGrade,warmth:15};
+  const next=await call(a.cookie,'post',{...post,requestId:randomUUID(),grade:grade2});assert.equal(next.status,201);
+  assert.deepEqual((await call(a.cookie,'state')).data.posts.find(item=>item.id===next.data.id).recipe.style.grade,grade2);
  }finally{await new Promise(done=>server.close(done));}
 });
 
