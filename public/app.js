@@ -1,6 +1,7 @@
 import { clothes, defaultLook, defaultShot, shots } from './studio.js';
 import { drawPhoto, photoFilters, photoEffects, lightPresets } from './render3d.js';
 import { scoreBrief } from './briefs.js';
+import { languageNames,resolveLanguage,translate } from './i18n.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
 
 const main = document.querySelector('#main');
@@ -8,6 +9,50 @@ const right = document.querySelector('#right');
 const navigation = document.querySelector('#navigation');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
+const languageKey='influenca.language';
+let languagePreference='auto';
+try { languagePreference=localStorage.getItem(languageKey)||'auto'; } catch {}
+if(languagePreference!=='auto'&&!Object.hasOwn(languageNames,languagePreference)) languagePreference='auto';
+let language=resolveLanguage(languagePreference==='auto'?navigator.language:languagePreference);
+const t=value=>translate(String(value??''),language);
+function setDocumentLanguage(){
+  document.documentElement.lang=language==='zh'?'zh-Hans':language;
+  document.title='Influenca · '+t('The fashion game');
+}
+setDocumentLanguage();
+function localizedText(value){
+  const base=value.trim();
+  if(!base)return value;
+  const translated=t(base);
+  if(translated!==base)return value.replace(base,translated);
+  return value.replace(/career points|Closes at|25 pts|\bmatched\b|Submitted(?= ·)|Editorial submitted(?= ·)|(?<= · )BRIEF/g,v=>t(v));
+}
+function localize(root){
+  if(!root)return;
+  for(const el of root.querySelectorAll('[aria-label],[title],[alt]')){
+    for(const key of ['aria-label','title','alt'])if(el.hasAttribute(key))el.setAttribute(key,t(el.getAttribute(key)));
+  }
+  // Localized option labels are display-only; preserve each canonical option value.
+  for(const option of root.querySelectorAll('option:not([value])'))option.value=option.value;
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+  for(let node=walker.nextNode();node;node=walker.nextNode()){
+    if(node.parentElement?.closest('[data-no-translate]'))continue;
+    const value=localizedText(node.nodeValue);
+    if(value!==node.nodeValue)node.nodeValue=value;
+  }
+}
+function languageControl(){
+  return `<label class="language-control"><span>${t('Language')}</span><select data-language aria-label="${t('Language')}"><option value="auto" ${languagePreference==='auto'?'selected':''}>${t('Device language')}</option>${Object.entries(languageNames).map(([code,label])=>`<option value="${code}" ${languagePreference===code?'selected':''} data-no-translate>${label}</option>`).join('')}</select></label>`;
+}
+function selectLanguage(preference){
+  if(preference!=='auto'&&!Object.hasOwn(languageNames,preference))return;
+  languagePreference=preference;
+  try{localStorage.setItem(languageKey,preference);}catch{}
+  language=resolveLanguage(preference==='auto'?navigator.language:preference);
+  setDocumentLanguage();
+  render();
+  main.querySelector('select[data-language]')?.focus();
+}
 const icons = {
   home: '<path d="m3 10 9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
   explore: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
@@ -28,7 +73,6 @@ const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['s
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
 const lookLabels = { top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
-let feed = 'following';
 let profileId;
 let state;
 let search = '';
@@ -60,14 +104,14 @@ function write(action, data) {
 }
 
 function announce(message) {
-  toast.textContent = message;
+  toast.textContent = localizedText(message);
   toast.classList.add('show');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove('show'), 3500);
 }
 
 async function refresh() {
-  const params = new URLSearchParams({ page: page === 'home' ? feed : page });
+  const params = new URLSearchParams({ page: page === 'home' ? 'following' : page });
   if (profileId) params.set('profile', profileId);
   const version = ++refreshVersion;
   const next = await api('state?' + params);
@@ -97,7 +141,7 @@ function avatar(person, extra = '') {
 
 function followButton(person) {
   if (person.id === state.me.id) return '';
-  return `<button class="follow ${person.followed ? 'following' : ''}" data-action="follow" data-id="${esc(person.id)}" aria-pressed="${Boolean(person.followed)}">${person.followed ? 'Following' : 'Follow'}</button>`;
+  return `<button class="follow ${person.followed ? 'following' : ''}" data-action="follow" data-id="${esc(person.id)}" aria-pressed="${Boolean(person.followed)}" aria-label="${t(person.followed?'Unfollow':'Follow')}">${person.followed ? '✓' : t('Follow')}</button>`;
 }
 
 function creatorRow(person) {
@@ -108,13 +152,13 @@ function renderChrome() {
   navigation.innerHTML = `<div class="nav-inner">
     <button class="brand" data-action="page" data-id="home">${icon('star')}<span>influenca<span class="brand-dot">.</span></span></button>
     <div class="mobile-top-actions" aria-label="Top bar actions">${menu.filter(([key]) => ['star','heart','saved'].includes(key)).map(([key,title]) => `<button data-action="page" data-id="${key}" aria-label="${title}" ${key === page ? 'aria-current="page"' : ''}>${icon(key)}</button>`).join('')}</div>
-    <nav aria-label="Main navigation">${menu.map(([key, title]) => `<button data-action="page" data-id="${key}" ${key === page ? 'aria-current="page"' : ''}>${icon(key)}<span>${title}</span></button>`).join('')}</nav>
+    <nav aria-label="Main navigation">${menu.map(([key, title]) => `<button data-action="page" data-id="${key}" aria-label="${t(title)}" ${key === page ? 'aria-current="page"' : ''}>${icon(key)}<span>${title}</span></button>`).join('')}</nav>
     <button class="primary create" data-action="page" data-id="studio">${icon('plus')} Create a post</button>
     <button class="identity person" data-action="page" data-id="profile">${avatar(state.me)}<span><strong>${esc(state.me.name)}</strong><small>@${esc(state.me.handle)}</small></span></button>
   </div>`;
   const suggestions = state.profiles.filter(person => person.id !== state.me.id && !person.followed).slice(0, 3);
   right.innerHTML = `<div class="right-inner">
-    <section class="prompt"><span class="eyebrow">${icon('star')} DAILY BRIEF</span><h2>${esc(state.brief.title)}</h2><p>${esc(state.brief.description)}</p><button data-action="page" data-id="star">View the brief ${icon('arrow')}</button></section>
+    <section class="prompt"><h2>${esc(state.brief.title)}</h2><p>${esc(state.brief.description)}</p><button data-action="page" data-id="star">View the brief ${icon('arrow')}</button></section>
     <section class="career-mini"><span>${esc(state.me.tier)}</span><b>${state.me.points} <small>career points</small></b></section>
     <section class="suggested"><div class="section-title"><h2>Find your people</h2><button data-action="page" data-id="explore">See all</button></div>
     ${suggestions.length ? suggestions.map(creatorRow).join('') : '<p class="muted">You’re following everyone here.</p>'}</section>
@@ -127,8 +171,8 @@ function postCard(post) {
     : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="540" height="672" aria-label="In-game fashion ${post.recipe.kind}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
     : '<p class="empty">Archived game photo.</p>';
   return `<article class="post" data-post="${esc(post.id)}">
-    <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(post.location || '@' + post.handle)}</small></span></button>
-    ${post.brief_score !== null && post.brief_score !== undefined ? `<span class="score-chip">${post.brief_score}/100 · BRIEF</span>` : ''}${post.author === state.me.id ? `<button class="subtle" data-action="delete" data-id="${esc(post.id)}">Delete</button>` : '<span class="post-tag">STYLE DIARY</span>'}</div>
+    <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}</small></span></button>
+    ${post.brief_score !== null && post.brief_score !== undefined ? `<span class="score-chip">${post.brief_score}/100 · BRIEF</span>` : ''}${post.author === state.me.id ? `<button class="subtle" data-action="delete" data-id="${esc(post.id)}">Delete</button>` : ''}</div>
     <div class="post-media">${visual}</div>
     <div class="post-body">
       <div class="post-actions">
@@ -137,7 +181,7 @@ function postCard(post) {
         <button class="icon-button save" data-action="save" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.saved)}" aria-label="Save post">${icon('saved')}</button>
       </div>
       ${post.caption ? `<p><strong>@${esc(post.handle)}</strong> ${esc(post.caption)}</p>` : ''}
-      ${post.comments.length ? `<button class="subtle" data-action="comments" data-id="${esc(post.id)}">View comments</button>` : ''}
+
     </div>
   </article>`;
 }
@@ -167,10 +211,14 @@ async function playRecipe(id) {
   if(canvas.isConnected) showRecipe(canvas,0);
 }
 function heading(kicker, title, description = '') {
-  return `<header class="page-heading"><span class="eyebrow">${kicker}</span><h1>${title}</h1>${description ? `<p>${description}</p>` : ''}</header>`;
+  return `<header class="page-heading"><h1>${title}</h1></header>`;
 }
 
 function render() {
+  renderPage();
+  for(const root of [navigation,right,main])localize(root);
+}
+function renderPage() {
   queueMicrotask(paintRecipes);
   renderChrome();
   if (page === 'studio') return renderStudio();
@@ -191,7 +239,7 @@ function render() {
     return;
   }
   const creators = state.profiles.filter(person => person.npc || person.followed).slice(0, 7);
-  main.innerHTML = heading('YOUR STYLE DIARY', 'Following', 'A little inspiration from creators you follow.') + `
+  main.innerHTML = `
     <section class="creators-strip" aria-label="Creator profiles"><button data-action="page" data-id="studio"><span class="avatar plus-avatar">${icon('plus')}</span><span>Your studio</span></button>${creators.filter(person=>person.followed).map(person=>`<button data-action="person" data-id="${esc(person.id)}">${avatar(person,'ring')}<span>${esc(person.name.split(' ')[0])}</span></button>`).join('')}</section>
     ${state.posts.map(postCard).join('') || '<section class="empty"><p>Follow creators to see their style here.</p><button class="primary" data-action="page" data-id="explore">Discover creators</button></section>'}`;
 
@@ -210,21 +258,22 @@ function renderProfile() {
   }
   const own = person.id === state.me.id;
   main.innerHTML = heading('CREATOR PROFILE', esc(person.name)) + `<section class="profile-card">
-    ${avatar(person, 'large')}<div><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(person.tier)} · ${person.points} career points</p><div class="stats">
+    ${avatar(person, 'large')}<div><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats">
     <span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>
-    ${own ? '<button class="follow" data-action="edit">Edit profile</button>' : followButton(person)}
+    ${own ? `<div class="profile-actions"><button class="follow" data-action="edit">Edit profile</button>${languageControl()}</div>` : followButton(person)}
     </section>${own ? profileStyling() : ''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}`;
   queueMicrotask(paintRecipes);
   if (own) drawPhoto(main.querySelector('#profile-avatar'), { ...look, scene: 0, car: 0 }, 0, defaultShot, { filter:'Original', effect:'None', light:'Editorial' });
+  localize(main);
 }
 
 function profileStyling() {
-  return `<section class="wardrobe profile-styling"><div class="wardrobe-header"><div><span class="eyebrow">YOUR CHARACTER</span><h2>Personal style</h2></div><span>All items free</span></div>
+  return `<section class="wardrobe profile-styling"><div class="wardrobe-header"><div><h2>Personal style</h2></div></div>
     <div class="profile-editor"><div class="stage character-preview"><canvas id="profile-avatar" width="540" height="672" aria-label="Your 3D fashion character"></canvas></div><div>
     <button class="subtle editorial-look" data-action="editorial-look">Try cherry editorial look</button><div class="wardrobe-groups">${Object.keys(wardrobeGroups).map(group => `<button data-action="group" data-id="${group}" aria-pressed="${wardrobeGroup===group}">${group}</button>`).join('')}</div>
     <div class="categories">${wardrobeGroups[wardrobeGroup].map(key => `<button data-action="category" data-id="${key}" aria-pressed="${lookCategory===key}">${lookLabels[key]}</button>`).join('')}</div>
     <div class="outfits">${clothes[lookCategory].map(([name,color],index) => `<button data-action="outfit" data-id="${index}" aria-pressed="${look[lookCategory]===index}"><i style="--swatch:${color}"></i>${name}</button>`).join('')}</div>
-    <p class="muted profile-note">Changes save to your profile and appear in every new photo.</p></div></div>
+    </div></div>
     <button class="primary" data-action="page" data-id="studio">${icon('studio')} Go to Studio</button></section>`;
 }
 
@@ -238,7 +287,7 @@ function rankedEntries() {
 }
 
 function renderBrief() {
-  const close = new Date(state.brief.closes).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  const close = new Date(state.brief.closes).toLocaleTimeString(language==='zh'?'zh-Hans':language, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
   main.innerHTML = heading('THE COMPETITION', 'Daily briefs') + `<section class="brief-card">
     <div class="brief-meta"><span>DAILY EDITORIAL</span><time datetime="${new Date(state.brief.closes).toISOString()}">Closes at ${esc(close)}</time></div>
     <h2>${esc(state.brief.title)}</h2><p>${esc(state.brief.description)}</p>
@@ -256,17 +305,18 @@ function renderStudio() {
   main.innerHTML = heading('YOUR CREATOR STUDIO', 'Photo studio', 'Pose, light, filter and share your own character.') + `
     ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([key,value,label]) => `<li class="${(shot[key]??look[key])===value?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
     <div class="studio-grid">
-      <div class="stage"><div class="viewfinder"><span>INFLUENCA STUDIO</span><span>${esc(shots.frame[shot.frame])}</span></div><canvas id="stage" width="900" height="1120" aria-label="Your 3D character in the photo studio"></canvas><p class="render-note" id="render-note" hidden>3D is unavailable on this browser; using the original drawing.</p></div>
+      <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><canvas id="stage" width="900" height="1120" aria-label="Your 3D character in the photo studio"></canvas><p class="render-note" id="render-note" hidden>3D is unavailable on this browser; using the original drawing.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
       ${['scene','car'].map(key => `<label>${lookLabels[key]}<select data-set="${key}">${clothes[key].map(([name],index)=>`<option value="${index}" ${look[key]===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`).join('')}
-      <label>Lighting<select data-style="light">${lightPresets.map(v=>`<option ${photoStyle.light===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label></div>
+      <label>Lighting<select data-style="light">${lightPresets.map(v=>`<option value="${esc(v)}" ${photoStyle.light===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label></div>
       <div class="photo-tools"><h3>Filters</h3><div class="filter-strip">${photoFilters.map(v=>`<button class="filter-choice" data-action="filter" data-id="${esc(v)}" aria-pressed="${v===photoStyle.filter}"><span style="--filter-preview:${photoFilterPreview[v]??'#ddd3e0'}"></span>${esc(v)}</button>`).join('')}</div>
       <h3>Effects</h3><div class="effect-strip">${photoEffects.map(v=>`<button data-action="effect" data-id="${esc(v)}" aria-pressed="${v===photoStyle.effect}">${esc(v)}</button>`).join('')}</div></div>
       </section>
     </div>
     <div class="capture-actions"><button class="primary" data-action="photo">${icon('studio')} Take photo</button><button class="secondary" data-action="clip">${icon('clip')} Record clip</button></div>`;
   updateStage();
+  localize(main);
 }
 const photoFilterPreview = { Original:'#f1d9e8', Gloss:'#ffaabd', Dream:'#dbc3ff', Editorial:'#8eb9d3', Sunset:'#eaae81', Noir:'#69636d', Vintage:'#d5b39a' };
 
@@ -278,6 +328,7 @@ function updateStage() {
 }
 
 main.addEventListener('change', async event => {
+  if(event.target.matches('select[data-language]')){selectLanguage(event.target.value);return;}
   if (recording || lookWriting || page !== 'studio') return;
   const { shot: key, set, style } = event.target.dataset;
   if (Object.hasOwn(shots,key)) {
@@ -297,15 +348,16 @@ main.addEventListener('change', async event => {
 
 function modal(title, contents) {
   dialog.innerHTML = `<div class="modal-heading"><h2>${title}</h2><button class="icon-button" data-action="close" aria-label="Close dialog">${icon('x')}</button></div><p class="form-error" role="alert" hidden></p>${contents}`;
+  localize(dialog);
   if (!dialog.open) dialog.showModal();
 }
 
 function composer(kind) {
-  const brief=shootBrief && !state.entered ? state.brief.id : undefined;
+  const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot)>0 ? state.brief.id : undefined;
   draft={kind,brief,look:{...look},shot:{...shot},style:{...photoStyle}};
-  modal(brief?'Submit editorial':'New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="900" height="1120" aria-label="Your in-game photo"></canvas>
+  modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="900" height="1120" aria-label="Your in-game photo"></canvas>
     <form data-submit="publish"><label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
-    <p class="muted">${esc(clothes.scene[look.scene][0])} · ${kind==='clip'?'Animated style clip':'Fashion photo'}</p><button class="primary">${brief?'Enter daily brief':'Publish game post'}</button></form>`);
+    <p class="muted">${esc(t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
   const canvas=dialog.querySelector('#draft-preview');
   drawPhoto(canvas,draft.look,0,draft.shot,draft.style);
   if(kind==='clip'){
@@ -353,7 +405,6 @@ document.addEventListener('click', async event => {
         modal(id === 'followers' ? 'Followers' : 'Following', people.map(creatorRow).join('') || '<p class="muted">Nobody here yet.</p>');
         break;
       }
-      case 'feed': feed = 'following'; await refresh(); break;
       case 'follow':
         await write('follow', { target: id, active: !profileFor(id).followed });
         if (dialog.open) dialog.close();
@@ -422,16 +473,16 @@ dialog.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target;
   const data = Object.fromEntries(new FormData(form));
-  const button = form.querySelector('button');
+  const button = event.submitter ?? form.querySelector('button');
   const errorBox = dialog.querySelector('.form-error');
   errorBox.hidden = true;
   button.disabled = true;
   try {
     if (form.dataset.submit === 'publish') {
-      const payload = {caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light), ...(draft.brief?{brief:draft.brief}:{})};
+      const payload = {caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       const result = await write('post', payload);
       dialog.close();
-      feed = 'following';
+      shootBrief=false;
       await navigate(result.score === undefined ? 'home' : 'star');
       announce(result.score === undefined ? 'Post published.' : 'Editorial submitted · ' + result.score + '/100');
     } else if (form.dataset.submit === 'comment') {
@@ -445,7 +496,7 @@ dialog.addEventListener('submit', async event => {
     }
   } catch (error) {
     if (dialog.open && errorBox.isConnected) {
-      errorBox.textContent = error.message;
+      errorBox.textContent = localizedText(error.message);
       errorBox.hidden = false;
     } else {
       announce(error.message);
@@ -455,4 +506,5 @@ dialog.addEventListener('submit', async event => {
   }
 });
 
-refresh().catch(error => { main.textContent = error.message; });
+localize(main);
+refresh().catch(error => { main.textContent = localizedText(error.message); });

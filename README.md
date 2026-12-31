@@ -37,3 +37,7 @@ The prompt called for three independently cropped fashion editorials in a styliz
 - `studio.jpg` shows a creator in plum couture with glossy nails and gold jewelry in a lilac dressing room.
 
 Player outfits and scenes use original procedural 3D meshes, materials and lighting. The Profile cherry-editorial outfit combines a textured faux-fur coat, cherry appliqués, heart shades, satin skirt and platform boots; all are also individually selectable. A matching rose car is available in Studio. The rooftop set is built from original 3D city architecture, stone terrace tiles, a fixed sunset sky and floral planters; the car has a shaped body, windows, lights and detailed wheels. Unsupported WebGL devices receive the existing 2D fallback. The original illustrations are preserved as curated inspiration rather than generated player photos.
+
+## Languages
+
+The interface, fixed captions, friendly comments, wardrobe, effects and daily briefs support English, simplified Chinese, Japanese and Korean. The game defaults to the device language (English fallback); choose a language in your own Profile. Translation only changes display labels, never the stored canonical options or input validation. Mobile navigation uses icons with accessible names and the game viewport suppresses accidental zoom where supported.
