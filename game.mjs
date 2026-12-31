@@ -4,7 +4,7 @@ import {latestVenueAssets,sceneName,VENUE_SCHEMA,validateVenueManifest} from './
 import { randomBytes, randomUUID } from 'node:crypto';
 import { clothes, defaultLook, shots, advancedLookKeys, shapeControls, expressionControls, shapeNeutral, shopItems, shopPrice, itemKey, poseControls, legacyPoseKeys, neutralPose, motions } from './public/studio.js';
 import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
-import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit,savedCollectionLimit } from './public/creations.js';
+import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit,savedCollectionLimit,designSlots } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
 
 const demoCreators = [
@@ -129,6 +129,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
       post TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, text TEXT NOT NULL, created INTEGER NOT NULL
     );
   `);
+  if(!db.prepare('PRAGMA table_info(brand_items)').all().some(column=>column.name==='retired')) db.exec('ALTER TABLE brand_items ADD COLUMN retired INTEGER NOT NULL DEFAULT 0');
+  db.exec('CREATE INDEX IF NOT EXISTS brand_items_catalog ON brand_items(brand,retired,created DESC,id DESC)');
   for (const [index, creator] of demoCreators.entries()) {
     const [id, handle, name, bio, location, caption, art, likes] = creator;
     db.prepare('INSERT OR IGNORE INTO profiles VALUES (?, ?, ?, ?, ?, 1)').run(id, handle, name, bio, JSON.stringify(defaultLook));
@@ -174,7 +176,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
   }
   function publicItem(row){
     const raw=JSON.parse(row.design),design=normalizeDesign(row.slot,raw)??raw;
-    return {id:row.id,brand:row.brand,slot:row.slot,name:designName(row.slot,design),design};
+    return {id:row.id,brand:row.brand,slot:row.slot,name:designName(row.slot,design),design,retired:Boolean(row.retired)};
   }
   function wornItems(player,look){
     return db.prepare('SELECT i.*,b.first,b.last FROM worn_brand_items w JOIN brand_items i ON w.item=i.id JOIN fashion_brands b ON i.brand=b.id WHERE w.player=?').all(player)
@@ -185,15 +187,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
     const brands=db.prepare('SELECT * FROM fashion_brands ORDER BY (owner=? OR id=?) DESC,created DESC LIMIT 60').all(player,target??'');
     const venues=db.prepare('SELECT * FROM photo_venues ORDER BY (id=?) DESC,(owner=? OR id=?) DESC,created DESC LIMIT 60').all(selectedVenue??'',player,target??'');
     const collected=db.prepare('SELECT i.*,b.first,b.last FROM collected_brand_items c JOIN brand_items i ON i.id=c.item JOIN fashion_brands b ON i.brand=b.id WHERE c.player=? ORDER BY c.created DESC LIMIT ?').all(player,savedCollectionLimit).map(row=>({...publicItem(row),brandName:brandName(row.first,row.last),collected:true}));
-    const collectedIds=new Set(collected.map(item=>item.id));
-    const byBrand=new Map();
-    if(brands.length){
-      const placeholders=brands.map(()=>'?').join(',');
-      for(const row of db.prepare('SELECT * FROM brand_items WHERE brand IN ('+placeholders+') ORDER BY created DESC').all(...brands.map(b=>b.id))){
-        const group=byBrand.get(row.brand)??[];if(group.length<collectionLimit)group.push({...publicItem(row),collected:collectedIds.has(row.id)});byBrand.set(row.brand,group);
-      }
-    }
-    return {brands:brands.map(row=>({...publicBrand(row,player),items:byBrand.get(row.id)??[]})),venues:[...creatorAssets.map(publicCreatorVenue),...venues.map(row=>publicVenue(row,player))].sort((a,b)=>Number(b.id===selectedVenue)-Number(a.id===selectedVenue)),worn:wornItems(player,look),collection:collected};
+    return {brands:brands.map(row=>({...publicBrand(row,player),items:[],count:db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=? AND retired=0').get(row.id).n})),venues:[...creatorAssets.map(publicCreatorVenue),...venues.map(row=>publicVenue(row,player))].sort((a,b)=>Number(b.id===selectedVenue)-Number(a.id===selectedVenue)),worn:wornItems(player,look),collection:collected};
   }
   function snapshot(player, page, target, selectedVenue) {
     const profiles = db.prepare(`
@@ -282,6 +276,18 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
     if (req.method === 'GET' && action === 'state') return json(res, snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
+    if(req.method==='GET'&&action==='brand-items'){
+      const id=field(url.searchParams.get('brand'),60,true),brand=db.prepare('SELECT * FROM fashion_brands WHERE id=?').get(id);
+      if(!brand)fail(404,'Brand unavailable.');
+      const page=Number(url.searchParams.get('page')??1),limit=Number(url.searchParams.get('limit')??12),slot=url.searchParams.get('category')??'All',sort=url.searchParams.get('sort')??'newest',retired=url.searchParams.get('retired')==='true';
+      if(!Number.isInteger(page)||page<1||page>100000||!Number.isInteger(limit)||limit<1||limit>50||!(slot==='All'||Object.hasOwn(designSlots,slot))||!['newest','oldest','category'].includes(sort))fail(400,'Invalid catalog options.');
+      if(retired&&brand.owner!==player)fail(403,'Only the owner can manage retired items.');
+      const where='brand=? AND retired=?'+(slot==='All'?'':' AND slot=?'),args=[id,retired?1:0,...(slot==='All'?[]:[slot])];
+      const total=db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE '+where).get(...args).n;
+      const order=sort==='oldest'?'created ASC,id ASC':sort==='category'?'slot ASC,created DESC,id DESC':'created DESC,id DESC';
+      const items=db.prepare('SELECT * FROM brand_items WHERE '+where+' ORDER BY '+order+' LIMIT ? OFFSET ?').all(...args,limit,(page-1)*limit).map(row=>({...publicItem(row),collected:Boolean(db.prepare('SELECT 1 FROM collected_brand_items WHERE player=? AND item=?').get(player,row.id))}));
+      return json(res,{items,total,page,pageSize:limit,totalPages:Math.ceil(total/limit)});
+    }
     if(req.method==='GET'&&action==='own-post-pictures'){
       const offset=Number(url.searchParams.get('offset')??0);if(!Number.isInteger(offset)||offset<0||offset>100000)fail(400,'Invalid page.');
       const rows=db.prepare('SELECT p.id,p.caption,p.created,r.recipe FROM posts p JOIN post_recipes r ON r.post=p.id WHERE p.author=? ORDER BY p.created DESC,p.id DESC LIMIT 25 OFFSET ?').all(player,offset);
@@ -461,20 +467,30 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
         const design=normalizeDesign(data.slot,data.design);if(!design)fail(400,'Choose an approved option.');
         const id=randomUUID();
         db.transaction(()=>{
-          const count=db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=?').get(brand.id).n;
+          const count=db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=? AND retired=0').get(brand.id).n;
           if(count>=collectionLimit)fail(400,'Your collection is full.');
-          db.prepare('INSERT INTO brand_items VALUES (?,?,?,?,?)').run(id,brand.id,data.slot,JSON.stringify(design),Date.now());
+          db.prepare('INSERT INTO brand_items(id,brand,slot,design,created) VALUES (?,?,?,?,?)').run(id,brand.id,data.slot,JSON.stringify(design),Date.now());
         });
         return json(res,{id});
       }
+      case 'retire-brand-item': {
+        const id=field(data.item,60,true);if(typeof data.retired!=='boolean')fail(400,'Choose a valid status.');
+        db.transaction(()=>{
+          const row=db.prepare('SELECT i.* FROM brand_items i JOIN fashion_brands b ON b.id=i.brand WHERE i.id=? AND b.owner=?').get(id,player);
+          if(!row)fail(404,'Item unavailable.');
+          if(!data.retired&&row.retired&&db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=? AND retired=0').get(row.brand).n>=collectionLimit)fail(409,'Your collection is full.');
+          db.prepare('UPDATE brand_items SET retired=? WHERE id=?').run(data.retired?1:0,id);
+        });return json(res,{retired:data.retired});
+      }
       case 'collect-brand-item': {
-        const id=field(data.item,60,true),row=db.prepare('SELECT id FROM brand_items WHERE id=?').get(id);
+        const id=field(data.item,60,true),row=db.prepare('SELECT * FROM brand_items WHERE id=?').get(id);
         if(!row)fail(404,'Item unavailable.');
         if(typeof data.collect!=='boolean')fail(400,'Choose collect or remove.');
         db.transaction(()=>{
           if(data.collect){
             const existing=db.prepare('SELECT item FROM collected_brand_items WHERE player=? AND item=?').get(player,id);
             if(existing)return;
+            if(row.retired)fail(404,'Item unavailable.');
             const count=db.prepare('SELECT COUNT(*) AS n FROM collected_brand_items WHERE player=?').get(player).n;
             if(count>=savedCollectionLimit)fail(400,'Your saved collection is full.');
             db.prepare('INSERT INTO collected_brand_items VALUES (?,?,?)').run(player,id,Date.now());
@@ -485,6 +501,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
       case 'wear-brand-item': {
         const id=field(data.item,60,true),row=db.prepare('SELECT * FROM brand_items WHERE id=?').get(id);
         if(!row)fail(404,'Item unavailable.');
+        if(row.retired&&!db.prepare('SELECT 1 FROM collected_brand_items WHERE player=? AND item=?').get(player,id)&&!db.prepare('SELECT 1 FROM worn_brand_items WHERE player=? AND item=?').get(player,id)&&!db.prepare('SELECT 1 FROM fashion_brands WHERE id=? AND owner=?').get(row.brand,player))fail(404,'Item unavailable.');
         const item=publicItem(row);
         db.transaction(()=>{
           const old={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};

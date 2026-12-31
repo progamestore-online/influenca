@@ -13,7 +13,7 @@ export const designSlots=Object.freeze({
  glasses:['glasses','glassesColor','glassesLens','frameSizeMorph','frameWidthMorph','frameThicknessMorph','templeLengthMorph'],
  earrings:['earrings','earringColor','earringSizeMorph','earringDropMorph'],necklace:['necklace','necklaceColor','necklaceLengthMorph','pendantSizeMorph'],
 });
-export const collectionLimit=36;
+export const collectionLimit=120;
 export const savedCollectionLimit=120;
 export const designCategoryLabels={top:'Tops',bottom:'Bottoms',shoes:'Shoes',bag:'Bags',glasses:'Glasses',earrings:'Earrings',necklace:'Necklaces'};
 export const designColors={top:'topColor',bottom:'bottomColor',shoes:'shoeColor',bag:'bagColor',glasses:'glassesColor',earrings:'earringColor',necklace:'necklaceColor'};

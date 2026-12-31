@@ -27,12 +27,13 @@ test('linked creator can add distinct glasses to their own visible brand without
   assert.equal(call(owner,'save',id,{...asset,design:{...design,glasses:8}}).status,409);
   const duplicate=randomUUID();assert.equal(call(owner,'save',duplicate,{...asset,id:duplicate}).status,409);
   let aNow=await api(a,'state'),bNow=await api(b,'state');assert.deepEqual(aNow.me.look,a.state.me.look);assert.deepEqual(bNow.me.look,b.state.me.look);
-  assert.equal(aNow.creations.brands.find(x=>x.id===brand.id).items[0].id,id);assert.equal(bNow.creations.brands.find(x=>x.id===brand.id).items[0].id,id);
+  assert.equal((await api(a,'brand-items?brand='+brand.id)).items[0].id,id);assert.equal((await api(b,'brand-items?brand='+brand.id)).items[0].id,id);
   await api(b,'wear-brand-item',{item:id});bNow=await api(b,'state');assert.equal(bNow.me.look.glasses,5);assert.equal(bNow.me.look.glassesColor,2);assert.equal(bNow.creations.worn[0].id,id);
   await api(b,'look',{...bNow.me.look,glassesColor:3});assert.equal((await api(b,'state')).creations.worn.length,0);
   for(let i=0;i<collectionLimit-1;i++){const next=randomUUID(),item={...asset,id:next,design:{...design,frameSizeMorph:i%21,glassesColor:3+Math.floor(i/21)}};assert.equal(call(owner,'save',next,item).asset.id,next);}
+  const firstPage=call(owner,'list'),secondPage=s.characterAction(owner,{category:'brand-item',action:'list',page:2,limit:50});assert.equal(firstPage.total,collectionLimit);assert.equal(firstPage.items.length,50);assert.equal(secondPage.items.length,50);assert.equal(new Set([...firstPage.items,...secondPage.items].map(x=>x.asset.id)).size,100);assert.equal(secondPage.totalPages,3);
   assert.equal(call(owner,'list').remaining,0);const extra=randomUUID();assert.equal(call(owner,'validate',extra,{...asset,id:extra,design:{...design,glasses:9}}).status,409);
-  assert.equal((await api(a,'state')).creations.brands.find(x=>x.id===brand.id).items.length,collectionLimit);
+  assert.equal((await api(a,'brand-items?brand='+brand.id)).total,collectionLimit);
   await api(a,'character-connect',{action:'unlink'});assert.equal(call(owner,'list').status,403);assert.equal(call(owner,'get',id).status,403);
  }finally{await new Promise(r=>s.close(r));}
 });

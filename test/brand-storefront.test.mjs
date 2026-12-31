@@ -25,7 +25,7 @@ test('all fashion slots can be designed by the linked owner, collected privately
   assert.ok(!optionsForDesign('earrings').some(x=>[0,5].includes(x.index)));assert.ok(!optionsForDesign('necklace').some(x=>[0,4].includes(x.index)));
   const first=items.find(x=>x.slot==='earrings');assert.equal((await api(b,'state')).creations.collection.length,0);
   await api(b,'collect-brand-item',{item:first.id,collect:true});await api(b,'collect-brand-item',{item:first.id,collect:true});await api(b,'collect-brand-item',{item:first.id,collect:'yes'},400);await api(b,'collect-brand-item',{item:randomUUID(),collect:true},404);
-  const saved=await api(b,'state');assert.equal(saved.creations.collection.length,1);assert.equal(saved.creations.collection[0].id,first.id);assert.equal(saved.creations.brands.find(x=>x.id===brand.id).items.find(x=>x.id===first.id).collected,true);
+  const saved=await api(b,'state');assert.equal(saved.creations.collection.length,1);assert.equal(saved.creations.collection[0].id,first.id);assert.equal((await api(b,'brand-items?brand='+brand.id)).items.find(x=>x.id===first.id).collected,true);
   assert.equal((await api(a,'state')).creations.collection.length,0);assert.equal((await api(c,'state')).creations.collection.length,0);
   assert.equal(saved.wardrobe.coins,b.state.wardrobe.coins);assert.deepEqual(saved.me.look,b.state.me.look);
   for(const item of items)await api(b,'wear-brand-item',{item:item.id});const worn=await api(b,'state');assert.equal(worn.me.look.earrings,3);assert.equal(worn.me.look.necklace,2);assert.equal(worn.creations.worn.length,7);assert.equal(worn.wardrobe.coins,b.state.wardrobe.coins);
