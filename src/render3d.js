@@ -165,10 +165,10 @@ function createCharacter(scene,look,shot){
  const v=k=>morph(look,k),expression=expressionFor(look,shot),ex=k=>morph(expression,k);
  const shoulderFactor=1+v('shoulderMorph')*.25,hipFactor=1+v('hipMorph')*.25,legFactor=1+v('legMorph')*.18;
  const heightFactor=1+v('heightMorph')*.18,widthFactor=1+v('widthMorph')*.24;
- const lowerBody=new THREE.Group();root.add(lowerBody);lowerBody.scale.set(hipFactor,legFactor,1);const rig={};root.userData.rig=rig;const trunk=pivot(root,[0,1.6,0]);rig.waist=trunk.joint;const body=trunk.content;body.scale.x=shoulderFactor;trunk.joint.position.y+=1.6*(legFactor-1);const headPivot=pivot(body,[0,2.42,0]);rig.headTilt=headPivot.joint;rig.headTurn=headPivot.joint;const neckRoot=headPivot.content;
+ const lowerBody=new THREE.Group();root.add(lowerBody);lowerBody.scale.set(hipFactor,legFactor,1);const rig={};root.userData.rig=rig;const trunk=pivot(root,[0,1.6,0]);rig.waist=trunk.joint;const body=new THREE.Group();trunk.content.add(body);body.scale.x=shoulderFactor;trunk.joint.position.y+=1.6*(legFactor-1);const headPivot=pivot(trunk.content,[0,2.42,0]);rig.headTilt=headPivot.joint;rig.headTurn=headPivot.joint;const neckRoot=headPivot.content;
  // Keep the neck and articulated pivot full size, while the head and all its
  // accessories share a proportional transform. This avoids oversized toy heads.
- const headRoot=new THREE.Group(),headX=.78*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28)/shoulderFactor,headY=.78*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
+ const headRoot=new THREE.Group(),headX=.78*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28),headY=.78*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
  headRoot.scale.set(headX,headY,.77);
  headRoot.position.set(0,2.48*(1-headY)+.035,0);neckRoot.add(headRoot);root.userData.profileHead=headRoot;
  const skin=surface(selected('skin',look),.73,0,.035), skinWarm=surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#c48776'),.18),.78,0,.015);
@@ -189,7 +189,6 @@ function createCharacter(scene,look,shot){
  // The sculpted CC0 mesh and real shape targets are separate from the outfit renderer.
  const head=[0,2.78,.025];
  makeEditorialHead(headRoot,look,shot);
- shapeLathe(neckRoot,surface(selected('skin',look),.55,0,.09),[[.12,-.13],[.12,-.075],[.098,.025],[.097,.09],[.108,.14]],[0,2.43,-.015],[1,1,.91]);
  hairStyle(headRoot,look,head);
  // Head rotates slightly as a single pose; model clothes are layered silhouettes.
  const waistFactor=1+v('waistMorph')*.31;if(couture)editorialBodice(body,top,trim,skin,{fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});else makeTop(body,top,trim,{kind:look.top,fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});
@@ -590,7 +589,7 @@ export function poseHandles(){
 }
 // Responsive dressing-room-only camera framing. Capture cameras and immutable
 // post recipes remain unchanged. Fit the real character to the viewport aspect.
-function frameProfile(b,mode){
+function frameProfile(b,mode,zoom=1){
  const doll=b.doll,cam=b.cam,rig=doll.userData.rig,head=doll.userData.profileHead;
  doll.updateMatrixWorld(true);const h=doll.userData.heightRatio||1,center=new THREE.Vector3();let height,width;
  if(mode==='full'){const box=new THREE.Box3().setFromObject(doll),size=box.getSize(new THREE.Vector3());box.getCenter(center);height=size.y*1.065;width=Math.max(size.x,size.z)*1.10;center.z=0;}
@@ -599,7 +598,7 @@ function frameProfile(b,mode){
  else if(mode==='bag'||mode==='hands'){const joint=rig.leftWrist;center.copy(joint.getWorldPosition(new THREE.Vector3()));center.y-=mode==='bag'?.15*h:.045*h;height=(mode==='bag'?1.24:.86)*h;width=(mode==='bag'?1.12:.9)*h;}
  else{center.copy(rig.waist.getWorldPosition(new THREE.Vector3()));center.y+=.34*h;center.z=0;height=1.9*h;width=1.4*h;}
  const span=Math.max(height,width/Math.max(.25,cam.aspect)),dist=span/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2)))+.16*h;
- cam.position.set(center.x,center.y,center.z+dist);cam.lookAt(center);cam.updateMatrixWorld(true);
+ cam.position.set(center.x,center.y,center.z+dist/Math.max(.65,Math.min(2.6,zoom)));cam.lookAt(center);cam.updateMatrixWorld(true);
 }
 /** Draw one actual three-dimensional frame into the same capture surface used by Profile, Studio and shared recipe posts. */
 export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
@@ -616,7 +615,7 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
   if(r.domElement.width!==canvas.width||r.domElement.height!==canvas.height){r.setSize(canvas.width,canvas.height,false);}
   bundle.cam.aspect=canvas.width/canvas.height;bundle.cam.updateProjectionMatrix();
   animateDoll(bundle,shot,time,(cleanStyle.previewTurn||0)+radians(shot.turn??0));
-  if(cleanStyle.profileFocus)frameProfile(bundle,cleanStyle.profileFocus);
+  if(cleanStyle.profileFocus)frameProfile(bundle,cleanStyle.profileFocus,cleanStyle.profileZoom);
   r.render(bundle.scene,bundle.cam);
   composite(canvas,r.domElement,cleanStyle);
   return true;

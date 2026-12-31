@@ -84,6 +84,9 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
     CREATE TABLE IF NOT EXISTS post_recipes (
       post TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE, recipe TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS profile_pictures (
+      player TEXT PRIMARY KEY REFERENCES profiles(id), post TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS brief_entries (
       day TEXT NOT NULL, player TEXT NOT NULL REFERENCES profiles(id),
       post TEXT NOT NULL UNIQUE REFERENCES posts(id) ON DELETE CASCADE,
@@ -190,6 +193,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
   function snapshot(player, page, target, selectedVenue) {
     const profiles = db.prepare(`
       SELECT id, handle, name, bio, look, npc,
+        (SELECT pp.post FROM profile_pictures pp JOIN posts ap ON ap.id=pp.post JOIN post_recipes ar ON ar.post=ap.id WHERE pp.player=profiles.id AND ap.author=profiles.id) AS profile_picture,
         (SELECT COUNT(*) FROM follows WHERE target = profiles.id) AS followers,
         (SELECT COUNT(*) FROM follows WHERE player = profiles.id) AS following,
         (SELECT COUNT(*) FROM posts WHERE author = profiles.id AND (artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=posts.id))) AS post_count,
@@ -273,6 +277,15 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
     if (req.method === 'GET' && action === 'state') return json(res, snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
+    if(req.method==='GET'&&action==='own-post-pictures'){
+      const offset=Number(url.searchParams.get('offset')??0);if(!Number.isInteger(offset)||offset<0||offset>100000)fail(400,'Invalid page.');
+      const rows=db.prepare('SELECT p.id,p.caption,p.created,r.recipe FROM posts p JOIN post_recipes r ON r.post=p.id WHERE p.author=? ORDER BY p.created DESC,p.id DESC LIMIT 25 OFFSET ?').all(player,offset);
+      return json(res,{posts:rows.slice(0,24).map(p=>({...p,recipe:JSON.parse(p.recipe)})),next:rows.length>24?offset+24:null});
+    }
+    if(req.method==='GET'&&action==='avatar'){
+      const id=field(url.searchParams.get('post'),60,true),row=db.prepare('SELECT r.recipe FROM profile_pictures pp JOIN posts p ON p.id=pp.post AND p.author=pp.player JOIN post_recipes r ON r.post=p.id WHERE pp.post=?').get(id);
+      if(!row)fail(404,'Profile picture unavailable.');return json(res,{id,recipe:JSON.parse(row.recipe)});
+    }
     if (req.method === 'POST' && action === 'post') {
       const data = await jsonBody(req);
       // A single browser capture gets a single receipt, even after retransmission.
@@ -386,6 +399,12 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
         const name=nameFor(data.first,data.last);
         db.prepare('UPDATE profiles SET handle=?,name=?,bio=? WHERE id=?').run(handleFor(name,player),name,bioChoices[data.bio],player);
         break;
+      }
+      case 'profile-picture':{
+        if(data.post===null){db.prepare('DELETE FROM profile_pictures WHERE player=?').run(player);break;}
+        const id=field(data.post,60,true),post=db.prepare('SELECT p.author FROM posts p JOIN post_recipes r ON r.post=p.id WHERE p.id=?').get(id);
+        if(!post)fail(404,'This post is unavailable.');if(post.author!==player)fail(403,'Choose one of your own posts.');
+        db.prepare('INSERT INTO profile_pictures(player,post) VALUES (?,?) ON CONFLICT(player) DO UPDATE SET post=excluded.post').run(player,id);break;
       }
       case 'look': {
         const savedRaw=db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look;
@@ -504,6 +523,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
           if (post.author !== player) fail(403, 'Only the author can delete this post.');
           db.transaction(() => {
             db.prepare("DELETE FROM activity_times WHERE kind = 'like' AND item = ?").run(id);
+            db.prepare('DELETE FROM profile_pictures WHERE post=?').run(id);
             db.prepare('DELETE FROM posts WHERE id = ?').run(id);
           });
         } else {

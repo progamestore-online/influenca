@@ -54,12 +54,35 @@ function deformation(look,shot){
    for(let i=0;i<eyes.length;i+=3)if(side*eyes[i]>=0){eyes[i]=cx+(eyes[i]-cx)*wide;eyes[i+1]=cy+(eyes[i+1]-cy)*high;}
    for(let i=0;i<p.length;i+=3)if(side*p[i]>0&&p[i+2]>-.23){const x=p[i]-cx,y=p[i+1]-cy,blend=gaussian(x,.123)*gaussian(y,.13);p[i]+=x*(wide-1)*blend;p[i+1]+=y*(high-1)*blend;}
  }
- // Taper the incomplete source shoulder boundary into the neck volume.
- // Keep actual face and jaw vertices unchanged.
- for(let i=0;i<p.length;i+=3){const t=Math.max(0,Math.min(1,(-p[i+1]-.40)/.19)),w=t*t*(3-2*t);p[i]*=1-.62*w;p[i+2]=-.29+(p[i+2]+.29)*(1-.60*w);}
  return {p,eyes};
 }
 const baseColor=(look)=>new THREE.Color(lookColor('skin',look));
+// Clip the licensed head at an exact neck cross-section, then continue that
+// ring as a single narrow sculpted neck into the torso. No shoulder geometry
+// moves with the head, and the skin remains one continuous material.
+export function cleanNeckMesh(pos,indices,colors){
+ const cut=-.43,positions=[],col=[],tri=[],boundary=new Map();
+ const vertex=i=>({p:[pos[i*3],pos[i*3+1],pos[i*3+2]],c:[colors[i*3],colors[i*3+1],colors[i*3+2]]});
+ const add=v=>{const i=positions.length/3;positions.push(...v.p);col.push(...v.c);return i;};
+ const cross=(a,b)=>{const t=(cut-a.p[1])/(b.p[1]-a.p[1]),v={p:a.p.map((x,j)=>x+(b.p[j]-x)*t),c:a.c.map((x,j)=>x+(b.c[j]-x)*t)};v.p[1]=cut;const k=[v.p[0],v.p[2]].map(x=>Math.round(x*10000)).join(',');if(!boundary.has(k))boundary.set(k,v);return v;};
+ // Reuse intact triangles' original vertices; clip only the crossing triangles.
+ const kept=new Map();const old=i=>{if(!kept.has(i))kept.set(i,add(vertex(i)));return kept.get(i);};
+ for(let i=0;i<indices.length;i+=3){const ids=[indices[i],indices[i+1],indices[i+2]],vs=ids.map(vertex);if(vs.every(v=>v.p[1]>=cut)){tri.push(...ids.map(old));continue;}if(vs.every(v=>v.p[1]<cut))continue;
+  const poly=[];for(let j=0;j<3;j++){const a=vs[j],b=vs[(j+1)%3],keepA=a.p[1]>=cut,keepB=b.p[1]>=cut;if(keepA)poly.push(a);if(keepA!==keepB)poly.push(cross(a,b));}
+  const face=poly.map(add);for(let j=2;j<face.length;j++)tri.push(face[0],face[j-1],face[j]);
+ }
+ const ring=[...boundary.values()];if(ring.length>5){const minZ=Math.min(...ring.map(v=>v.p[2])),maxZ=Math.max(...ring.map(v=>v.p[2])),cz=(minZ+maxZ)/2;
+  const angle=v=>Math.atan2(v.p[2]-cz,v.p[0]),sorted=ring.sort((a,b)=>angle(a)-angle(b));let prev=sorted.map(add);
+  // Narrow ellipse at the base is entirely inside the torso neckline. The
+  // extension is continuous with the clipped neck ring, not the shoulders.
+  for(const [y,mix,rx,rz] of [[-.50,.45,.155,.145],[-.60,.88,.135,.135],[-.78,1,.135,.128]]){
+   const next=sorted.map(v=>{const a=angle(v);return add({p:[v.p[0]*(1-mix)+Math.cos(a)*rx*mix,y,v.p[2]*(1-mix)+(-.31+Math.sin(a)*rz)*mix],c:v.c});});
+   for(let j=0;j<next.length;j++){const k=(j+1)%next.length;tri.push(prev[j],prev[k],next[j],prev[k],next[k],next[j]);}prev=next;
+  }
+  const center=add({p:[0,-.78,-.31],c:sorted[0].c});for(let j=0;j<prev.length;j++)tri.push(prev[j],prev[(j+1)%prev.length],center);
+ }
+ return {pos:new Float32Array(positions),indices:new Uint16Array(tri),colors:new Float32Array(col)};
+}
 function makeMesh(parent,pos,indices,colors,mat){
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('color',new THREE.BufferAttribute(colors,3));geo.setIndex(new THREE.BufferAttribute(indices,1));smoothSeamNormals(geo);
  const mesh=new THREE.Mesh(geo,mat);mesh.position.set(0,2.80,.325);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
@@ -82,7 +105,7 @@ function faceColors(p,look){
 function tube(parent,points,material,r){const geom=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,8,false);const m=new THREE.Mesh(geom,material);parent.add(m);return m;}
 export function makeEditorialHead(parent,look,shot){
  const {p,eyes}=deformation(look,shot),skinmat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.46,clearcoat:.19,clearcoatRoughness:.36,specularIntensity:.62,sheen:.12,sheenRoughness:.7,sheenColor:baseColor(look)});
- makeMesh(parent,p,ind,faceColors(p,look),skinmat);
+ const neck=cleanNeckMesh(p,ind,faceColors(p,look));makeMesh(parent,neck.pos,neck.indices,neck.colors,skinmat);
  // Both eyes use real proxy geometry. A radial color field provides a customizable iris independent of skin tone.
  const bounds=[-1,1].map(s=>{let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minZ=Infinity,maxZ=-Infinity;for(let i=0;i<eyes.length;i+=3)if(s*eyes[i]>=0){minX=Math.min(minX,eyes[i]);maxX=Math.max(maxX,eyes[i]);minY=Math.min(minY,eyes[i+1]);maxY=Math.max(maxY,eyes[i+1]);minZ=Math.min(minZ,eyes[i+2]);maxZ=Math.max(maxZ,eyes[i+2]);}return {x:(maxX+minX)/2,y:(minY+maxY)/2,rx:(maxX-minX)/2,ry:(maxY-minY)/2,z:maxZ,minZ};});
  const eyeCols=new Float32Array(eyes.length),iris=new THREE.Color(lookColor('eyeColor',look)),white=new THREE.Color('#fbf1e9'),pupil=new THREE.Color('#1e141d'),limbal=new THREE.Color('#483127');

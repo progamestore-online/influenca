@@ -7,7 +7,7 @@ import {editorialBodice,editorialCoat} from '../src/garments.js';
 import {defaultLook,defaultShot} from '../public/studio.js';
 test('authored face, eyes and hair render finite mesh topology and preserve continuous shape changes',()=>{
  const a=new THREE.Group(),b=new THREE.Group();const first=makeEditorialHead(a,defaultLook,defaultShot);const modified=makeEditorialHead(b,{...defaultLook,eyeWidthMorph:20,noseWidthMorph:0,mouthWidthMorph:0},defaultShot);
- assert.notDeepEqual(first.p,modified.p);assert.notDeepEqual(first.eyes,modified.eyes);assert.ok(first.p.length>1000);
+ assert.notDeepEqual(first.p,modified.p);assert.notDeepEqual(first.eyes,modified.eyes);assert.ok(first.p.length>1000);const mesh=a.children.find(x=>x.isMesh);let neckVerts=0;for(let i=0;i<mesh.geometry.attributes.position.count;i++){const p=mesh.geometry.attributes.position;if(p.getY(i)<-.60){neckVerts++;assert.ok(Math.abs(p.getX(i))<=.16,'neck must not flare into shoulder');}}assert.ok(neckVerts>20);
  const hair=renderAuthoredLongHair(a,defaultLook);assert.ok(hair.geometry.attributes.uv.count>1000);assert.ok(hair.material.map.image.data.length>0);
  for(const group of [a,b])group.traverse(x=>{if(x.isMesh)assert.ok(Array.from(x.geometry.attributes.position.array).every(Number.isFinite));});
 });
