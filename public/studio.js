@@ -5,10 +5,10 @@ export const clothes = {
   accessory: [['None', '#0000'], ['Black shades', '#242126'], ['Gold hoops', '#ecad49'], ['Silk scarf', '#92708c'], ['Tennis necklace', '#e5d6b9'], ['Gold watch', '#daa94f'], ['Heart shades', '#bd3673']],
   nails: [['Natural', '#d79483'], ['Cherry gloss', '#a6193c'], ['Chrome', '#c8dce8'], ['Black lacquer', '#241c2c'], ['French tips', '#f7e4dd']],
   phone: [['None', '#0000'], ['Onyx Pro', '#302c36'], ['Pearl Flip', '#e7d8ca'], ['Violet Max', '#9d7cb2']],
-  bag: [['None', '#0000'], ['Saddle bag', '#8d4b35'], ['Silver mini bag', '#b5b5c4'], ['Quilted tote', '#302733'], ['Cherry clutch', '#a62d4b']],
+  bag: [['None', '#0000'], ['Saddle bag', '#8d4b35'], ['Silver mini bag', '#b5b5c4'], ['Quilted tote', '#302733'], ['Cherry clutch', '#a62d4b'],['Pearl evening clutch','#efd9e4'],['Couture top handle','#d88aa8'],['Chain shoulder bag','#70446d']],
   car: [['None', '#0000'], ['Bordeaux GT', '#872a42'], ['Ivory Roadster', '#e8d8b6'], ['Onyx Coupé', '#312d3b'], ['Silver Touring', '#9a9cac'], ['Rose GT', '#d577b2']],
   extra: [['Polished', '#e8b7d4'], ['Playful', '#d595c9'], ['Dramatic', '#b497e3'], ['Maximal', '#a871d0']],
-  hairstyle: [['Long', '#473344'], ['Bun', '#926784'], ['Bob', '#423237'], ['Ponytail','#473344'], ['Twin buns','#473344'], ['Two braids','#473344'], ['Curly hair','#473344'], ['Short crop','#473344'], ['Long straight','#473344']],
+  hairstyle: [['Long', '#473344'], ['Bun', '#926784'], ['Bob', '#423237'], ['Ponytail','#473344'], ['Twin buns','#473344'], ['Two braids','#473344'], ['Curly hair','#473344'], ['Short crop','#473344'], ['Long straight','#473344'],['Editorial waves','#473344'],['Sleek high ponytail','#473344'],['Sculpted long bob','#473344'],['Sculpted curls','#473344']],
   hair: [['Espresso', '#302123'], ['Copper', '#8d462d'], ['Blonde', '#d4a764'], ['Black', '#221c20'], ['Rose pink','#dc88ac'], ['Lilac','#a28ac7'], ['Silver','#b7b4c0'], ['Chestnut','#75503e'], ['Auburn','#923d2b'], ['Midnight blue','#405372'], ['Honey blonde','#ddba84']],
   skin: [['Warm beige', '#c98b6b'], ['Deep brown', '#855037'], ['Golden tan', '#a76d4c'], ['Fair', '#eab598'], ['Porcelain','#f3d1bb'], ['Rich mahogany','#643e32'], ['Olive warm','#be936f']],
   scene: [['Studio', '#e7c1df'], ['Rooftop', '#f1bbcc'], ['Gallery', '#cbbcec'], ['Hotel entrance', '#d6bba0'], ['Boulevard', '#a9b2c6']]
@@ -55,6 +55,7 @@ Object.assign(clothes,advancedChoices);
 // remain stable and are saved alongside old preset IDs (never measurements).
 export const shapeGroups=Object.freeze({
  Body:{headSizeMorph:'Head size',torsoLengthMorph:'Torso length',handSizeMorph:'Hand size',heightMorph:'Height',widthMorph:'Body width',shoulderMorph:'Shoulder width',waistMorph:'Waist width',hipMorph:'Hip width',legMorph:'Leg length',armMorph:'Arm width'},
+ Hair:{hairVolumeMorph:'Hair volume',hairLengthMorph:'Hair length',hairShineMorph:'Hair shine'},
  Face:{faceWidthMorph:'Face width',faceLengthMorph:'Face length',jawMorph:'Jaw width',cheekMorph:'Cheeks',chinMorph:'Chin length',earMorph:'Ear size'},
  Eyes:{eyeWidthMorph:'Eye width',eyeHeightMorph:'Eye openness',eyeSpacingMorph:'Eye spacing',eyeTiltMorph:'Eye tilt'},
  Brows:{browMorph:'Brow height',browAngleMorph:'Brow angle',browLengthMorph:'Brow length',browThicknessMorph:'Brow thickness',browArchMorph:'Brow arch',browTailMorph:'Brow tail',browSpacingMorph:'Brow spacing',browDensityMorph:'Brow fullness'},

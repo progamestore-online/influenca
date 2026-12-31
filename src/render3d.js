@@ -162,7 +162,7 @@ function hairStyle(root,look,faceCenter,proportions){
    line(root,ribbon,[[at[0],at[1],at[2]],[at[0]-.07,at[1]-.12,at[2]+.02],[at[0]-.1,at[1]-.19,at[2]]],.025);
  }
  if(look.headwear===2)ell(root,surface('#8f5084',.76),[x-.09,y+.415,z-.06],[.44,.12,.34],[0,0,-.18]);
- if(look.headwear===3){const m=surface('#f6d295',.18,.78,.65);line(root,m,[[-.28,y+.25,z+.17],[0,y+.41,z+.24],[.28,y+.25,z+.17]],.023);for(let i=-2;i<=2;i++)ell(root,m,[i*.073,y+.32+.04*(2-Math.abs(i)),z+.24],[.029,.07,.022]);}
+ if(look.headwear===3){const m=surface('#f6d295',.18,.78,.65),lift=look.hairstyle>=9?.085+Math.max(0,morph(look,'hairVolumeMorph'))*.025:0,front=look.hairstyle>=9?.10:0;line(root,m,[[-.28,y+.25+lift,z+.17+front],[0,y+.41+lift,z+.24+front],[.28,y+.25+lift,z+.17+front]],.023);for(let i=-2;i<=2;i++)ell(root,m,[i*.073,y+.32+.04*(2-Math.abs(i))+lift,z+.24+front],[.029,.07,.022]);}
  if(look.headwear===4)line(root,surface('#e1b7e5',.28),[[-.43,y+.12,z+.05],[-.28,y+.36,z+.13],[0,y+.45,z+.11],[.28,y+.36,z+.13],[.43,y+.12,z+.05]],.045);
  if(look.headwear===5)for(let side of [-1,1]){mesh(root,new THREE.ConeGeometry(.13,.28,3),surface('#ad79b0'),[side*.28,y+.49,z+.01],[1,1,.45],[0,0,side*-.22]);mesh(root,new THREE.ConeGeometry(.08,.18,3),surface('#f5b4d5'),[side*.28,y+.49,z+.048],[1,1,.35],[0,0,side*-.22]);}
 }
@@ -305,7 +305,7 @@ function createCharacter(scene,look,shot,productSlot=null){
  const earringScale=1+v('earringSizeMorph')*.45,drop=.066*(1+v('earringDropMorph')*.65);
  const hoops=look.earrings===4||(look.earrings===0&&![1,6].includes(look.accessory)&&(look.accessory===2||look.extra>=1));
  for(const side of [-1,1]){
-   const x=side*(productSlot==='earrings'?.155:.411),y=2.615,z=.15;
+   const x=side*(productSlot==='earrings'?.155:look.faceModel===2?.325:.411),y=look.faceModel===2&&!productSlot?2.65:2.615,z=look.faceModel===2&&!productSlot?-.015:.15;
    if(hoops){ring(headRoot,earringMetal,[x,y-drop*.5,z],.067*earringScale);continue;}
    if(look.earrings<1||look.earrings>3)continue;
    ell(headRoot,look.earrings===1&&!look.earringColor?pearl:earringMetal,[x,y,z],[.038*earringScale,.038*earringScale,.025*earringScale]);

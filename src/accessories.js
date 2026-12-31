@@ -1,3 +1,4 @@
+import {makeDetailedHandbag} from './bag-detail.js';
 import * as THREE from 'three';
 import {morph,lookColor} from '../public/studio.js';
 import {bootShaftHeight} from './clothing-coverage.js';
@@ -69,24 +70,7 @@ export function makeFootwear(parent,ankle,side,look,limb={}){
  if(heel||look.shoeHardware===2||look.shoeHardware===4){shoePath(g,leather,[[-w*.41,-.07,.04],[0,-.025,.04],[w*.41,-.07,.04]],.012*(1+v(look,'strapWidthMorph')*.5));if(look.shoeHardware!==1)roundedBox(g,.043,.033,.018,.005,hardware,[side*w*.32,-.041,.05]);}
  return g;
 }
-export function makeHandbag(parent,hand,look){
- if(!look.bag)return;const g=new THREE.Group();g.position.set(hand[0],hand[1]-.25,hand[2]+.035);parent.add(g);
- const color=lookColor('bag',look),body=mat(color,look.bagMaterial||(look.bag===4?2:1)),seam=mat(new THREE.Color(color).multiplyScalar(.78)),hardware=metal(look.bag===2?'#bec2cf':'#e1bb78');
- const w=(look.bag===3?.39:.31)*(1+v(look,'bagWidthMorph')*.4),h=.23*(1+v(look,'bagHeightMorph')*.4),d=.145*(1+v(look,'bagDepthMorph')*.45),r=Math.max(.025,.045+v(look,'bagShapeMorph')*.025),handle=.17*(1+v(look,'bagHandleMorph')*.7);
- if(look.bag===4){
-  for(const x of [-w*.26,w*.26]){const geo=new THREE.SphereGeometry(1,48,32),p=geo.attributes.position;for(let i=0;i<p.count;i++){const a=p.getX(i),b=p.getY(i),c=p.getZ(i),crown=Math.max(0,b),dimple=Math.exp(-((a*a+c*c)/.24))*crown**6;p.setXYZ(i,a*w*.33*(1+.11*Math.sin(b*2)),b*h*.57-h*.10*dimple,c*d*.70*(1+.12*crown));}geo.computeVertexNormals();mesh(g,geo,body,[x,0,0]);path(g,hardware,[[x,h*.47,0],[x*.7,h*.69,0],[0,h*.53+handle,0]],.009);}
-  const leaf=new THREE.Shape();leaf.moveTo(0,0);leaf.quadraticCurveTo(.07,.075,.14,.012);leaf.quadraticCurveTo(.065,-.043,0,0);const leafGeo=new THREE.ShapeGeometry(leaf,24);mesh(g,leafGeo,metal('#75824b'),[0,h*.54+handle,.018]);
- }
- else roundedBox(g,w,h,d,r,body,[0,0,0]);
- if(look.bag!==4){roundedBox(g,w*.96,h*.38,.027,r,body,[0,h*.19,d*.54]);const border=roundedRect(w*.94,h*.95,r).getPoints(35).map(p=>[p.x,p.y,d*.58]);path(g,seam,[...border,border[0]],.004);}
- const y=h*.5,hw=w*.34;
- if(look.bag!==4)for(const z of [-d*.28,d*.28])path(g,body,[[-hw,y,z],[-hw,y+handle*.43,z],[-hw*.65,y+handle,z],[hw*.65,y+handle,z],[hw,y+handle*.43,z],[hw,y,z]],.015);
- if(look.bag!==4)for(const x of [-hw,hw])roundedBox(g,.028,.05,.016,.007,hardware,[x,y-.006,d*.58]);
- if(look.bag!==4&&look.bagLock!==4){if(look.bagLock===2)oval(g,hardware,[0,.025,d*.70],[.031,.031,.012]);else {roundedBox(g,.063,.038,.022,.005,hardware,[0,.025,d*.68]);if(look.bagLock===3)roundedBox(g,.011,.045,.018,.003,seam,[0,.025,d*.80]);}}
- if((look.bag===3||look.bagPrint===1||look.bagPrint===2)&&look.bag!==4)for(let i=-4;i<=4;i++)for(const sign of [-1,1]){
-  const x0=i*w/5-h*.3*sign,x1=i*w/5+h*.3*sign;if(Math.abs(x0)<w*.46&&Math.abs(x1)<w*.46)path(g,seam,[[x0,-h*.32,d*.60],[x1,h*.32,d*.60]],.003);
- }return g;
-}
+export function makeHandbag(parent,hand,look){return makeDetailedHandbag(parent,hand,look);}
 export function makeEyewear(parent,look,eyeWidth=1,eyeSpacing=1){
  const k=look.glasses;if(k===4||k===0)return false; if(k===2)return false;
  const gold=metal(look.glassesColor?lookColor('glassesColor',look):'#d9b36c'),lensColor=['#6b2d50','#ced7dc','#d06c8c','#34323b','#d8ac61'][look.glassesLens||0]??'#6b2d50';
