@@ -11,7 +11,18 @@ function section(profile,t){
  const x=t*(profile.length-1),i=Math.min(profile.length-2,Math.floor(x)),f=smooth(x-i);
  return profile[i].map((v,j)=>mix(v,profile[i+1][j],f));
 }
-function clothGeometry(profile,{rows=30,sides=72,pleats=0,folds=.012,hem=.0,phase=0,neck=0}={}){
+function clothNormals(geometry,rows,sides){
+ geometry.computeVertexNormals();
+ const normals=geometry.attributes.normal,normal=new THREE.Vector3(),other=new THREE.Vector3();
+ // The UV seam needs separate vertices, but it shares a smooth surface.
+ for(let row=0;row<=rows;row++){
+  const first=row*(sides+1),last=first+sides;
+  normal.fromBufferAttribute(normals,first).add(other.fromBufferAttribute(normals,last)).normalize();
+  normals.setXYZ(first,normal.x,normal.y,normal.z);
+  normals.setXYZ(last,normal.x,normal.y,normal.z);
+ }
+}
+function clothGeometry(profile,{rows=30,sides=72,pleats=0,pleatCount=12,folds=.012,hem=.0,phase=0,neck=0}={}){
  const positions=[],uv=[],indices=[];
  for(let i=0;i<=rows;i++){
   const t=i/rows,[y,a,b,z]=section(profile,t);
@@ -19,7 +30,7 @@ function clothGeometry(profile,{rows=30,sides=72,pleats=0,folds=.012,hem=.0,phas
    const theta=j/sides*TAU,c=Math.cos(theta),s=Math.sin(theta);
    // Gentle fabric tension folds plus optional pressed longitudinal pleats.
    const wave=Math.sin(theta*7+t*8+phase)*.47+Math.sin(theta*11-t*13+phase)*.29+Math.sin(theta*3+t*17)*.24;
-   const pleat=pleats*(.14+.86*t)*(.63*Math.sin(theta*18)+.25*Math.sin(theta*36));
+   const pleat=pleats*t*(.70*Math.sin(theta*pleatCount)+.27*Math.sin(theta*pleatCount*2));
    const ridge=folds*(.35+.65*Math.sin(Math.PI*t))*wave+pleat;
    const front=Math.max(0,c);
    const neckDrop=neck*Math.pow(front,5)*Math.pow(1-t,5);
@@ -29,7 +40,7 @@ function clothGeometry(profile,{rows=30,sides=72,pleats=0,folds=.012,hem=.0,phas
   }
  }
  const g=new THREE.BufferGeometry();
- g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(indices);g.computeVertexNormals();g.computeBoundingSphere();
+ g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(indices);clothNormals(g,rows,sides);g.computeBoundingSphere();
  return g;
 }
 function shell(parent,geometry,material){
@@ -45,10 +56,10 @@ function edge(parent,material,geometry,row,sides=72,r=.005){
  for(let j=0;j<=sides;j++){const i=row*(sides+1)+j;points.push([p.getX(i),p.getY(i),p.getZ(i)]);}
  return stitch(parent,material,points,r);
 }
-function seam(parent,material,geometry,column,rows=30,sides=72){
+function seam(parent,material,geometry,column,rows=30,sides=72,r=.003){
  const p=geometry.attributes.position,points=[];
  for(let i=0;i<=rows;i++){const j=i*(sides+1)+column;points.push([p.getX(j),p.getY(j),p.getZ(j)]);}
- return stitch(parent,material,points,.003);
+ return stitch(parent,material,points,r);
 }
 // Only the uncovered belly band is built; covered torso regions never poke
 // through cropped/long tops or the waistband. A small navel indentation is
@@ -56,7 +67,7 @@ function seam(parent,material,geometry,column,rows=30,sides=72){
 export function makeMidriff(parent,skin,look,{waist=1,hipRatio=1}={}){
  const span=exposedMidriff(look);if(!span)return null;const {lower,upper}=span,height=upper-lower,w=.195*waist;
  const g=clothGeometry([[upper,w,.145,0],[upper-height*.30,w*.96,.139,.002],[lower+height*.32,w*.97,.145,.004],[lower,.205*hipRatio,.151,0]],{rows:22,sides:72,folds:0});
- if(height>.15){const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(z>0)p.setZ(i,z-.009*Math.exp(-Math.pow(x/.021,2)-Math.pow((y-(lower+height*.42))/.018,2)));}g.computeVertexNormals();}
+ if(height>.15){const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(z>0)p.setZ(i,z-.009*Math.exp(-Math.pow(x/.021,2)-Math.pow((y-(lower+height*.42))/.018,2)));}clothNormals(g,22,72);}
  const m=shell(parent,g,skin);m.name='exposed-midriff';return m;
 }
 // A continuous fitted trouser yoke follows the hips into the two leg
@@ -68,22 +79,38 @@ export function makeTrouserYoke(parent,material,trim,{width=1,shorts=false}={}){
   const k=i*(sides+1)+j,t=i/rows,a=j/sides*Math.PI*2;
   p.setX(k,p.getX(k)*(1+(width-1)*.36));p.setY(k,p.getY(k)-.054*Math.pow(t,4)*Math.pow(Math.abs(Math.cos(a)),6));
  }
- geometry.computeVertexNormals();geometry.computeBoundingSphere();const yoke=shell(parent,geometry,material);
+ clothNormals(geometry,rows,sides);geometry.computeBoundingSphere();const yoke=shell(parent,geometry,material);
  edge(parent,trim,geometry,0,sides,.005);
  // Restrained fly seam rather than an imposed round silhouette.
  seam(parent,trim,geometry,0,rows,sides);
  return yoke;
 }
+// Half-widths at upper chest, chest, waist and hem. Neck and sleeve placement
+// use the same shoulder anchor across all cuts.
+const topCuts={
+ 0:{width:[.289,.248,.214,.244],folds:.012,tailored:true},
+ 1:{width:[.286,.246,.196,.241],folds:.008,tailored:true},
+ 2:{width:[.276,.238,.213,.214],folds:.014},
+ 3:{width:[.278,.243,.223,.231],folds:.016},
+ 4:{width:[.294,.254,.220,.251],folds:.011,tailored:true},
+ 6:{width:[.293,.258,.238,.222],folds:.021},
+ 7:{width:[.278,.233,.194,.223],folds:.018},
+ 8:{width:[.295,.26,.234,.241],folds:.01,tailored:true},
+ 9:{width:[.276,.235,.196,.224],folds:.018},
+};
 export function makeTop(parent,mat,trim,{kind=0,fit=0,length=0,waist=1,fold=0,neckline=0}={}){
+ const cut=topCuts[kind]??topCuts[3], [shoulder,chest,middle,hem]=cut.width;
  const loose=1+fit*.19, bottomY=Math.min(1.98,1.73-length*.23-(kind===5?.16:0)+(kind===6?.10:0));
- const profile=[[2.31,.127,.122,0],[2.26,.242,.158,.01],[2.18,.28*loose,.182*loose,.016],[2.05,.24*loose,.177*loose,.005],[Math.max(1.90,bottomY+.035),.215*loose*waist,.158*loose,.003],[bottomY,.24*loose,.164*loose,0]];
+ const waistY=Math.max(1.90,bottomY+.035);
+ const hemWidth=Math.max(hem*loose,.202*waist),hemDepth=Math.max(.164*loose,.153);
+ const profile=[[2.31,.127,.122,0],[2.26,.242,.158,.01],[2.18,shoulder*loose,.182*loose,.016],[2.05,chest*loose,.177*loose,.005],[waistY,middle*loose*waist,.158*loose,.003],[bottomY,hemWidth,hemDepth,0]];
  const neck=[.022,.015,.06,.12,.045,0][neckline]??.025;
- const g=clothGeometry(profile,{folds:Math.max(.006,.016+.012*fold),neck,phase:kind*.7,hem:.006});
+ const g=clothGeometry(profile,{folds:cut.folds*(1+.65*fold),neck,phase:kind*.7,hem:cut.tailored?.003:.006});
  const top=shell(parent,g,mat);
- edge(parent,trim,g,0,72,.008);edge(parent,trim,g,30,72,.007);
- seam(parent,trim,g,18);seam(parent,trim,g,54);
- if([0,1,4,5,8].includes(kind)){
-   seam(parent,trim,g,0);seam(parent,trim,g,36);
+ edge(parent,trim,g,0,72,.006);edge(parent,trim,g,30,72,.006);
+ seam(parent,trim,g,18,30,72,.0025);seam(parent,trim,g,54,30,72,.0025);
+ if(cut.tailored){
+   seam(parent,trim,g,0,30,72,.0025);seam(parent,trim,g,36,30,72,.0025);
    const front=(x,y,extra=.012)=>{
      // Read the local front surface from the garment profile, at the actual
      // tailoring point. This makes lapels and pockets follow changes of fit.
@@ -91,17 +118,18 @@ export function makeTop(parent,mat,trim,{kind=0,fit=0,length=0,waist=1,fold=0,ne
      for(let i=0;i<=120;i++){const q=section(profile,i/120),d=Math.abs(q[0]-y);if(d<distance){distance=d;nearest=q;}}
      return nearest[3]+nearest[2]*Math.sqrt(Math.max(.08,1-(x/nearest[1])**2))+extra;
    };
-   const lapelMat=mat.clone();lapelMat.color.multiplyScalar(.82);lapelMat.roughness=.63;lapelMat.side=THREE.DoubleSide;
+   const lapelMat=mat.clone();lapelMat.color.multiplyScalar(.82);lapelMat.roughness=Math.min(1,mat.roughness+.08);lapelMat.side=THREE.DoubleSide;
    const buttonMat=new THREE.MeshPhysicalMaterial({color:'#d4b082',roughness:.42,metalness:.52});
    for(const side of [-1,1]){
-     const points=[[side*.145,2.28],[side*.06,2.17],[side*.125,2.14],[side*.06,1.92],[side*.201,2.10],[side*.15,2.17]];
+     const lapelEnd=Math.max(1.92,bottomY+.024);
+     const points=[[side*.145,2.28],[side*.06,2.17],[side*.125,2.14],[side*.06,lapelEnd],[side*.201*loose,2.10],[side*.15,2.17]];
      const shape=new THREE.Shape();points.forEach(([x,y],i)=>i?shape.lineTo(x,y):shape.moveTo(x,y));shape.closePath();
      const geo=new THREE.ShapeGeometry(shape),p=geo.attributes.position;
      for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i);p.setZ(i,front(x,y,.021));}
      geo.computeVertexNormals();shell(parent,geo,lapelMat);
-     stitch(parent,trim,[...points,points[0]].map(([x,y])=>[x,y,front(x,y,.025)]),.003);
-     const py=Math.max(bottomY+.065,1.84);
-     stitch(parent,trim,[[side*.112,py,front(side*.112,py,.012)],[side*.20,py+.015,front(side*.20,py+.015,.014)]],.009);
+     stitch(parent,trim,[...points,points[0]].map(([x,y])=>[x,y,front(x,y,.025)]),.0025);
+     const py=Math.max(bottomY+.050,1.84), inner=side*.107*loose, outer=side*.185*loose;
+     stitch(parent,trim,[[inner,py,front(inner,py,.012)],[outer,py+.013,front(outer,py+.013,.014)]],.005);
    }
    for(const y of [2.02,1.94,1.86].filter(y=>y>bottomY+.035)){
      const button=shell(parent,new THREE.SphereGeometry(.013,12,8),buttonMat);button.scale.z=.58;button.position.set(.015,y,front(.015,y,.024));
@@ -118,28 +146,56 @@ export function makeSleeve(parent,mat,trim,a,b,{start=.11,end=.085,fit=0,fold=0,
  group.position.copy(A);group.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());parent.add(group);
  const m=shell(group,g,mat);seam(group,trim,g,10,18,40);if(cuff)edge(group,trim,g,18,40,.006);return m;
 }
+// Width/depth after the hip define the A-line, bias-cut, pressed and gathered cuts.
+const skirtCuts={
+ 3:{belowHip:[[.277,.210],[.313,.238],[.352,.268]],pleats:.004,folds:.010,hem:.009},
+ 4:{belowHip:[[.259,.192],[.271,.199],[.309,.231]],pleats:.002,folds:.008,hem:.007},
+ 5:{belowHip:[[.295,.222],[.333,.250],[.374,.279]],pleats:.029,folds:.005,hem:.005},
+ 6:{belowHip:[[.311,.234],[.383,.294],[.448,.343]],pleats:.019,folds:.012,hem:.017},
+};
 export function makeSkirt(parent,mat,trim,{length=.42,flare=0,fold=0,kind=3}={}){
- const spread=1+flare*.40,pleats=kind===5?.027:kind===6?.017:.009;
- const waist=1.66,hem=waist-length;
- const profile=[[waist,.205,.157,0],[waist-length*.13,.238,.182,0],[waist-length*.42,.289*spread,.222*spread,0],[waist-length*.72,.33*spread,.256*spread,0],[hem,.36*spread,.279*spread,0]];
- const g=clothGeometry(profile,{rows:34,sides:96,pleats:pleats*(1+fold*.6),folds:.01+.006*fold,hem:.013,phase:kind*.47});
+ const cut=skirtCuts[kind]??skirtCuts[3],spread=1+flare*.38;
+ const rows=34,sides=96,waist=1.66;
+ const profile=[[waist,.205,.157,0],[waist-length*.13,.238,.182,0],...cut.belowHip.map(([width,depth],i)=>[
+  waist-length*[.42,.72,1][i],width*(1+(spread-1)*[.45,.76,1][i]),depth*(1+(spread-1)*[.45,.76,1][i]),0,
+ ])];
+ const g=clothGeometry(profile,{rows,sides,pleats:cut.pleats*(1+fold*.5),pleatCount:kind===6?12:16,folds:cut.folds*(1+.60*fold),hem:cut.hem,phase:kind*.47});
  const skirt=shell(parent,g,mat);
  // Waistband stays fixed, hem deforms with fabric below it.
- edge(parent,trim,g,0,96,.011);
- const bandGeometry=clothGeometry([[waist+.015,.207,.159,0],[waist-.045,.218,.167,0]],{rows:4,sides:96,folds:0});
+ edge(parent,trim,g,0,sides,.007);
+ const bandGeometry=clothGeometry([[waist+.015,.208,.160,0],[waist-.031,.217,.166,0]],{rows:4,sides,folds:0});
  shell(parent,bandGeometry,trim);
  const base=new Float32Array(g.attributes.position.array),p=g.attributes.position;
- return {mesh:skirt,update(left,right){
-   // Follow lateral leg separation and knee-forward motion without reconstructing
-   // the mesh. Keep the waist pinned; the hem stretches/drapes around the pose.
-   const spreadX=Math.min(.40,Math.max(0,(Math.abs(left.x-right.x)-.28)*.55));
-   const front=Math.min(.48,Math.max(0,Math.max(left.z,right.z)-.025)*.64);
-   const centerX=Math.max(-.20,Math.min(.20,(left.x+right.x)*.36));
-   for(let i=0;i<p.count;i++){
-    const x=base[i*3],y=base[i*3+1],z=base[i*3+2],t=Math.floor(i/97)/34,w=t*t;
-    p.setXYZ(i,x*(1+spreadX*w/.32)+centerX*w,y+front*w*.28,z+front*w*(.40+.6*Math.max(0,z/.28)));
+ const directions=Array.from({length:sides+1},(_,i)=>[Math.sin(i%sides/sides*TAU),Math.cos(i%sides/sides*TAU)]);
+ const hips=[{x:-.118,y:1.58,z:0},{x:.118,y:1.58,z:0}];
+ function legSection(y,hip,knee,ankle){
+   const thigh=!ankle||y>=knee.y;
+   const start=thigh?hip:knee,end=thigh?knee:ankle;
+   const travel=Math.max(.12,start.y-end.y),t=Math.min(1,Math.max(0,(start.y-y)/travel));
+   const side=end.x-start.x,forward=end.z-start.z;
+   const radius=thigh?mix(.128,.096,t):mix(.096,.063,t);
+   return {x:mix(start.x,end.x,t),z:mix(start.z,end.z,t),side:side/travel,forward:forward/travel,radius};
+ }
+ function reach(leg,dx,dz){
+   const slope=Math.min(1.45,Math.abs(leg.side*dx+leg.forward*dz));
+   return leg.x*dx+leg.z*dz+leg.radius*Math.sqrt(1+slope*slope);
+ }
+ return {mesh:skirt,update(left,right,leftFoot,rightFoot){
+   // Account for the whole tilted leg cross-section at each ring. Testing
+   // the front and sides independently leaves the diagonal panels exposed.
+   for(let row=1;row<=rows;row++){
+    const i=row*(sides+1),y=base[i*3+1];
+    const leftLeg=legSection(y,hips[0],left,leftFoot),rightLeg=legSection(y,hips[1],right,rightFoot);
+    const release=smooth(Math.min(1,(waist-y)/.13));
+    for(let col=0;col<=sides;col++){
+     const index=i+col,x=base[index*3],z=base[index*3+2];
+     const [dx,dz]=directions[col];
+     const clearance=Math.max(reach(leftLeg,dx,dz),reach(rightLeg,dx,dz))+.012;
+     const drape=Math.max(0,clearance-x*dx-z*dz)*release;
+     p.setXYZ(index,x+dx*drape,base[index*3+1],z+dz*drape);
+    }
    }
-   p.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
+   p.needsUpdate=true;clothNormals(g,rows,sides);g.computeBoundingSphere();
  }};
 }
 
@@ -154,7 +210,7 @@ export function editorialBodice(parent,material,trim,skin,{fit=0,waist=1,length=
  const profile=[[2.12,.259*scale,.19*scale,.016],[2.05,.253*scale,.188*scale,.007],[1.96,.218*scale,.168*scale,0],[1.85,.192*scale*waist,.154*scale,0],[bottom,.236*scale,.177*scale,.001]];
  const g=clothGeometry(profile,{rows:44,sides:96,folds:.009+Math.max(0,fold)*.008,phase:1.3}),p=g.attributes.position;
  for(let row=0;row<=44;row++)for(let c=0;c<=96;c++){const i=row*97+c,a=c/96*TAU,front=Math.max(0,Math.cos(a)),cup=Math.sin(a*2)**2;const y=p.getY(i)+Math.pow(1-row/44,5)*(neckline===2?.018:neckline===3?-.06*front:front*(.075*cup-.024));p.setY(i,y);}
- g.computeVertexNormals();shell(parent,g,material);edge(parent,trim,g,0,96,.005);edge(parent,trim,g,44,96,.004);
+ clothNormals(g,44,96);shell(parent,g,material);edge(parent,trim,g,0,96,.005);edge(parent,trim,g,44,96,.004);
  for(const c of [0,12,24,48,72,84,96])seam(parent,trim,g,c,44,96);
  const gold=new THREE.MeshPhysicalMaterial({color:'#f9d8a4',roughness:.25,metalness:.7});
  for(let row=6;row<38;row+=6){const a=row*97, b=(row+4)*97;const y=p.getY(a),y2=p.getY(b),z=p.getZ(a)+.009,z2=p.getZ(b)+.009;stitch(parent,gold,[[-.025,y,z],[.025,y2,z2]],.003);stitch(parent,gold,[[.025,y,z],[-.025,y2,z2]],.003);}

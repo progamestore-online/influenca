@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {makeTop,makeSleeve,makeSkirt,makeTrouserYoke,editorialCoat,editorialBodice,coatFuzz,makeMidriff} from './garments.js';
+import {makeFabricMaterial,softenFabricForPhoto} from './fabric-material.js';
 import {makeFootwear,makeHandbag,makeEyewear} from './accessories.js';
 import {legCoverage} from './clothing-coverage.js';
 import {makeEditorialHead} from './editorial-face.js';
@@ -55,23 +56,8 @@ function roundedSquare(p,m,pos,w,h,d){
 }
 function ring(p,m,pos,sz,rot=[0,0,0]){return mesh(p,geometry.torus,m,pos,[sz,sz,sz],rot);}
 function selected(key,look){return lookColor(key,look);}
-const weaveMaps=new Map();
-function weaveTexture(fabric){
- if(weaveMaps.has(fabric))return weaveMaps.get(fabric);
- const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
- g.fillStyle='#999';g.fillRect(0,0,128,128);
- const pitch=fabric===4?6:3;
- for(let y=0;y<128;y+=pitch)for(let x=0;x<128;x+=pitch){
-   const v=118+Math.round(42*(.5+.5*Math.sin(x*1.9+y*3.1)));
-   g.fillStyle='rgb('+v+','+v+','+v+')';g.fillRect(x,y,pitch,1);
-   g.fillStyle='#666';g.fillRect(x,y,1,pitch);
- }
- const tex=new THREE.CanvasTexture(c);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(5,4);weaveMaps.set(fabric,tex);return tex;
-}
 function fabricSurface(color,fabric=0,pattern=0){
- const finish=[[.35,.08,.32],[.84,0,.02],[.22,.03,.68],[.90,.01,.02],[.85,0,.02],[.70,.04,.05],[.22,.55,.72]][fabric]??[.35,.08,.32];
- const m=surface(color,...finish);m.userData.photoFabric=fabric;if([1,3,4,5].includes(fabric)){m.bumpMap=weaveTexture(fabric);m.bumpScale=fabric===4?.015:.006;}
- if(fabric===3||fabric===4){m.sheen=1;m.sheenColor.set(color);m.sheenRoughness=.72;}
+ const m=makeFabricMaterial(color,fabric);
  if(pattern){
   const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
   g.fillStyle=color;g.fillRect(0,0,256,256);g.fillStyle=new THREE.Color(color).lerp(new THREE.Color('#fff0fa'),.7).getStyle();
@@ -227,6 +213,7 @@ export function createCharacter(scene,look,shot,productSlot=null){
    const label=side===-1?'left':'right',leg=pivot(lowerBody,hip),shin=pivot(leg.content,knee);
    rig[label+'Leg']=leg.joint;rig[label+'Knee']=shin.joint;
    const upper=leg.content,lower=shin.content,pant=skirt?skin:bottom;
+   if(fabricSkirt)(fabricSkirt.ankles??=[]).push({group:lower,point:new THREE.Vector3(...ankle)});
    const wide=(look.legFit===2||look.bottom===7?1.5:look.legFit===1?.78:1)*(1+v('pantWidthMorph')*.28),flare=look.legFit===3?1.8*(1+v('pantWidthMorph')*.28):wide;
    const coverage=legCoverage(look,hip,knee,ankle);
    if(shorts||skirt){
@@ -607,6 +594,7 @@ function makeScene(look,shot,style){
   // The low-resolution bump texel derivatives exaggerate individual
   // triangles at photo resolution. Preserve the imported colour/alpha
   // texture but use smoother, broader anisotropic hair highlights.
+  const fabrics=new Set();
   doll.traverse(o=>{
    if(o.userData.photoRetouch==='hair'){
     const refined=o.userData.liveHairSubdivided?null:smoothPhotoMesh(o.geometry);if(refined){o.geometry.dispose();o.geometry=refined;}
@@ -615,19 +603,16 @@ function makeScene(look,shot,style){
    if(o.userData.photoRetouch==='skin'){
     o.material.roughness=.57;o.material.clearcoat=.08;o.material.specularIntensity=.43;
    }
-   if(o.material?.userData?.photoFabric!==undefined){
-    const m=o.material,k=m.userData.photoFabric;if([1,3,4,5].includes(k)){
-     m.bumpScale=Math.min(m.bumpScale,.0025);m.sheen=Math.max(m.sheen,.40);m.sheenColor.copy(m.color);m.sheenRoughness=.64;
-    }else if(k===2){m.roughness=.36;m.clearcoat=.30;m.sheen=.25;m.sheenColor.copy(m.color);}
-   }
+   if(o.material?.userData?.photoFabric!==undefined)fabrics.add(o.material);
   });
+  fabrics.forEach(softenFabricForPhoto);
  }
  return {scene,doll,cam,pet,petSeat,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue),Boolean(style.profileFocus),style.finish??null,style.pet??null,style.petCapture??null]),base:doll.rotation.y};
 }
 function disposeScene(scene){
  const materials=new Set(),geos=new Set([...Object.values(geometry),...interiorSharedGeometries]);
  scene.traverse(o=>{if(o.isLight&&o.shadow)o.shadow.dispose();if(o.isInstancedMesh)o.dispose();if(o.isSkinnedMesh)o.skeleton.dispose();if(o.isMesh){if(!geos.has(o.geometry))o.geometry.dispose();materials.add(o.material);}});
- materials.forEach(m=>{if(m.map&&m.map!==plushTexture)m.map.dispose();m.dispose();});if(scene.background?.isTexture)scene.background.dispose();
+ materials.forEach(m=>{if(m.map&&m.map!==plushTexture&&!m.map.userData.sharedFabricMap)m.map.dispose();m.dispose();});if(scene.background?.isTexture)scene.background.dispose();
 }
 function disposeBundle(){if(bundle){disposeScene(bundle.scene);bundle=null;}
 }
@@ -693,7 +678,8 @@ export function animateDoll(b,shot,time,turn){
  if(skirt&&lowerBody){
    b.doll.updateMatrixWorld(true);
    const left=lowerBody.worldToLocal(rig.leftKnee.getWorldPosition(new THREE.Vector3())),right=lowerBody.worldToLocal(rig.rightKnee.getWorldPosition(new THREE.Vector3()));
-   skirt.update(left,right);
+   const [leftFoot,rightFoot]=skirt.ankles.map(({group,point})=>lowerBody.worldToLocal(group.localToWorld(point.clone())));
+   skirt.update(left,right,leftFoot,rightFoot);
  }
 }
 export function poseHandles(){
