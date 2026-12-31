@@ -10,7 +10,9 @@ export const designSlots=Object.freeze({
  top:['top','topColor','topFabric','topPrint','sleeveCut','neckline','trimColor','topFitMorph','topLengthMorph','sleeveWidthMorph','sleeveLengthMorph','topFoldMorph'],
  bottom:['bottom','bottomColor','bottomFabric','bottomPrint','skirtLength','legFit','skirtFlareMorph','skirtHemMorph','bottomFoldMorph','pantWidthMorph'],
  shoes:['shoes','shoeColor','shoeMaterial','shoeToe','shoeHardware','shoeWidthMorph','shoeLengthMorph','heelHeightMorph','soleHeightMorph','bootHeightMorph','strapWidthMorph'],bag:['bag','bagColor','bagMaterial','bagPrint','bagLock','bagWidthMorph','bagHeightMorph','bagDepthMorph','bagHandleMorph','bagShapeMorph'],
+ glasses:['glasses','glassesColor','glassesLens','frameSizeMorph','frameWidthMorph','frameThicknessMorph','templeLengthMorph'],
 });
+export const collectionLimit=12;
 export const venueOptions=Object.freeze({
  wall:[['Blush pink','#edc1d6'],['Lilac','#cab8e7'],['Mint','#b4d4c5'],['Ivory','#efd8be'],['Sky blue','#b2c8e2'],['Mocha','#b99b8c']],
  floor:[['Marble','#e1ced5'],['Oak','#bd926f'],['Checkerboard','#d6c7de'],['Terrazzo','#d8b8bd']],
@@ -21,7 +23,7 @@ export const venueOptions=Object.freeze({
  layout:[['Corner café','#e5cedf'],['Window café','#d7c9e5'],['Open lounge','#d6e4dc']],
 });
 export const defaultVenue=Object.freeze(Object.fromEntries(Object.keys(venueOptions).map(k=>[k,0])));
-export function optionsForDesign(key){return (clothes[key]??[]).map(([label,color],index)=>({label,color,index})).filter(o=>!shopPrice(key,o.index));}
+export function optionsForDesign(key){return (clothes[key]??[]).map(([label,color],index)=>({label,color,index})).filter(o=>!shopPrice(key,o.index)&&!(key==='glasses'&&[0,4].includes(o.index)));}
 export function validIndex(list,value){return Number.isInteger(value)&&value>=0&&value<list.length;}
 export function brandName(first,last){return brandWords[first]+' '+brandEndings[last];}
 export function venueName(first,last){return venueWords[first]+' '+venueEndings[last];}
@@ -29,7 +31,7 @@ export function normalizeDesign(slot,input){
  if(typeof slot!=='string'||!Object.hasOwn(designSlots,slot)||!input||typeof input!=='object'||Array.isArray(input))return null;
  const allowed=designSlots[slot];if(Object.keys(input).some(key=>!allowed.includes(key)))return null;
  const entries=Object.fromEntries(allowed.map(key=>[key,input[key]??(Object.hasOwn(shapeControls,key)?shapeNeutral:['shoeMaterial','shoeToe','shoeHardware','bagMaterial','bagPrint','bagLock'].includes(key)?0:undefined)]));
- if((slot==='bag'&&entries.bag===0)||allowed.some(key=>Object.hasOwn(shapeControls,key)?!Number.isInteger(entries[key])||entries[key]<0||entries[key]>20:!validIndex(clothes[key],entries[key])||shopPrice(key,entries[key])))return null;
+ if((slot==='bag'&&entries.bag===0)||(slot==='glasses'&&[0,4].includes(entries.glasses))||allowed.some(key=>Object.hasOwn(shapeControls,key)?!Number.isInteger(entries[key])||entries[key]<0||entries[key]>20:!validIndex(clothes[key],entries[key])||shopPrice(key,entries[key])))return null;
  return entries;
 }
 export function normalizeVenue(input){
@@ -38,7 +40,7 @@ export function normalizeVenue(input){
  return Object.fromEntries(Object.keys(venueOptions).map(key=>[key,input[key]]));
 }
 export function designName(slot,design){
- const key={top:'topColor',bottom:'bottomColor',shoes:'shoeColor',bag:'bagColor'}[slot],color=clothes[key]?.[design[key]]?.[0];
+ const key={top:'topColor',bottom:'bottomColor',shoes:'shoeColor',bag:'bagColor',glasses:'glassesColor'}[slot],color=clothes[key]?.[design[key]]?.[0];
  return (color&&color!=='Original'?color+' ':'')+clothes[slot][design[slot]][0];
 }
 

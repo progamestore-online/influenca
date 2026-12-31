@@ -71,13 +71,13 @@ export function makeHandbag(parent,hand,look){
 export function makeEyewear(parent,look,eyeWidth=1,eyeSpacing=1){
  const k=look.glasses;if(k===4||k===0)return false; if(k===2)return false;
  const gold=metal(look.glassesColor?lookColor('glassesColor',look):'#d9b36c'),lensColor=['#6b2d50','#ced7dc','#d06c8c','#34323b','#d8ac61'][look.glassesLens||0]??'#6b2d50';
- const clear=k===1||look.glassesLens===1,lens=new THREE.MeshPhysicalMaterial({color:lensColor,roughness:.12,metalness:.10,clearcoat:1,transparent:clear,opacity:clear?.20:.80,depthWrite:!clear});
- const w=.26*(1+v(look,'frameWidthMorph')*.30),h=(k===6?.145:k===5?.16:k===1?.24:.185),rt=.009*(1+v(look,'frameThicknessMorph')*.6),scale=1+v(look,'frameSizeMorph')*.40;
+ const clear=look.glassesLens===1||(k===1&&!look.glassesLens),lens=new THREE.MeshPhysicalMaterial({color:lensColor,roughness:.12,metalness:.10,clearcoat:1,transparent:clear,opacity:clear?.20:.80,depthWrite:!clear});
+ const w=(k===9?.30:k===7?.27:.26)*(1+v(look,'frameWidthMorph')*.30),h=(k===6?.145:k===5?.16:k===1?.24:k===7?.23:k===8?.14:k===9?.23:.185),rt=.009*(1+v(look,'frameThicknessMorph')*.6),scale=1+v(look,'frameSizeMorph')*.40;
  const g=new THREE.Group();parent.add(g);g.position.set(0,2.80,.40);g.scale.setScalar(scale);
  for(const side of [-1,1]){
   const cx=side*.154*eyeSpacing,rect=k===6||k===9;
   const s=rect?roundedRect(w*eyeWidth,h,.035):new THREE.Shape();
-  if(!rect){for(let i=0;i<=64;i++){let a=i/64*Math.PI*2,x=Math.cos(a)*w*.50*eyeWidth,y=Math.sin(a)*h*.50;if(k===5)y+=side*x*.28+Math.max(0,side*x)*.18;if(i===0)s.moveTo(x,y);else s.lineTo(x,y);}}
+  if(!rect){for(let i=0;i<=64;i++){let a=i/64*Math.PI*2,x=Math.cos(a)*w*.50*eyeWidth,y=Math.sin(a)*h*.50;if(k===5)y+=side*x*.28+Math.max(0,side*x)*.18;if(k===7){x*=1+(Math.sin(a)*.20);y+=Math.min(0,y)*.13;}if(i===0)s.moveTo(x,y);else s.lineTo(x,y);}}
   mesh(g,new THREE.ShapeGeometry(s,32),lens,[cx,0,.001]);const outline=s.getPoints(50).map(p=>[cx+p.x,p.y,.014]);path(g,gold,[...outline,outline[0]],rt);
   const outer=cx+side*w*.50*eyeWidth;path(g,gold,[[outer,0,.01],[outer+side*.018,0,-.07],[side*.35,.005,-(.26+v(look,'templeLengthMorph')*.09)]],rt*.8);
  }path(g,gold,[[-.034,0,.015],[0,.027,.027],[.034,0,.015]],rt);return true;

@@ -4,7 +4,7 @@ import {latestVenueAssets,sceneName,VENUE_SCHEMA,validateVenueManifest} from './
 import { randomBytes, randomUUID } from 'node:crypto';
 import { clothes, defaultLook, shots, advancedLookKeys, shapeControls, expressionControls, shapeNeutral, shopItems, shopPrice, itemKey, poseControls, legacyPoseKeys, neutralPose, motions } from './public/studio.js';
 import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
-import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue } from './public/creations.js';
+import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
 
 const demoCreators = [
@@ -185,7 +185,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
     if(brands.length){
       const placeholders=brands.map(()=>'?').join(',');
       for(const row of db.prepare('SELECT * FROM brand_items WHERE brand IN ('+placeholders+') ORDER BY created DESC').all(...brands.map(b=>b.id))){
-        const group=byBrand.get(row.brand)??[];if(group.length<12)group.push(publicItem(row));byBrand.set(row.brand,group);
+        const group=byBrand.get(row.brand)??[];if(group.length<collectionLimit)group.push(publicItem(row));byBrand.set(row.brand,group);
       }
     }
     return {brands:brands.map(row=>({...publicBrand(row,player),items:byBrand.get(row.id)??[]})),venues:[...creatorAssets.map(publicCreatorVenue),...venues.map(row=>publicVenue(row,player))].sort((a,b)=>Number(b.id===selectedVenue)-Number(a.id===selectedVenue)),worn:wornItems(player,look)};
@@ -453,7 +453,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
         const id=randomUUID();
         db.transaction(()=>{
           const count=db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=?').get(brand.id).n;
-          if(count>=12)fail(400,'Your collection is full.');
+          if(count>=collectionLimit)fail(400,'Your collection is full.');
           db.prepare('INSERT INTO brand_items VALUES (?,?,?,?,?)').run(id,brand.id,data.slot,JSON.stringify(design),Date.now());
         });
         return json(res,{id});

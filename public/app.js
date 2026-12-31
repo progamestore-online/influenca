@@ -2,7 +2,7 @@ import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey
 import { drawPhoto, poseHandles, photoFilters, photoEffects, lightPresets } from './render3d.js';
 import { scoreBrief } from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
-import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName} from './creations.js';
+import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName,collectionLimit} from './creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
 import { releaseTouchSelect, restoreSelectFocus } from './select-focus.js';
 
@@ -323,9 +323,9 @@ function nameForm(kind,value){
 }
 function drawDesign(){
  const canvas=main.querySelector('#design-preview');if(!canvas||!designDraft)return;
- drawPhoto(canvas,{...look,...designDraft,scene:0,car:0},0,defaultShot,{previewTurn:profileTurn});
+ drawPhoto(canvas,{...look,...designDraft,scene:0,car:0},0,defaultShot,{previewTurn:profileTurn,...(designSlot==='glasses'?{profileFocus:'face'}:{})});
 }
-function initDesign(slot){designSlot=slot;designDraft=Object.fromEntries(designSlots[slot].map(key=>[key,Object.hasOwn(shapeControls,key)?10:key==='bag'?1:0]));}
+function initDesign(slot){designSlot=slot;designDraft=Object.fromEntries(designSlots[slot].map(key=>[key,Object.hasOwn(shapeControls,key)?10:['bag','glasses'].includes(key)?1:0]));}
 function renderBrand(){
  const brand=profileId?brandById(profileId):ownBrand();
  if(profileId&&!brand){main.innerHTML=heading('','Brand unavailable');return;}
@@ -334,8 +334,8 @@ function renderBrand(){
  main.innerHTML=heading('',brand?esc(brand.name):t('Create brand'))+`
  <button class="subtle" data-action="page" data-id="explore">← ${t('Discover')}</button>
  ${mine?`<form class="creation-form" data-create="brand">${nameForm('brand',brand)}<button class="primary">${t(brand?'Save brand':'Create brand')}</button></form>`:''}
- ${brand?`<div class="section-title"><h2>Collection</h2><span>${t(brandStyles[brand.style])}</span></div><div class="creative-grid">${brand.items.map(item=>`<button class="creation-card" data-action="try-brand-item" data-id="${esc(item.id)}"><span class="item-swatch" style="--item-color:${clothes[item.slot][item.design[item.slot]][1]}">${icon('star')}</span><strong>${esc(item.name)}</strong><small>${t('Try on')}</small></button>`).join('')}</div>
- ${mine&&brand.items.length<12?`<section class="wardrobe design-section"><h2>Design an item</h2><div class="profile-editor"><canvas id="design-preview" data-orbit="design" width="540" height="672" aria-label="Design preview"></canvas><form class="creation-form" data-create="item"><label>Item<select data-design-slot>${Object.keys(designSlots).map(slot=>`<option value="${slot}" ${designSlot===slot?'selected':''}>${t(lookLabels[slot])}</option>`).join('')}</select></label>${designSlots[designSlot].filter(key=>!Object.hasOwn(shapeControls,key)).map(key=>`<label>${t(lookLabels[key])}<select data-design-key="${key}">${optionsForDesign(key).filter(o=>!(designSlot==='bag'&&key==='bag'&&o.index===0)).map(o=>`<option value="${o.index}" ${designDraft[key]===o.index?'selected':''}>${esc(t(o.label))}</option>`).join('')}</select></label>`).join('')}${shapeSliders(Object.fromEntries(designSlots[designSlot].filter(key=>Object.hasOwn(shapeControls,key)).map(key=>[key,shapeControls[key]])),designDraft,'data-design-range')}<button class="primary">Publish item</button></form></div></section>`:''}`:''}`;
+ ${brand?`<div class="section-title"><h2>Collection</h2><span>${t(brandStyles[brand.style])}</span></div><div class="creative-grid">${brand.items.map(item=>`<button class="creation-card" data-action="try-brand-item" data-id="${esc(item.id)}"><span class="item-swatch" style="--item-color:${(item.slot==='glasses'&&item.design.glassesColor?clothes.glassesColor[item.design.glassesColor]:clothes[item.slot][item.design[item.slot]])[1]}">${icon('star')}</span><strong>${esc(item.name)}</strong><small>${t('Try on')}</small></button>`).join('')}</div>
+ ${mine&&brand.items.length<collectionLimit?`<section class="wardrobe design-section"><h2>Design an item</h2><div class="profile-editor"><canvas id="design-preview" data-orbit="design" width="540" height="672" aria-label="Design preview"></canvas><form class="creation-form" data-create="item"><label>Item<select data-design-slot>${Object.keys(designSlots).map(slot=>`<option value="${slot}" ${designSlot===slot?'selected':''}>${t(lookLabels[slot])}</option>`).join('')}</select></label>${designSlots[designSlot].filter(key=>!Object.hasOwn(shapeControls,key)).map(key=>`<label>${t(lookLabels[key])}<select data-design-key="${key}">${optionsForDesign(key).filter(o=>!(designSlot==='bag'&&key==='bag'&&o.index===0)).map(o=>`<option value="${o.index}" ${designDraft[key]===o.index?'selected':''}>${esc(t(o.label))}</option>`).join('')}</select></label>`).join('')}${shapeSliders(Object.fromEntries(designSlots[designSlot].filter(key=>Object.hasOwn(shapeControls,key)).map(key=>[key,shapeControls[key]])),designDraft,'data-design-range')}<button class="primary">Publish item</button></form></div></section>`:''}`:''}`;
  drawDesign();
 }
 function drawVenuePreview(){const canvas=main.querySelector('#venue-preview'),venue=profileId?venueById(profileId):ownVenue();if(!canvas||!venueDraft)return;drawPhoto(canvas,defaultLook,0,{...defaultShot,frame:1},{...(venue?.asset?{venueAsset:venue.asset}:{venue:venueDraft}),emptyVenue:true});}
@@ -355,7 +355,7 @@ const venueLabels={wall:'Walls',floor:'Floor',furniture:'Furniture',decor:'Decor
 function showBrandTryOn(id){
  const item=itemById(id);if(!item)return;
  modal(esc(item.name),`<canvas class="preview" id="brand-try" width="540" height="672" aria-label="Try-on preview"></canvas><button class="primary" data-action="wear-brand-item" data-id="${esc(item.id)}">${t('Wear item')}</button>`);
- drawPhoto(dialog.querySelector('#brand-try'),{...look,...item.design,scene:0,car:0},0,defaultShot);
+ drawPhoto(dialog.querySelector('#brand-try'),{...look,...item.design,scene:0,car:0},0,defaultShot,item.slot==='glasses'?{profileFocus:'face'}:{});
 }
 
 function renderProfile() {

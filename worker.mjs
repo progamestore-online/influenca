@@ -22,7 +22,7 @@ export class InfluencaWorld extends DurableObject {
     this.characters = characterMcp(db);
   }
 
-  creatorAction(owner,input){return ['character','character-link'].includes(input?.category)?this.characters.action(owner,input):this.design(owner,input); }
+  creatorAction(owner,input){return ['character','character-link','brand-item'].includes(input?.category)?this.characters.action(owner,input):this.design(owner,input); }
 
   fetch(request) {
     if(new URL(request.url).pathname==='/api/character-connect')return this.characters.browser(request);

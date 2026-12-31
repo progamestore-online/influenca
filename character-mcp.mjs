@@ -1,6 +1,7 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {clothes,defaultLook,shapeControls,shopItems,itemKey} from './public/studio.js';
 import {normalizeDesign} from './public/creations.js';
+import {brandItemMcp} from './brand-item-mcp.mjs';
 import {safeName,fallbackName,handleFor} from './public/safe-content.js';
 const error=(status,message)=>({status,error:message});
 const validOwner=owner=>typeof owner==='string'&&owner.length>0&&owner.length<=128;
@@ -14,6 +15,7 @@ const canonical=row=>row?{...row,name:safeName(row.name)??fallbackName(row.playe
 export function characterMcp(db){
  db.exec(`CREATE TABLE IF NOT EXISTS character_links(owner TEXT PRIMARY KEY,player TEXT UNIQUE NOT NULL REFERENCES profiles(id),revision INTEGER NOT NULL,snapshot TEXT NOT NULL);CREATE TABLE IF NOT EXISTS character_link_challenges(owner TEXT PRIMARY KEY,handle TEXT NOT NULL,hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS character_pair_codes(player TEXT PRIMARY KEY REFERENCES profiles(id),hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL);`);
  const linked=owner=>canonical(db.prepare('SELECT l.*,p.handle,p.name,p.look FROM character_links l JOIN profiles p ON p.id=l.player WHERE l.owner=? AND p.npc=0').get(owner));
+ const brandItems=brandItemMcp(db,linked);
  const rowByPlayer=player=>canonical(db.prepare('SELECT l.*,p.handle,p.name,p.look FROM character_links l JOIN profiles p ON p.id=l.player WHERE l.player=? AND p.npc=0').get(player));
  const sync=row=>{if(!row)return null;if(row.snapshot!==row.look){const revision=row.revision+1;db.prepare('UPDATE character_links SET revision=?,snapshot=? WHERE owner=?').run(revision,row.look,row.owner);return {...row,revision,snapshot:row.look};}return row;};
  const owned=player=>new Set(db.prepare('SELECT slot,item FROM wardrobe_purchases WHERE player=?').all(player).map(x=>itemKey(x.slot,x.item)));
@@ -22,6 +24,7 @@ export function characterMcp(db){
  const validLook=look=>exact(look,Object.keys(defaultLook))&&Object.entries(clothes).every(([k,v])=>Number.isInteger(look[k])&&!!v[look[k]])&&Object.keys(shapeControls).every(k=>Number.isInteger(look[k])&&look[k]>=0&&look[k]<=20);
  function action(owner,input){
   if(!validOwner(owner))return error(401,'Authentication required');
+  if(input?.category==='brand-item')return brandItems(owner,input);
   if(!input||!['character','character-link'].includes(input.category))return error(400,'Unsupported character category');
   const {category,action,id,asset,expected_revision}=input;
   if(category==='character-link'){
