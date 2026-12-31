@@ -107,7 +107,7 @@ try{
   if(await evaluate("document.querySelector('[data-wizard-grade=brightness]')?.value")!=='0')throw new Error('Reset did not clear the adjustment');
   await tap('[data-action=wizard-next]');
   await waitFor("Boolean(document.querySelector('form[data-submit=publish]'))");
-  const metrics=await evaluate("(()=>({scrollWidth:document.documentElement.scrollWidth,width:innerWidth,buttons:[...document.querySelectorAll('dialog button')].filter(e=>e.getBoundingClientRect().height<44).map(e=>e.textContent.trim())}))()");
+  const metrics=await evaluate("(()=>({scrollWidth:document.documentElement.scrollWidth,width:innerWidth,buttons:[...document.querySelectorAll('dialog button')].filter(e=>{const r=e.getBoundingClientRect();return r.height<44||r.width<44}).map(e=>e.textContent.trim())}))()");
   if(metrics.scrollWidth>metrics.width)throw new Error(`Horizontal overflow at ${width}: ${JSON.stringify(metrics)}`);
   if(metrics.buttons.length)throw new Error(`Small dialog buttons at ${width}: ${JSON.stringify(metrics.buttons)}`);
   await tap('form[data-submit=publish] button[type=submit]');

@@ -494,6 +494,7 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .outfit-library h1{font-size:40px;margin:0 0 8px}.outfit-library .outfit-toolbar{margin:12px 0}.outfit-select{display:flex;align-items:center;gap:8px;min-height:44px}.outfit-select input{width:24px;height:24px}.outfit-card small{overflow-wrap:anywhere}.outfit-actions button{min-height:44px}.outfit-library .outfit-grid{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}
 @media(max-width:620px){nav button[data-id=outfits] span{display:block;font-size:9px}nav button[data-id=outfits]{min-width:44px}}
 .outfit-library button,.outfit-library select,.outfit-library input[type=search],dialog button,dialog select{min-height:44px}
+.outfit-library button,dialog button{min-width:44px}
 .outfit-library input[type=range],dialog input[type=range]{min-height:44px;width:100%}
 .outfit-library .shape-sliders{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px}
 .outfit-library .shape-sliders label,.wizard-controls label{display:grid;gap:4px}
