@@ -1,20 +1,24 @@
 import {createHash,randomBytes} from 'node:crypto';
 import {clothes,defaultLook,shapeControls,shopItems,itemKey} from './public/studio.js';
 import {normalizeDesign} from './public/creations.js';
+import {safeName,fallbackName,handleFor} from './public/safe-content.js';
 const error=(status,message)=>({status,error:message});
 const validOwner=owner=>typeof owner==='string'&&owner.length>0&&owner.length<=128;
 const validHandle=id=>typeof id==='string'&&/^[a-z0-9_]{3,64}$/.test(id);
 const digest=value=>createHash('sha256').update(value).digest('hex');
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 const ttl=10*60*1000;
+// Match the canonical handle displayed by gameApi.snapshot, including legacy
+// guests whose stored raw name/handle predates the curated names migration.
+const canonical=row=>row?{...row,name:safeName(row.name)??fallbackName(row.player??row.id),handle:handleFor(safeName(row.name)??fallbackName(row.player??row.id),row.player??row.id)}:null;
 export function characterMcp(db){
  db.exec(`CREATE TABLE IF NOT EXISTS character_links(owner TEXT PRIMARY KEY,player TEXT UNIQUE NOT NULL REFERENCES profiles(id),revision INTEGER NOT NULL,snapshot TEXT NOT NULL);CREATE TABLE IF NOT EXISTS character_link_challenges(owner TEXT PRIMARY KEY,handle TEXT NOT NULL,hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS character_pair_codes(player TEXT PRIMARY KEY REFERENCES profiles(id),hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL);`);
- const linked=owner=>db.prepare('SELECT l.*,p.handle,p.name,p.look FROM character_links l JOIN profiles p ON p.id=l.player WHERE l.owner=? AND p.npc=0').get(owner);
- const rowByPlayer=player=>db.prepare('SELECT l.*,p.handle,p.name,p.look FROM character_links l JOIN profiles p ON p.id=l.player WHERE l.player=? AND p.npc=0').get(player);
+ const linked=owner=>canonical(db.prepare('SELECT l.*,p.handle,p.name,p.look FROM character_links l JOIN profiles p ON p.id=l.player WHERE l.owner=? AND p.npc=0').get(owner));
+ const rowByPlayer=player=>canonical(db.prepare('SELECT l.*,p.handle,p.name,p.look FROM character_links l JOIN profiles p ON p.id=l.player WHERE l.player=? AND p.npc=0').get(player));
  const sync=row=>{if(!row)return null;if(row.snapshot!==row.look){const revision=row.revision+1;db.prepare('UPDATE character_links SET revision=?,snapshot=? WHERE owner=?').run(revision,row.look,row.owner);return {...row,revision,snapshot:row.look};}return row;};
  const owned=player=>new Set(db.prepare('SELECT slot,item FROM wardrobe_purchases WHERE player=?').all(player).map(x=>itemKey(x.slot,x.item)));
  const view=row=>({asset:{schema:1,id:row.handle,revision:row.revision,look:{...defaultLook,...JSON.parse(row.look)}},revision:row.revision,owned:[...owned(row.player)],preview_url:'https://influenca.progamestore.online/connect-character'});
- const tokenPlayer=cookie=>{const token=/(?:^|;\s*)influenca=([a-f0-9]{64})(?:;|$)/.exec(cookie??'')?.[1];return token?db.prepare('SELECT p.id,p.handle,p.look FROM sessions s JOIN profiles p ON p.id=s.player WHERE s.token=? AND p.npc=0').get(token):null;};
+ const tokenPlayer=cookie=>{const token=/(?:^|;\s*)influenca=([a-f0-9]{64})(?:;|$)/.exec(cookie??'')?.[1];return token?canonical(db.prepare('SELECT p.id,p.handle,p.name,p.look FROM sessions s JOIN profiles p ON p.id=s.player WHERE s.token=? AND p.npc=0').get(token)):null;};
  const validLook=look=>exact(look,Object.keys(defaultLook))&&Object.entries(clothes).every(([k,v])=>Number.isInteger(look[k])&&!!v[look[k]])&&Object.keys(shapeControls).every(k=>Number.isInteger(look[k])&&look[k]>=0&&look[k]<=20);
  function action(owner,input){
   if(!validOwner(owner))return error(401,'Authentication required');
@@ -29,8 +33,9 @@ export function characterMcp(db){
    if(existing)return {linked:true,id,revision:sync(existing).revision,preview_url:'https://influenca.progamestore.online/connect-character'};
    if(byCode){
     if(typeof asset.code!=='string'||!(/^[a-f0-9]{32}$/.test(asset.code)))return error(400,'Invalid pairing code.');
-    const pair=db.prepare('SELECT c.player,c.expires,p.handle,p.look FROM character_pair_codes c JOIN profiles p ON p.id=c.player WHERE c.hash=? AND p.npc=0').get(digest(asset.code));
-    if(!pair||pair.expires<=Date.now()||pair.handle!==id)return error(410,'Code expired, invalid, or belongs to a different character.');
+    const pair=canonical(db.prepare('SELECT c.player,c.expires,p.handle,p.name,p.look FROM character_pair_codes c JOIN profiles p ON p.id=c.player WHERE c.hash=? AND p.npc=0').get(digest(asset.code)));
+    if(!pair||pair.expires<=Date.now())return error(410,'This code has expired or was replaced. Generate a new connection code.');
+    if(pair.handle!==id)return error(410,'This code does not match the supplied profile handle.');
     if(rowByPlayer(pair.player))return error(409,'Disconnect the existing character link first.');
     if(action==='validate')return {valid:true,revision:1};
     db.transaction(()=>{db.prepare('INSERT INTO character_links VALUES (?,?,?,?)').run(owner,pair.player,1,pair.look);db.prepare('DELETE FROM character_pair_codes WHERE player=?').run(pair.player);db.prepare('DELETE FROM character_link_challenges WHERE owner=?').run(owner);});

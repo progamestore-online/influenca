@@ -41,3 +41,13 @@ test('in-editor code requires the original session, matches the handle, and prev
  assert.equal((await post(a.cookie,{action:'unlink'})).status,200);assert.equal(act(owner,{category:'character',action:'get',id:a.me.handle}).status,404);
  }finally{await new Promise(r=>s.close(r));}
 });
+
+test('legacy profile stored handles and names use the exact public canonical handle for both pairing directions',async()=>{
+ const {DatabaseSync}=await import('node:sqlite'),{characterMcp}=await import('../character-mcp.mjs'),{defaultLook}=await import('../public/studio.js'),{fallbackName,handleFor}=await import('../public/safe-content.js');
+ const sql=new DatabaseSync(':memory:');const db={exec:q=>sql.exec(q),prepare:q=>sql.prepare(q),transaction:fn=>{sql.exec('BEGIN');try{fn();sql.exec('COMMIT');}catch(e){sql.exec('ROLLBACK');throw e;}}};
+ db.exec('CREATE TABLE profiles(id TEXT PRIMARY KEY,handle TEXT,name TEXT,look TEXT,npc INTEGER);CREATE TABLE sessions(token TEXT PRIMARY KEY,player TEXT);CREATE TABLE wardrobe_purchases(player TEXT,slot TEXT,item INTEGER)');
+ const player='9495f293-0000-4000-8000-000000000000',token='a'.repeat(64),handle=handleFor(fallbackName(player),player);db.prepare('INSERT INTO profiles VALUES(?,?,?,?,?)').run(player,'old-guest-handle','Legacy guest',JSON.stringify(defaultLook),0);db.prepare('INSERT INTO sessions VALUES(?,?)').run(token,player);
+ const m=characterMcp(db),request=body=>new Request('https://influenca.progamestore.online/api/character-connect',{method:body?'POST':'GET',headers:{cookie:'influenca='+token,origin:'https://influenca.progamestore.online'},body:body?JSON.stringify(body):undefined});
+ try{const code=await (await m.browser(request({action:'pair-code'}))).json();assert.equal(code.handle,handle);const input={category:'character-link',action:'save',id:handle,expected_revision:0,asset:{schema:1,id:handle,revision:1,code:code.code}};assert.equal(m.action(owner,{...input,id:'old_guest_handle',asset:{...input.asset,id:'old_guest_handle'}}).status,410);assert.equal(m.action(owner,{...input,action:'validate'}).valid,true);assert.equal(m.action(owner,input).linked,true);assert.equal(m.action(owner,{category:'character',action:'get',id:handle}).asset.id,handle);await m.browser(request({action:'unlink'}));const link=m.action(owner,{category:'character-link',action:'save',id:handle,expected_revision:0,asset:{schema:1,id:handle,revision:1}}),secret=new URLSearchParams(new URL(link.link_url).hash.slice(1)).get('token');assert.equal((await m.browser(request({action:'link',token:secret}))).status,200);assert.equal(m.action(owner,{category:'character-link',action:'list'}).linked.id,handle);}
+ finally{sql.close();}
+});
