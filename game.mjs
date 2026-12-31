@@ -112,6 +112,11 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       look TEXT NOT NULL, preview TEXT, created INTEGER NOT NULL, revision INTEGER NOT NULL,
       PRIMARY KEY(player,id)
     );
+    CREATE TABLE IF NOT EXISTS studio_drafts (
+      id TEXT PRIMARY KEY, owner TEXT NOT NULL REFERENCES profiles(id),
+      created INTEGER NOT NULL, updated INTEGER NOT NULL, recipe TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS studio_drafts_by_owner ON studio_drafts(owner,updated DESC);
     CREATE TABLE IF NOT EXISTS posts (
       id TEXT PRIMARY KEY, author TEXT NOT NULL REFERENCES profiles(id), caption TEXT NOT NULL,
       location TEXT NOT NULL, type TEXT NOT NULL, media BLOB, artwork TEXT, created INTEGER NOT NULL,
@@ -343,6 +348,43 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
 
   async function api(req, res, url) {
     if (req.method !== 'GET' && (!req.headers.origin || req.headers.origin !== url.origin)) fail(403, 'Open the game directly to make changes.');
+    if (url.pathname === '/api/studio/draft') {
+      const token=/(?:^|;\s*)influenca=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie??'')?.[1];
+      const owner=token&&db.prepare('SELECT s.player FROM sessions s JOIN character_links l ON l.player=s.player WHERE s.token=?').get(token)?.player;
+      if(!owner)fail(401,'Sign in and link your character to use drafts.');
+      if(req.method==='GET'){
+        const rows=db.prepare('SELECT recipe,updated FROM studio_drafts WHERE owner=? ORDER BY updated DESC,id').all(owner);
+        return json(res,{drafts:rows.map(row=>{const recipe=JSON.parse(row.recipe);return {outfitId:recipe.outfitId,name:recipe.name??'Current look',recipe,updatedAt:row.updated};})});
+      }
+      if(req.method==='DELETE'){
+        const outfitId=url.searchParams.get('outfitId');
+        if(!outfitId)fail(400,'Choose an outfit.');
+        const rows=db.prepare('SELECT id,recipe FROM studio_drafts WHERE owner=?').all(owner);
+        for(const row of rows)if(JSON.parse(row.recipe).outfitId===outfitId)db.prepare('DELETE FROM studio_drafts WHERE owner=? AND id=?').run(owner,row.id);
+        res.writeHead(204);return res.end(null);
+      }
+      if(req.method==='POST'){
+        const input=(await jsonBody(req)).recipe;
+        if(!input||typeof input!=='object'||Array.isArray(input)||typeof input.outfitId!=='string'||!input.outfitId.trim()||input.outfitId.length>128)fail(400,'Choose an outfit.');
+        const fields=['outfitId','name','tags','photoStyle','grading','revisions','outfitWizardStage','outfitWizardTab','outfitWizardAdjustment','look','shot','includePet','petCapture','photoFilter','pose','venue','background','skin','face','hair','hairColor','hairAccessory','top','bottom','shoes','bag','glasses','jewelry','nails','manicure','wizardStage','effect','light','finish','kind','requestId','petRevision'];
+        if(Object.keys(input).some(key=>!fields.includes(key)))fail(400,'Choose valid draft settings.');
+        const recipe=input;
+        if(['name','outfitWizardStage','outfitWizardTab','outfitWizardAdjustment'].some(key=>key in recipe&&typeof recipe[key]!=='string')||('tags' in recipe&&!Array.isArray(recipe.tags))||['grading','revisions'].some(key=>key in recipe&&(!recipe[key]||typeof recipe[key]!=='object'||Array.isArray(recipe[key])))||('photoStyle' in recipe&&typeof recipe.photoStyle!=='string'))fail(400,'Choose valid draft settings.');
+        if(recipe.look!==undefined&&(!recipe.look||typeof recipe.look!=='object'||Array.isArray(recipe.look)||Object.keys(recipe.look).some(key=>!Object.hasOwn(defaultLook,key))||Object.entries(clothes).some(([key,options])=>!Number.isInteger(recipe.look[key])||!options[recipe.look[key]])||Object.keys(shapeControls).some(key=>!Number.isInteger(recipe.look[key])||recipe.look[key]<0||recipe.look[key]>20)))fail(400,'Choose valid draft settings.');
+        if(recipe.shot!==undefined){const s=recipe.shot;if(!s||typeof s!=='object'||Array.isArray(s)||Object.keys(s).some(key=>!['pose','frame','motion','manual','turn','sequence','expression','easing','loop'].includes(key))||Object.entries(shots).some(([key,values])=>!Number.isInteger(s[key])||!values[s[key]])||(s.motion!==undefined&&(!Number.isInteger(s.motion)||!motions[s.motion]))||(s.turn!==undefined&&(!Number.isInteger(s.turn)||Math.abs(s.turn)>180))||(s.manual!==undefined&&(!s.manual||Object.keys(s.manual).some(key=>!Object.hasOwn(poseControls,key))||Object.entries(s.manual).some(([key,value])=>!Number.isInteger(value)||value<poseControls[key].min||value>poseControls[key].max))))fail(400,'Choose valid draft settings.');}
+        if(recipe.grading!==undefined&&!validGrade(recipe.grading))fail(400,'Choose valid draft settings.');
+        if(recipe.photoStyle!==undefined&&!photoFilters.includes(recipe.photoStyle))fail(400,'Choose valid draft settings.');
+        if((recipe.effect!==undefined&&!photoEffects.includes(recipe.effect))||(recipe.light!==undefined&&!lightPresets.includes(recipe.light))||(recipe.finish!==undefined&&!photoFinishes.includes(recipe.finish))||(recipe.kind!==undefined&&!['photo','clip'].includes(recipe.kind))||(recipe.petRevision!==undefined&&(!Number.isInteger(recipe.petRevision)||recipe.petRevision<1))||(recipe.requestId!==undefined&&(typeof recipe.requestId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(recipe.requestId)))||(recipe.petCapture!==undefined&&!validPetCapture(recipe.petCapture,recipe.shot,recipe.kind)))fail(400,'Choose valid draft settings.');
+        const serialized=JSON.stringify(recipe),timestamp=now();
+        const rows=db.prepare('SELECT id,recipe FROM studio_drafts WHERE owner=?').all(owner);
+        const previous=rows.find(row=>JSON.parse(row.recipe).outfitId===recipe.outfitId);
+        if(!previous&&rows.length>=20)fail(400,'Your drafts are full.');
+        if(previous)db.prepare('UPDATE studio_drafts SET updated=?,recipe=? WHERE owner=? AND id=?').run(timestamp,serialized,owner,previous.id);
+        else db.prepare('INSERT INTO studio_drafts(id,owner,created,updated,recipe) VALUES (?,?,?,?,?)').run(randomUUID(),owner,timestamp,timestamp,serialized);
+        res.writeHead(204);return res.end(null);
+      }
+      fail(405,'Method unavailable.');
+    }
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
     if (req.method === 'GET' && action === 'pet') return json(res,petProfile(player));
