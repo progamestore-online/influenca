@@ -86,6 +86,18 @@ export function gameApi(db) {
       score INTEGER NOT NULL, submitted INTEGER NOT NULL,
       PRIMARY KEY(day, player)
     );
+    -- Earned daily rewards outlive deleted pictures. Old entries are backfilled.
+    CREATE TABLE IF NOT EXISTS brief_rewards (
+      day TEXT NOT NULL, player TEXT NOT NULL REFERENCES profiles(id),
+      post TEXT NOT NULL, score INTEGER NOT NULL, submitted INTEGER NOT NULL,
+      PRIMARY KEY(day,player)
+    );
+    INSERT OR IGNORE INTO brief_rewards(day,player,post,score,submitted)
+      SELECT day,player,post,score,submitted FROM brief_entries;
+    CREATE TABLE IF NOT EXISTS post_requests (
+      player TEXT NOT NULL REFERENCES profiles(id), request_id TEXT NOT NULL,
+      post TEXT NOT NULL, score INTEGER, PRIMARY KEY(player,request_id)
+    );
     CREATE TABLE IF NOT EXISTS activity_times (
       kind TEXT NOT NULL, player TEXT NOT NULL REFERENCES profiles(id),
       item TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(kind, player, item)
@@ -132,8 +144,8 @@ export function gameApi(db) {
 
   function wallet(player){
     const purchases=db.prepare('SELECT slot,item,price FROM wardrobe_purchases WHERE player=?').all(player);
-    const points=db.prepare('SELECT COALESCE(SUM(score),0) AS total FROM brief_entries WHERE player=?').get(player).total;
-    return {coins:250+points-purchases.reduce((sum,item)=>sum+item.price,0),owned:purchases.map(item=>itemKey(item.slot,item.item))};
+    const points=db.prepare('SELECT COALESCE(SUM(score),0) AS total FROM brief_rewards WHERE player=?').get(player).total;
+    return {coins:Math.max(0,250+points-purchases.reduce((sum,item)=>sum+item.price,0)),owned:purchases.map(item=>itemKey(item.slot,item.item))};
   }
   function verifyOwned(player,look){
     const owned=new Set(wallet(player).owned);
@@ -156,9 +168,9 @@ export function gameApi(db) {
       .map(row=>({...publicItem(row),brandName:brandName(row.first,row.last)}))
       .filter(item=>Object.entries(item.design).every(([key,value])=>look[key]===value));
   }
-  function catalogue(player,target,look){
+  function catalogue(player,target,look,selectedVenue){
     const brands=db.prepare('SELECT * FROM fashion_brands ORDER BY (owner=? OR id=?) DESC,created DESC LIMIT 60').all(player,target??'');
-    const venues=db.prepare('SELECT * FROM photo_venues ORDER BY (owner=? OR id=?) DESC,created DESC LIMIT 60').all(player,target??'');
+    const venues=db.prepare('SELECT * FROM photo_venues ORDER BY (id=?) DESC,(owner=? OR id=?) DESC,created DESC LIMIT 60').all(selectedVenue??'',player,target??'');
     const byBrand=new Map();
     if(brands.length){
       const placeholders=brands.map(()=>'?').join(',');
@@ -168,14 +180,14 @@ export function gameApi(db) {
     }
     return {brands:brands.map(row=>({...publicBrand(row,player),items:byBrand.get(row.id)??[]})),venues:venues.map(row=>publicVenue(row,player)),worn:wornItems(player,look)};
   }
-  function snapshot(player, page, target) {
+  function snapshot(player, page, target, selectedVenue) {
     const profiles = db.prepare(`
       SELECT id, handle, name, bio, look, npc,
         (SELECT COUNT(*) FROM follows WHERE target = profiles.id) AS followers,
         (SELECT COUNT(*) FROM follows WHERE player = profiles.id) AS following,
         (SELECT COUNT(*) FROM posts WHERE author = profiles.id AND (artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=posts.id))) AS post_count,
-        (SELECT COALESCE(SUM(score), 0) FROM brief_entries WHERE player = profiles.id) AS points,
-        (SELECT COUNT(*) FROM brief_entries WHERE player = profiles.id) AS entries,
+        (SELECT COALESCE(SUM(score), 0) FROM brief_rewards WHERE player = profiles.id) AS points,
+        (SELECT COUNT(*) FROM brief_rewards WHERE player = profiles.id) AS entries,
         EXISTS(SELECT 1 FROM follows WHERE player = ? AND target = profiles.id) AS followed
       FROM profiles ORDER BY npc DESC, name
     `).all(player);
@@ -226,10 +238,10 @@ export function gameApi(db) {
       ORDER BY created DESC LIMIT 60
     `).all(player, player, player, player, player);
     const brief = currentBrief();
-    const entered = db.prepare('SELECT score, post FROM brief_entries WHERE day = ? AND player = ?').get(brief.id, player);
-    const leaderboard = db.prepare('SELECT player, score FROM brief_entries WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
+    const entered = db.prepare('SELECT score, post FROM brief_rewards WHERE day = ? AND player = ?').get(brief.id, player);
+    const leaderboard = db.prepare('SELECT player, score FROM brief_rewards WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
     return {
-      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard,
+      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard,
       posts: posts.map(post => {
         const author=profiles.find(p=>p.id===post.author);
         const cleanComments=comments.all(post.id).filter(c=>commentChoices.includes(c.text)).map(c=>{
@@ -253,9 +265,20 @@ export function gameApi(db) {
     if (req.method !== 'GET' && (!req.headers.origin || req.headers.origin !== url.origin)) fail(403, 'Open the game directly to make changes.');
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
-    if (req.method === 'GET' && action === 'state') return json(res, snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile')));
+    if (req.method === 'GET' && action === 'state') return json(res, snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
     if (req.method === 'POST' && action === 'post') {
       const data = await jsonBody(req);
+      // A single browser capture gets a single receipt, even after retransmission.
+      // Existing clients can omit requestId. It is a technical UUID, not user text.
+      const requestId=data.requestId;
+      if(requestId!==undefined){
+        if(typeof requestId!=='string'||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i).test(requestId))fail(400,'Choose an approved option.');
+        const previous=db.prepare('SELECT post,score FROM post_requests WHERE player=? AND request_id=?').get(player,requestId);
+        if(previous){
+          if(!db.prepare('SELECT 1 FROM posts WHERE id=?').get(previous.post))fail(409,'This post is unavailable.');
+          return json(res,{id:previous.post,...(previous.score===null?{}:{score:previous.score})},201);
+        }
+      }
       const choose = (list, value) => {
         if (!Number.isInteger(value) || value < 0 || value >= list.length) fail(400, 'Choose an approved option.');
         return list[value];
@@ -284,7 +307,14 @@ export function gameApi(db) {
       const venue=data.venue===undefined||data.venue===null?null:db.prepare('SELECT * FROM photo_venues WHERE id=?').get(typeof data.venue==='string'&&data.venue.length<=60?data.venue:'');
       if(data.venue!==undefined&&data.venue!==null&&!venue)fail(404,'Venue unavailable.');
       // Freeze the chosen venue and actual equipped item tags. Never trust client tags or artwork.
-      if(venue){const snapshot=publicVenue(venue,player);style.venue=snapshot.design;}
+      if(venue){
+        const snapshot=publicVenue(venue,player);
+        if(data.venueDesign!==undefined){
+          const design=normalizeVenue(data.venueDesign);
+          if(!design||JSON.stringify(design)!==JSON.stringify(snapshot.design))fail(409,'The venue changed; take another picture.');
+        }
+        style.venue=snapshot.design;
+      }
       const tags=data.tagItems===true?wornItems(player,look).map(({id,brand,name,brandName})=>({id,brand,name,brandName})):[];
       const recipe={look,shot,style,kind:data.kind,...(venue?{venue:{id:venue.id,name:venueName(venue.first,venue.last)}}:{}),...(tags.length?{tags}:{})};
       const id=randomUUID();
@@ -292,14 +322,19 @@ export function gameApi(db) {
       let score;
       if (data.brief!==undefined) {
         if(data.brief!==brief.id)fail(409,'The brief has closed. Open today’s brief and try again.');
-        score=scoreBrief(brief,look,shot);
+        score=scoreBrief(brief,look,shot,Boolean(venue));
         if(score===0)fail(400,'Match at least one brief requirement to enter.');
       }
       db.transaction(()=>{
-        if(score!==undefined&&db.prepare('SELECT 1 FROM brief_entries WHERE day=? AND player=?').get(brief.id,player))fail(409,'You’ve already entered today’s brief.');
+        if(score!==undefined&&db.prepare('SELECT 1 FROM brief_rewards WHERE day=? AND player=?').get(brief.id,player))fail(409,'You’ve already entered today’s brief.');
         db.prepare('INSERT INTO posts(id,author,caption,location,type,created) VALUES (?,?,?,?,?,?)').run(id,player,caption,venue?venueName(venue.first,venue.last):clothes.scene[look.scene][0],data.kind==='clip'?'video/game-recipe':'image/game-recipe',Date.now());
         db.prepare('INSERT INTO post_recipes(post,recipe) VALUES (?,?)').run(id,JSON.stringify(recipe));
-        if(score!==undefined)db.prepare('INSERT INTO brief_entries VALUES (?,?,?,?,?)').run(brief.id,player,id,score,Date.now());
+        if(score!==undefined){
+          const submitted=Date.now();
+          db.prepare('INSERT INTO brief_entries VALUES (?,?,?,?,?)').run(brief.id,player,id,score,submitted);
+          db.prepare('INSERT INTO brief_rewards VALUES (?,?,?,?,?)').run(brief.id,player,id,score,submitted);
+        }
+        if(requestId!==undefined)db.prepare('INSERT INTO post_requests VALUES (?,?,?,?)').run(player,requestId,id,score??null);
       });
       return json(res,{id,score},201);
     }

@@ -22,8 +22,9 @@ export function currentBrief(now = Date.now()) {
   return { ...brief, id: String(day), closes: (day + 1) * 86400000 };
 }
 
-export function scoreBrief(brief, look, shot) {
+export function scoreBrief(brief, look, shot, venue = false) {
   const selections = { ...look, ...shot };
+  if (venue) { delete selections.scene; delete selections.car; }
   return brief.criteria.reduce((score, [key, value]) => score + (selections[key] === value ? 25 : 0), 0);
 }
 

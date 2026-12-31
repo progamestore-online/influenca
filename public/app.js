@@ -87,6 +87,10 @@ const wardrobeGroups = {
   Shop:[], 'My looks':[],
 };
 const poseLabels={leftArm:'Left arm',rightArm:'Right arm',leftElbow:'Left elbow',rightElbow:'Right elbow',leftLeg:'Left leg',rightLeg:'Right leg',leftKnee:'Left knee',rightKnee:'Right knee',headTilt:'Head tilt',headTurn:'Head turn',waist:'Waist'};
+function applyLook(next){
+  look=next;state.me.look={...next};
+  if(state.creations)state.creations.worn=state.creations.worn.filter(item=>Object.entries(item.design).every(([key,value])=>next[key]===value));
+}
 const owned=(key,index)=>!shopPrice(key,index)||Boolean(state?.wardrobe?.owned?.includes(itemKey(key,index)));
 let tryItem,profileTurn=0,dragPose;
 let discoverTab='Brands',selectedVenue,venueDraft,venueDraftId,designSlot='top',designDraft;
@@ -111,10 +115,15 @@ let look;
 let draft;
 let toastTimer;
 let recording = false;
+let submitting=false, creating=false;
 
 async function api(path, options) {
   const res = await fetch('/api/' + path, options);
-  if (!res.ok) throw new Error((await res.json()).error ?? 'Try again in a moment.');
+  if (!res.ok) {
+    let detail;
+    try { detail=(await res.json()).error; } catch {}
+    throw Object.assign(new Error(detail??'Try again in a moment.'),{status:res.status});
+  }
   return res.json();
 }
 
@@ -132,6 +141,7 @@ function announce(message) {
 async function refresh() {
   const params = new URLSearchParams({ page: page === 'home' ? 'following' : page });
   if (profileId) params.set('profile', profileId);
+  if(page==='studio'&&selectedVenue)params.set('venue',selectedVenue);
   const version = ++refreshVersion;
   const next = await api('state?' + params);
   if (version !== refreshVersion) return;
@@ -395,10 +405,10 @@ function renderBrief() {
 
 function renderStudio() {
   look ??= { ...defaultLook, ...state.me.look };
-  const briefScore = scoreBrief(state.brief, look, shot);
+  const briefScore = scoreBrief(state.brief, look, shot, Boolean(currentVenue()));
   const shooting = shootBrief && !state.entered;
   main.innerHTML = heading('YOUR CREATOR STUDIO', 'Photo studio', 'Pose, light, filter and share your own character.') + `
-    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([key,value,label]) => `<li class="${(shot[key]??look[key])===value?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
+    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([key,value,label]) => `<li class="${(!currentVenue()||!['scene','car'].includes(key))&&(shot[key]??look[key])===value?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
     <div class="studio-grid">
       <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" width="900" height="1120" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>3D is unavailable on this browser; using the original drawing.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
@@ -451,6 +461,7 @@ main.addEventListener('pointermove',event=>{
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture'])main.addEventListener(type,()=>{dragPose=undefined;});
 main.addEventListener('change', async event => {
+  if(recording||lookWriting||submitting||creating)return;
   if(event.target.matches('select[data-design-slot]')){initDesign(event.target.value);renderBrand();localize(main);return;}
   if(event.target.matches('select[data-design-key]')){designDraft[event.target.dataset.designKey]=Number(event.target.value);drawDesign();return;}
   if(event.target.matches('select[data-venue-key]')){venueDraft[event.target.dataset.venueKey]=Number(event.target.value);drawVenuePreview();return;}
@@ -467,7 +478,7 @@ main.addEventListener('change', async event => {
   } else if (set && ['scene','car'].includes(set)) {
     const next = { ...look, [set]:Number(event.target.value) };
     lookWriting=true;
-    try { await write('look',next); look=next; }
+    try { await write('look',next); applyLook(next); }
     catch(error){ announce(error.message); }
     finally { lookWriting=false; renderStudio(); main.querySelector('select[data-set="'+set+'"]')?.focus(); }
   } else if (style === 'light' && lightPresets.includes(event.target.value)) {
@@ -482,8 +493,8 @@ function modal(title, contents) {
 }
 
 function composer(kind) {
-  const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot)>0 ? state.brief.id : undefined;
-  draft={kind,brief,venue:currentVenue()?.id,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual}},style:{...venueStyle()}};
+  const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot,Boolean(currentVenue()))>0 ? state.brief.id : undefined;
+  draft={kind,brief,requestId:crypto.randomUUID(),venue:currentVenue()?.id,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual}},style:{...venueStyle()}};
   modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="900" height="1120" aria-label="Your in-game photo"></canvas>
     <form data-submit="publish"><label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
     ${catalog().worn.length?`<label class="tag-choice"><input type="checkbox" name="tagItems" checked> ${t('Tag worn brand items')}</label>`:''}<p class="muted">${esc(currentVenue()?.name??t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
@@ -502,13 +513,14 @@ function commentDialog(id) {
   modal('Comments', `<div class="comments">${post.comments.map(comment=>`<p><b>@${esc(comment.handle)}</b> ${esc(comment.text)}</p>`).join('')||'<p class="muted">Be the first to send a kind comment.</p>'}</div><form data-submit="comment" data-id="${esc(id)}"><label>Choose a friendly comment<select name="choice">${commentChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label><button class="primary">Send comment</button></form>`);
 }
 
+dialog.addEventListener('cancel',event=>{if(submitting)event.preventDefault();});
 dialog.addEventListener('close', () => {
   draft = undefined;
 });
 
 document.addEventListener('click', async event => {
   const button = event.target.closest('button[data-action]');
-  if (!button || recording || lookWriting) return;
+  if (!button || recording || lookWriting || submitting || creating) return;
   const { action, id } = button.dataset;
   button.disabled = true;
   try {
@@ -594,7 +606,9 @@ document.addEventListener('click', async event => {
           nextLook={...look,[key]:index};
         } else if(action==='buy-wear'){
           if(!tryItem)break;const {key,index}=tryItem;
-          state.wardrobe=await write('buy',{key,index});nextLook={...look,[key]:index};
+          lookWriting=true;
+          try{state.wardrobe=await write('buy',{key,index});nextLook={...look,[key]:index};}
+          finally{lookWriting=false;}
         } else if(action==='load-look'){
           const saved=localLooks()[Number(id)];if(!saved)break;nextLook={...defaultLook,...saved};
         } else if(action==='random'){
@@ -607,8 +621,7 @@ document.addEventListener('click', async event => {
         recording = true;
         try {
           await write('look', nextLook);
-          look = nextLook;
-          state.me.look = { ...nextLook };
+          applyLook(nextLook);
           renderProfile();
           main.querySelector(action==='editorial-look'?'[data-action=editorial-look]':'[data-action=outfit][data-id="' + id + '"]')?.focus();
         } finally {
@@ -638,25 +651,29 @@ document.addEventListener('click', async event => {
 
 main.addEventListener('submit',async event=>{
  const form=event.target;if(!form.matches('form[data-create]'))return;
- event.preventDefault();const values=Object.fromEntries(new FormData(form)),btn=event.submitter??form.querySelector('button');btn.disabled=true;
+ event.preventDefault();if(creating||submitting||recording||lookWriting)return;creating=true;const values=Object.fromEntries(new FormData(form)),btn=event.submitter??form.querySelector('button');btn.disabled=true;
  try{
   const action=form.dataset.create;
   if(action==='brand'){const result=await write('save-brand',{first:Number(values.first),last:Number(values.last),style:Number(values.style)});await navigate('brand',result.id);}
   if(action==='item'){await write('design-item',{slot:designSlot,design:{...designDraft}});await refresh();announce(t('Item published.'));}
   if(action==='venue'){const result=await write('save-venue',{first:Number(values.first),last:Number(values.last),design:{...venueDraft}});venueDraftId=undefined;await navigate('venue',result.id);}
- }catch(error){announce(error.message);}finally{btn.disabled=false;}
+ }catch(error){announce(error.message);}finally{btn.disabled=false;creating=false;}
 });
 dialog.addEventListener('submit', async event => {
   event.preventDefault();
+  if(submitting||creating||recording||lookWriting)return;
+  submitting=true;
   const form = event.target;
   const data = Object.fromEntries(new FormData(form));
   const button = event.submitter ?? form.querySelector('button');
   const errorBox = dialog.querySelector('.form-error');
   errorBox.hidden = true;
-  button.disabled = true;
+  const submittingButtons=[...form.querySelectorAll('button[type=submit],button:not([type])')];
+  submittingButtons.forEach(b=>b.disabled=true);
   try {
     if (form.dataset.submit === 'publish') {
-      const payload = {caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.venue?{venue:draft.venue}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
+      if(!draft)throw new Error('Take another picture.');
+      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.venue?{venue:draft.venue,venueDesign:draft.style.venue}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       const result = await write('post', payload);
       dialog.close();
       shootBrief=false;
@@ -672,14 +689,21 @@ dialog.addEventListener('submit', async event => {
       await refresh();
     }
   } catch (error) {
-    if (dialog.open && errorBox.isConnected) {
+    // A photo must match the actual captured scene, not a newly edited venue or
+    // outfit. Refresh Studio immediately so retaking fixes the conflict.
+    if(form.dataset.submit==='publish'&&error.status===409&&['The venue changed; take another picture.','Your look changed; take another picture.'].includes(error.message)){
+      dialog.close();
+      try{await refresh();}catch{}
+      announce(error.message);
+    } else if (dialog.open && errorBox.isConnected) {
       errorBox.textContent = localizedText(error.message);
       errorBox.hidden = false;
     } else {
       announce(error.message);
     }
   } finally {
-    button.disabled = false;
+    submittingButtons.forEach(b=>b.disabled=false);
+    submitting=false;
   }
 });
 
