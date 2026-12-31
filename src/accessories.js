@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {morph,lookColor} from '../public/studio.js';
+import {bootShaftHeight} from './clothing-coverage.js';
 const v=(look,key)=>morph(look,key),mat=(color,choice=0)=>{
  const p=[[.5,.02,.10],[.36,.02,.16],[.19,.03,.69],[.91,0,.0],[.30,.02,.40],[.22,.7,.45]][choice]??[.5,.02,.10];
  return new THREE.MeshPhysicalMaterial({color,roughness:p[0],metalness:p[1],clearcoat:p[2],clearcoatRoughness:.20,...(choice===3?{sheen:1,sheenColor:color,sheenRoughness:.8}:{})});
@@ -15,12 +16,12 @@ function oval(g,m,at,size,rot){return mesh(g,new THREE.SphereGeometry(1,24,16),m
 function loftUpper(g,material,profiles,tip){
  const pos=[],uv=[],ix=[],rows=profiles.length-1,sides=64;
  for(let r=0;r<=rows;r++)for(let j=0;j<=sides;j++){
-  const [y,w,d,z]=profiles[r],a=j/sides*Math.PI*2, c=Math.cos(a),ss=Math.sin(a);const toe=1-(.42-tip)*Math.max(0,c)**3;
-  pos.push(ss*w*toe,y,z+c*d);uv.push(j/sides,r/rows);if(r<rows&&j<sides){const n=r*(sides+1)+j,k=n+sides+1;ix.push(n,n+1,k,n+1,k+1,k);}
+  const [y,w,d,z,cx=0]=profiles[r],a=j/sides*Math.PI*2, c=Math.cos(a),ss=Math.sin(a);const toe=1-(.42-tip)*Math.max(0,c)**3;
+  pos.push(cx+ss*w*toe,y,z+c*d);uv.push(j/sides,r/rows);if(r<rows&&j<sides){const n=r*(sides+1)+j,k=n+sides+1;ix.push(n,n+1,k,n+1,k+1,k);}
  }
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(ix);geo.computeVertexNormals();material.side=THREE.DoubleSide;return mesh(g,geo,material);
 }
-export function makeFootwear(parent,ankle,side,look){
+export function makeFootwear(parent,ankle,side,look,limb={}){
  const g=new THREE.Group();g.position.set(...ankle);parent.add(g);
  const color=lookColor('shoes',look),leather=mat(color,look.shoeMaterial||(look.shoes===3?2:1)),trim=mat(new THREE.Color(color).lerp(new THREE.Color('#3d283c'),.23)),hardware=metal(look.shoes===3?'#ebd4b9':'#cfac76'),soleMat=mat(look.shoes===3?new THREE.Color(color).multiplyScalar(.83):look.shoes===1||look.shoes===6?'#ded9cd':'#412c30',look.shoes===3?2:0);
  const boot=[0,3].includes(look.shoes),heel=[4,5].includes(look.shoes),sneaker=[1,6].includes(look.shoes),w=.20*(1+v(look,'shoeWidthMorph')*.30),len=.34*(1+v(look,'shoeLengthMorph')*.30),sole=.045+(v(look,'soleHeightMorph')+1)*.028+(look.shoes===3?.065:0),h=Math.max(.014,(heel?.095:.025)+v(look,'heelHeightMorph')*.065),back=-.07,front=len-.07;
@@ -28,18 +29,22 @@ export function makeFootwear(parent,ankle,side,look){
  // Foot-shaped sole follows an actual outlined extrusion rather than a sphere.
  const outline=new THREE.Shape();outline.moveTo(-w*.40,back);outline.bezierCurveTo(-w*.65,back+.10,-w*.57,front-.08,-w*tip,front-.025);outline.quadraticCurveTo(0,front+.025,w*tip,front-.025);outline.bezierCurveTo(w*.57,front-.08,w*.65,back+.10,w*.40,back);outline.quadraticCurveTo(0,back-.018,-w*.40,back);
  const geo=new THREE.ExtrudeGeometry(outline,{depth:sole,bevelEnabled:true,bevelSegments:3,bevelSize:.008,bevelThickness:.008,curveSegments:16});geo.rotateX(Math.PI/2);mesh(g,geo,soleMat,[0,-.235+sole,0]);
- const shaft=boot?Math.max(.16,(look.shoes===3?.52:.27)*(1+v(look,'bootHeightMorph')*.65)):0;
+ const shaft=bootShaftHeight(look),kneeGap=limb.knee?limb.knee[1]-ankle[1]:Infinity,high=limb.upper&&limb.hip&&shaft>kneeGap+.02,lowerShaft=high?kneeGap+.025:shaft;
+ const centerAt=y=>{if(!limb.knee||y<=0)return [0,0];const t=Math.min(1,y/kneeGap);return [(limb.knee[0]-ankle[0])*t,(limb.knee[2]-ankle[2])*t];};
+ const bootRadius=y=>Math.max(w*(.42+.07*Math.min(1,y/Math.max(.16,shaft))),.061+.040*Math.min(1,y/(Number.isFinite(kneeGap)?kneeGap:.62))+.015*Math.max(0,(y-(Number.isFinite(kneeGap)?kneeGap:.62))/.24));
+ const row=(y,r=bootRadius(y),scale=1,where=centerAt)=>{const [x,z]=where(y);return [y,r*scale,r*scale*.96,z,x];};
  const baseY=-.235+sole,footL=len*.51,footZ=(front+back)*.5;
  const profile=[[baseY,w*.44,footL*.93,footZ],[baseY+.016,w*.51,footL,footZ],[baseY+.047,w*.51,footL*.98,footZ],[baseY+.078,w*.47,footL*.84,footZ-.02],[baseY+.111,w*.42,footL*.60,footZ-.042],[baseY+.137,w*.38,footL*.40,0]];
- if(boot){profile.push([.075,w*.42,w*.43,0],[shaft*.26,w*.40,w*.42,0],[shaft*.47,w*.44,w*.46,0],[shaft*.76,w*.49,w*.49,0],[shaft,w*.48,w*.49,0]);}
+ if(boot){const start=Math.max(.075,baseY+.145),range=lowerShaft-start;profile.push(row(start));for(const t of [.25,.5,.76,1])profile.push(row(start+range*t));}
  else profile.push([baseY+.15,w*.25,footL*.24,-.008]);
  loftUpper(g,leather,profile,tip);
  if(heel||h>.065){const block=roundedRect(w*.76,Math.min(.12,len*.36),.018),geo=new THREE.ExtrudeGeometry(block,{depth:h,bevelEnabled:true,bevelSegments:3,bevelSize:.005,bevelThickness:.005});geo.rotateX(Math.PI/2);mesh(g,geo,trim,[0,-.238+h,back+.035]);}
  if(boot){const n=look.shoes===3?4:2;
-  for(let i=0;i<n;i++){let yy=shaft*(i+1)/(n+1),radius=w*(.42+.07*(i+1)/(n+1)),strapW=.028*(1+v(look,'strapWidthMorph')*.5);const q=[[yy-strapW,radius*.99,radius,0],[yy-strapW*.7,radius*1.10,radius*1.09,0],[yy+strapW*.7,radius*1.10,radius*1.09,0],[yy+strapW,radius*.99,radius,0]];loftUpper(g,leather,q,tip);
-   if(look.shoeHardware!==1){const ring=roundedRect(.057,.047,.009).getPoints(24).map(p=>[side*w*.22+p.x,yy+p.y,radius*1.13]);path(g,hardware,[...ring,ring[0]],.005);path(g,hardware,[[side*w*.22-.025,yy,radius*1.16],[side*w*.22+.026,yy,radius*1.16]],.004);}
-  }
-  const rim=[];for(let j=0;j<=64;j++){const a=j/64*Math.PI*2;rim.push([Math.sin(a)*w*.485,shaft,Math.cos(a)*w*.49]);}path(g,trim,rim,.005);
+  const strap=(target,y,radius,where)=>{const stripe=.023*(1+v(look,'strapWidthMorph')*.5),q=[[y-stripe,.99],[y-stripe*.7,1.10],[y+stripe*.7,1.10],[y+stripe,.99]].map(([h,s])=>row(h,radius,s,where));loftUpper(target,leather,q,.42);const [x,z]=where(y);if(look.shoeHardware!==1){const ring=roundedRect(.057,.047,.009).getPoints(24).map(p=>[x+side*radius*.32+p.x,y+p.y,z+radius*1.10]);path(target,hardware,[...ring,ring[0]],.005);path(target,hardware,[[x+side*radius*.32-.025,y,z+radius*1.14],[x+side*radius*.32+.026,y,z+radius*1.14]],.004);}};
+  const cuff=(target,y,radius,where)=>{const [x,z]=where(y),rim=[];for(let j=0;j<=64;j++){const a=j/64*Math.PI*2;rim.push([x+Math.sin(a)*radius,y,z+Math.cos(a)*radius*.96]);}path(target,trim,rim,.005);};
+  for(let i=0;i<n;i++){const y=shaft*(i+1)/(n+1);if(!high||y<=kneeGap)strap(g,y,bootRadius(y),centerAt);}
+  if(!high)cuff(g,lowerShaft,bootRadius(lowerShaft),centerAt);
+  else{const joint=new THREE.Group();joint.name='articulated-upper-boot';joint.position.set(...limb.knee);limb.upper.add(joint);const above=shaft-kneeGap,gap=limb.hip[1]-limb.knee[1],upperAt=y=>[(limb.hip[0]-limb.knee[0])*Math.max(0,y)/gap,(limb.hip[2]-limb.knee[2])*Math.max(0,y)/gap];const qs=[-.04,0,above*.35,above*.73,above].map(y=>row(y,bootRadius(kneeGap+y),1,upperAt));loftUpper(joint,leather,qs,.42);for(let i=0;i<n;i++){const y=shaft*(i+1)/(n+1);if(y>kneeGap)strap(joint,y-kneeGap,bootRadius(y),upperAt);}cuff(joint,above,bootRadius(shaft),upperAt);}
  }
  if((sneaker||look.shoeHardware===3)&&look.shoeHardware!==1)for(let j=0;j<4;j++){const z=.04+j*.03;path(g,trim,[[-w*.30,-.03,z],[0,-.015,z+.009],[w*.30,-.03,z]],.006*(1+v(look,'strapWidthMorph')*.35));}
  if(heel||look.shoeHardware===2||look.shoeHardware===4){path(g,leather,[[-w*.41,-.07,.04],[0,-.025,.04],[w*.41,-.07,.04]],.012*(1+v(look,'strapWidthMorph')*.5));if(look.shoeHardware!==1)roundedBox(g,.043,.033,.018,.005,hardware,[side*w*.32,-.041,.05]);}

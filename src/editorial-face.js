@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import {smoothSeamNormals} from './mesh-normals.js';
+import {renderEditorialLashes} from './editorial-lashes.js';
+import {browMeshes} from './editorial-brows.js';
 import {morph,expressionFor,lookColor} from '../public/studio.js';
 import headData from './character-data/head-points.js';
 import headIndex from './character-data/head-index.js';
@@ -116,14 +118,7 @@ export function makeEditorialHead(parent,look,shot){
   c.toArray(eyeCols,i);
  }
  makeMesh(parent,eyes,ei,eyeCols,new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.18,clearcoat:1,clearcoatRoughness:.08}));
- // A brow and fine lash sweep follows the sculpted mesh surface instead of hovering in front.
- const dark=new THREE.MeshStandardMaterial({color:look.browColor?lookColor('browColor',look):'#312326',roughness:.58});
- const surface=(x,y)=>{let best=-.7,dist=Infinity;for(let i=0;i<p.length;i+=3){const d=(x-p[i])**2+(y-p[i+1])**2;if(p[i+2]>-.09){if(d<dist){dist=d;best=p[i+2];}else if(d<dist+.00045)best=Math.max(best,p[i+2]);}}return best+.325;};
- for(let i=0;i<bounds.length;i++){const b=bounds[i],sign=i===0?-1:1;
-  const browY=b.y+b.ry+.051+morph(look,'browMorph')*.03+morph(expressionFor(look,shot),'browLiftMorph')*.018,arch=[.028,.006,.042,.017,.025][look.browShape]??.028;
-  const coords=[[-1,.00],[-.4,arch*.8],[.24,arch],[.85,.005]].map(([x,y])=>{const xx=b.x+x*b.rx,yy=browY+y+sign*x*morph(look,'browAngleMorph')*.026;return [xx,2.8+yy,surface(xx,yy)+.003];});tube(parent,coords,dark,look.browShape===4?.012:.0075);
-  const lash=[];for(let j=0;j<=12;j++){const x=b.x+sign*(j/12-.5)*b.rx*1.65,y=b.y+b.ry*(.39+.24*Math.sin(j/12*Math.PI));lash.push([x,2.8+y,surface(x,y)+.012]);}tube(parent,lash,dark,look.lashStyle===1?.006:.009);
-  for(let j=look.lashStyle===1?9:6;j<12;j++){const pt=lash[j],len=look.lashStyle===2?.04:look.lashStyle===3?.035:.025; tube(parent,[pt,[pt[0]+sign*len*.26,pt[1]+len*.65,pt[2]+.009],[pt[0]+sign*len*.65,pt[1]+len,pt[2]+.005]],dark,.0019);}
- }
+ browMeshes(parent,bp,p,ind,look);
+ renderEditorialLashes(parent,bp,p,look);
  return {p,eyes,bounds};
 }

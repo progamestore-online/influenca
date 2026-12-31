@@ -173,3 +173,28 @@ for label,name in variants.items():
  for j in range(0,len(pixels),2):pixels[j]=max(20,min(255,round(pixels[j]*163/mean)))
  module('hair-'+label,{'positions':encode('h',positions),'uv':encode('H',[max(0,min(65535,round(x*65535))) for pair in uvs for x in pair]),'index':encode('H',indices),'texture':encode('B',pixels),'width':w,'height':h})
  print('hair variant',label,len(verts),len(indices)//3,w,h)
+# Authored MakeHuman eyelash rim anchors, fitted to the same head with its
+# source reference weights retained. The renderer grows original editable
+# tapered strands from these anchors rather than approximating the eye rim.
+_,lash=read('proxies/eyelashes_eyelashes02.pack')
+def lash_fit(i):return convert(*[sum(p[lash['refs'][i*3+j]*3+k]*lash['weights'][i*3+j] for j in range(3))+lash['offsets'][i*3+k] for k in range(3)])
+face_indices={}
+for i,v in enumerate(fr):face_indices.setdefault(v,i)
+def face_index(v):
+ if v in face_indices:return face_indices[v]
+ q=p[v*3:v*3+3];return min(range(len(fr)),key=lambda i:sum((p[fr[i]*3+k]-q[k])**2 for k in range(3)))
+def lash_anchor(i):return {'p':list(lash_fit(i)),'refs':[face_index(lash['refs'][i*3+j]) for j in range(3)],'weights':[lash['weights'][i*3+j] for j in range(3)]}
+upper=[21,24,20,19,18,1,0,2,3,4,5,6,7];lower=[21,23,17,16,15,14,13,12,11,10,9,7]
+all_lash=[lash_fit(i) for i in range(len(lash['refs'])//3)]
+def mirror(i):
+ x,y,z=all_lash[i];return min((j for j,v in enumerate(all_lash) if v[0]<0),key=lambda j:sum((a-b)**2 for a,b in zip(all_lash[j],(-x,y,z))))
+module('lash-roots',[{'upper':[lash_anchor(mirror(i)) for i in upper],'lower':[lash_anchor(mirror(i)) for i in lower]},{'upper':[lash_anchor(i) for i in upper],'lower':[lash_anchor(i) for i in lower]}])
+# Brow centerline anchors from the authored MakeHuman eyebrow001 proxy.
+_,brow=read('proxies/eyebrows_eyebrow001.pack')
+def brow_fit(i):return convert(*[sum(p[brow['refs'][i*3+j]*3+k]*brow['weights'][i*3+j] for j in range(3))+brow['offsets'][i*3+k] for k in range(3)])
+brow_points=[brow_fit(i) for i in range(len(brow['refs'])//3)]
+centerline=[59,58,48,49,50,51,52,53,54,55,56,57]
+def brow_anchor(i):return {'p':list(brow_points[i]),'refs':[face_index(brow['refs'][i*3+j]) for j in range(3)],'weights':[brow['weights'][i*3+j] for j in range(3)]}
+def mirror_brow(i):
+ x,y,z=brow_points[i];return min((j for j,v in enumerate(brow_points) if v[0]<0),key=lambda j:sum((a-b)**2 for a,b in zip(brow_points[j],(-x,y,z))))
+module('brow-roots',[[brow_anchor(mirror_brow(i)) for i in centerline],[brow_anchor(i) for i in centerline]])

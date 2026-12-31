@@ -1,6 +1,7 @@
 import * as THREE from 'three';
-import {makeTop,makeSleeve,makeSkirt,editorialCoat,editorialBodice,coatFuzz} from './garments.js';
+import {makeTop,makeSleeve,makeSkirt,editorialCoat,editorialBodice,coatFuzz,makeMidriff} from './garments.js';
 import {makeFootwear,makeHandbag,makeEyewear} from './accessories.js';
+import {legCoverage} from './clothing-coverage.js';
 import {makeEditorialHead} from './editorial-face.js';
 import {renderAuthoredLongHair} from './editorial-hair.js';
 import {authoredVenue,renderCreatorInterior,interiorSharedGeometries} from './creator-interiors.js';
@@ -209,6 +210,7 @@ function createCharacter(scene,look,shot){
 
  }
  const skirt=[3,4,5,6].includes(look.bottom),shorts=look.bottom===8;
+ makeMidriff(body,skin,look,{waist:waistFactor,hipRatio:hipFactor/shoulderFactor});
  let fabricSkirt;
  if(skirt){
    const baseLength=look.skirtLength===1?.30:look.skirtLength===2?.64:look.skirtLength===3?1.02:look.bottom===6?.67:.42;
@@ -223,15 +225,19 @@ function createCharacter(scene,look,shot){
    rig[label+'Leg']=leg.joint;rig[label+'Knee']=shin.joint;
    const upper=leg.content,lower=shin.content,pant=skirt?skin:bottom;
    const wide=(look.legFit===2||look.bottom===7?1.5:look.legFit===1?.78:1)*(1+v('pantWidthMorph')*.28),flare=look.legFit===3?1.8*(1+v('pantWidthMorph')*.28):wide;
-   if(shorts){const mid=hip.map((v,i)=>v*.55+knee[i]*.45);segment(upper,bottom,hip,mid,.125,.10);segment(upper,skin,mid,knee,.095,.084);ell(lower,skin,knee,[.091,.096,.08]);sculptLimb(lower,skin,knee,ankle,.083,.055,'calf');}
-   else if(skirt){sculptLimb(upper,skin,hip,knee,.125,.084);ell(lower,skin,knee,[.091,.096,.08]);sculptLimb(lower,skin,knee,ankle,.083,.055,'calf');}
-   else {
-     makeSleeve(upper,pant,trim,hip,knee,{start:.126*wide,end:.09*wide,fold:v('bottomFoldMorph'),phase:side});
-     ell(lower,pant,knee,[.092*wide,.08,.085*wide]);
-     makeSleeve(lower,pant,trim,knee,ankle,{start:.09*wide,end:.069*flare,fold:v('bottomFoldMorph'),phase:side+.7,cuff:true});
+   const coverage=legCoverage(look,hip,knee,ankle);
+   if(shorts||skirt){
+     const start=shorts?hip.map((x,i)=>x*.55+knee[i]*.45):hip;
+     if(shorts){const end=coverage.part(hip,start,.125,.10);if(end)makeSleeve(upper,bottom,trim,hip,end.point,{start:.125,end:end.radius,fold:v('bottomFoldMorph'),cuff:true});}
+     const exposed=coverage.part(start,knee,shorts?.095:.125,.084);if(exposed)sculptLimb(upper,skin,start,exposed.point,shorts?.095:.125,exposed.radius);
+     if(coverage.kneeVisible)ell(lower,skin,knee,[.091,.096,.08]);const calf=coverage.lower(.083,.055);if(calf)sculptLimb(lower,skin,knee,calf.point,.083,calf.radius,'calf');
+   }else{
+     const thigh=coverage.upper(.126*wide,.09*wide),calf=coverage.lower(.09*wide,.069*flare);
+     if(thigh){makeSleeve(upper,pant,trim,hip,thigh.point,{start:.126*wide,end:thigh.radius,fold:v('bottomFoldMorph'),phase:side});if(thigh.point[1]<1.5)line(upper,trim,[[hip[0]+side*.07,1.5,.07],[thigh.point[0]+side*.055,thigh.point[1]+.018,.07]],.006);}
+     if(coverage.kneeVisible)ell(lower,pant,knee,[.092*wide,.08,.085*wide]);
+     if(calf){makeSleeve(lower,pant,trim,knee,calf.point,{start:.09*wide,end:calf.radius,fold:v('bottomFoldMorph'),phase:side+.7,cuff:!coverage.shaft});if(calf.point[1]<.89)line(lower,trim,[[knee[0]+side*.055,.90,.07],[calf.point[0]+side*.025,calf.point[1]+.018,.06]],.006);}
    }
-   if(!skirt&&!shorts){line(upper,trim,[[hip[0]+side*.07,1.5,.07],[knee[0]+side*.055,.95,.07]],.006);line(lower,trim,[[knee[0]+side*.055,.95,.07],[ankle[0]+side*.025,.29,.06]],.006);}
-   makeFootwear(lower,ankle,side,look);
+   makeFootwear(lower,ankle,side,look,{knee,hip,upper});
  }
  // Bent arms built from posed joints, glossy cuffs and fingers instead of flat limbs.
  for(let side of [-1,1]){
@@ -589,7 +595,7 @@ export function poseHandles(){
 }
 // Responsive dressing-room-only camera framing. Capture cameras and immutable
 // post recipes remain unchanged. Fit the real character to the viewport aspect.
-function frameProfile(b,mode,zoom=1){
+function frameProfile(b,mode,zoom=1,pan={x:0,y:0}){
  const doll=b.doll,cam=b.cam,rig=doll.userData.rig,head=doll.userData.profileHead;
  doll.updateMatrixWorld(true);const h=doll.userData.heightRatio||1,center=new THREE.Vector3();let height,width;
  if(mode==='full'){const box=new THREE.Box3().setFromObject(doll),size=box.getSize(new THREE.Vector3());box.getCenter(center);height=size.y*1.065;width=Math.max(size.x,size.z)*1.10;center.z=0;}
@@ -598,7 +604,7 @@ function frameProfile(b,mode,zoom=1){
  else if(mode==='bag'||mode==='hands'){const joint=rig.leftWrist;center.copy(joint.getWorldPosition(new THREE.Vector3()));center.y-=mode==='bag'?.15*h:.045*h;height=(mode==='bag'?1.24:.86)*h;width=(mode==='bag'?1.12:.9)*h;}
  else{center.copy(rig.waist.getWorldPosition(new THREE.Vector3()));center.y+=.34*h;center.z=0;height=1.9*h;width=1.4*h;}
  const span=Math.max(height,width/Math.max(.25,cam.aspect)),dist=span/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2)))+.16*h;
- cam.position.set(center.x,center.y,center.z+dist/Math.max(.65,Math.min(2.6,zoom)));cam.lookAt(center);cam.updateMatrixWorld(true);
+ const viewH=2*dist*Math.tan(THREE.MathUtils.degToRad(cam.fov/2));center.x+=Math.max(-.9,Math.min(.9,pan.x||0))*viewH*cam.aspect;center.y+=Math.max(-.9,Math.min(.9,pan.y||0))*viewH;cam.position.set(center.x,center.y,center.z+dist/Math.max(.65,Math.min(2.6,zoom)));cam.lookAt(center);cam.updateMatrixWorld(true);
 }
 /** Draw one actual three-dimensional frame into the same capture surface used by Profile, Studio and shared recipe posts. */
 export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
@@ -615,7 +621,7 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
   if(r.domElement.width!==canvas.width||r.domElement.height!==canvas.height){r.setSize(canvas.width,canvas.height,false);}
   bundle.cam.aspect=canvas.width/canvas.height;bundle.cam.updateProjectionMatrix();
   animateDoll(bundle,shot,time,(cleanStyle.previewTurn||0)+radians(shot.turn??0));
-  if(cleanStyle.profileFocus)frameProfile(bundle,cleanStyle.profileFocus,cleanStyle.profileZoom);
+  if(cleanStyle.profileFocus)frameProfile(bundle,cleanStyle.profileFocus,cleanStyle.profileZoom,cleanStyle.profilePan);
   r.render(bundle.scene,bundle.cam);
   composite(canvas,r.domElement,cleanStyle);
   return true;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {exposedMidriff} from './clothing-coverage.js';
 
 // Pattern-inspired ring mesh: every panel has real vertices, normals and UVs.
 // This is a lightweight cloth approximation for interactive posing, not a full
@@ -49,9 +50,18 @@ function seam(parent,material,geometry,column,rows=30,sides=72){
  for(let i=0;i<=rows;i++){const j=i*(sides+1)+column;points.push([p.getX(j),p.getY(j),p.getZ(j)]);}
  return stitch(parent,material,points,.003);
 }
+// Only the uncovered belly band is built; covered torso regions never poke
+// through cropped/long tops or the waistband. A small navel indentation is
+// part of the smooth body surface, not an extra object.
+export function makeMidriff(parent,skin,look,{waist=1,hipRatio=1}={}){
+ const span=exposedMidriff(look);if(!span)return null;const {lower,upper}=span,height=upper-lower,w=.195*waist;
+ const g=clothGeometry([[upper,w,.145,0],[upper-height*.30,w*.96,.139,.002],[lower+height*.32,w*.97,.145,.004],[lower,.205*hipRatio,.151,0]],{rows:22,sides:72,folds:0});
+ if(height>.15){const p=g.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);if(z>0)p.setZ(i,z-.009*Math.exp(-Math.pow(x/.021,2)-Math.pow((y-(lower+height*.42))/.018,2)));}g.computeVertexNormals();}
+ const m=shell(parent,g,skin);m.name='exposed-midriff';return m;
+}
 export function makeTop(parent,mat,trim,{kind=0,fit=0,length=0,waist=1,fold=0,neckline=0}={}){
- const loose=1+fit*.19, bottomY=1.73-length*.23-(kind===5?.16:0)+(kind===6?.10:0);
- const profile=[[2.31,.127,.122,0],[2.26,.242,.158,.01],[2.18,.28*loose,.182*loose,.016],[2.05,.24*loose,.177*loose,.005],[1.90,.215*loose*waist,.158*loose,.003],[bottomY,.24*loose,.164*loose,0]];
+ const loose=1+fit*.19, bottomY=Math.min(1.98,1.73-length*.23-(kind===5?.16:0)+(kind===6?.10:0));
+ const profile=[[2.31,.127,.122,0],[2.26,.242,.158,.01],[2.18,.28*loose,.182*loose,.016],[2.05,.24*loose,.177*loose,.005],[Math.max(1.90,bottomY+.035),.215*loose*waist,.158*loose,.003],[bottomY,.24*loose,.164*loose,0]];
  const neck=[.022,.015,.06,.12,.045,0][neckline]??.025;
  const g=clothGeometry(profile,{folds:Math.max(.006,.016+.012*fold),neck,phase:kind*.7,hem:.006});
  const top=shell(parent,g,mat);

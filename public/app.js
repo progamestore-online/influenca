@@ -72,7 +72,7 @@ const icon = name => '<svg width="21" height="21" viewBox="0 0 24 24" fill="none
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
-const lookLabels = { bodyStyle:'Body style',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brows',browColor:'Brow color',lashStyle:'Lashes',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
+const lookLabels = { bodyStyle:'Body style',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
 let profileId;
 let state;
@@ -80,7 +80,7 @@ let search = '';
 const wardrobeGroups = {
   Outfit: ['top','bottom','topColor','bottomColor'],
   Garments:[],Details:['topFabric','bottomFabric','topPrint','bottomPrint','sleeveCut','neckline','skirtLength','legFit','trimColor'],
-  Body:[],Face:[],Eyes:['eyeColor','browShape','browColor','lashStyle'],Nose:[],Mouth:[],Expression:[],
+  Body:[],Face:[],Eyes:['eyeColor'],Brows:['browShape','browColor'],Lashes:['lashStyle','lashColor'],Nose:[],Mouth:[],Expression:[],
   Hair:['hairstyle','hair','fringe','skin','headwear'],
   Makeup:['lipColor','blush','freckles','nails'],
   Shoes:['shoes','shoeColor','shoeMaterial','shoeToe','shoeHardware'], Bags:['bag','bagColor','bagMaterial','bagPrint','bagLock'], Glasses:['glasses','glassesColor','glassesLens'], Jewelry:['earrings','necklace','accessory'], Other:['phone','extra'],
@@ -106,7 +106,7 @@ const selectOptions=(list,value)=>list.map((label,index)=>`<option value="${inde
 
 let wardrobeGroup = 'Outfit';
 let lookCategory = 'top';
-let profileZoom=1,profilePointers=new Map(),pinchStart,profileEditing=true,profileFraming='auto',profileControlsVisible=true,profileResize,profileMcpInfo=null,pairingCode=null,mcpReading=false,profileWriteEpoch=0;
+let profileZoom=1,profilePan={x:0,y:0},profilePointers=new Map(),pinchStart,profileEditing=true,profileFraming='auto',profileControlsVisible=true,profileResize,profileMcpInfo=null,pairingCode=null,mcpReading=false,profileWriteEpoch=0;
 const profileOwn=()=>page==='profile'&&state?.me&&(!profileId||profileId===state.me.id);
 const editorActive=()=>profileOwn()&&profileEditing;
 const groupControls=group=>[...wardrobeGroups[group],...Object.keys(shapeGroups[group]??{})];
@@ -162,7 +162,7 @@ async function refresh() {
 async function navigate(target, profile) {
   if (recording) return;
   if(target!=='profile'){tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
-  else if(!profile||profile===state?.me?.id){profileEditing=true;profileFraming='auto';profileZoom=1;profileControlsVisible=true;}
+  else if(!profile||profile===state?.me?.id){profileEditing=true;profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};profileControlsVisible=true;}
   page = target;
   profileId = profile;
   search = '';
@@ -369,15 +369,15 @@ function renderProfile() {
   main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="page" data-id="studio">Go to Studio</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}`;
   queueMicrotask(paintRecipes);queueMicrotask(paintAvatars);localize(main);
 }
-function autoProfileFocus(){return ['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Nose','Mouth','Expression','Makeup','Glasses','Jewelry'].includes(wardrobeGroup)?(lookCategory==='nails'?'hands':'face'):wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
+function autoProfileFocus(){return ['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Brows','Lashes','Nose','Mouth','Expression','Makeup','Glasses','Jewelry'].includes(wardrobeGroup)?(lookCategory==='nails'?'hands':'face'):wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
 function drawProfileAvatar(){
   const canvas=main.querySelector('#profile-avatar');if(!canvas||!editorActive())return;
   const actual=profileDraft??look,shown=tryItem?{...actual,[tryItem.key]:tryItem.index}:actual;
   const bounds=canvas.getBoundingClientRect(),ratio=Math.min(1.6,window.devicePixelRatio||1),w=Math.min(1400,Math.round(bounds.width*ratio)),h=Math.min(1400,Math.round(bounds.height*ratio));
   if(w>1&&h>1&&(canvas.width!==w||canvas.height!==h)){canvas.width=w;canvas.height=h;}
   const focus=profileFraming==='auto'?autoProfileFocus():profileFraming;
-  drawPhoto(canvas,{...shown,scene:0,car:0},0,{...defaultShot},{filter:'Original',effect:'None',light:'Editorial',previewTurn:profileTurn,profileFocus:focus,profileZoom});
-  canvas.dataset.focus=focus;canvas.dataset.zoom=profileZoom.toFixed(2);
+  drawPhoto(canvas,{...shown,scene:0,car:0},0,{...defaultShot},{filter:'Original',effect:'None',light:'Editorial',previewTurn:profileTurn,profileFocus:focus,profileZoom,profilePan});
+  canvas.dataset.focus=focus;canvas.dataset.zoom=profileZoom.toFixed(2);canvas.dataset.panX=profilePan.x.toFixed(3);canvas.dataset.panY=profilePan.y.toFixed(3);
 }
 function updateProfileControls(){
  const slider=main.querySelector('[data-shape-key]');if(slider){slider.value=look[slider.dataset.shapeKey];slider.parentElement.querySelector('output').value=Number(slider.value)-10;}
@@ -512,7 +512,7 @@ main.addEventListener('pointerdown',event=>{
  if(orbit?.dataset.orbit==='profile'&&editorActive()&&!recording&&!lookWriting){
    event.preventDefault();orbit.setPointerCapture(event.pointerId);profilePointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
    if(profilePointers.size===1){dragOrbit={id:event.pointerId,start:event.clientX,mode:'profile',angle:profileTurn};}
-   else if(profilePointers.size===2){const [a,b]=[...profilePointers.values()];pinchStart={distance:Math.max(10,Math.hypot(a.x-b.x,a.y-b.y)),zoom:profileZoom};dragOrbit=undefined;}
+   else if(profilePointers.size===2){const [a,b]=[...profilePointers.values()];const rect=orbit.getBoundingClientRect();pinchStart={distance:Math.max(10,Math.hypot(a.x-b.x,a.y-b.y)),zoom:profileZoom,pan:{...profilePan},rect,center:{x:((a.x+b.x)/2-rect.left)/rect.width-.5,y:.5-((a.y+b.y)/2-rect.top)/rect.height}};dragOrbit=undefined;}
    return;
  }
  if(orbit&&!recording&&!lookWriting){
@@ -523,7 +523,7 @@ main.addEventListener('pointerdown',event=>{
  event.preventDefault();const key=target.dataset.joint;dragPose={key,id:event.pointerId,x:event.clientX,y:event.clientY,initial:shot.manual?.[key]??0};target.setPointerCapture(event.pointerId);
 });
 main.addEventListener('pointermove',event=>{
- if(profilePointers.has(event.pointerId)){profilePointers.set(event.pointerId,{x:event.clientX,y:event.clientY});if(profilePointers.size>=2&&pinchStart){event.preventDefault();const [a,b]=[...profilePointers.values()],dist=Math.hypot(a.x-b.x,a.y-b.y);profileZoom=Math.max(.65,Math.min(2.6,pinchStart.zoom*dist/pinchStart.distance));queuePreview(drawProfileAvatar);return;}}
+ if(profilePointers.has(event.pointerId)){profilePointers.set(event.pointerId,{x:event.clientX,y:event.clientY});if(profilePointers.size>=2&&pinchStart){event.preventDefault();const [a,b]=[...profilePointers.values()],dist=Math.hypot(a.x-b.x,a.y-b.y);profileZoom=Math.max(.65,Math.min(2.6,pinchStart.zoom*dist/pinchStart.distance));const r=pinchStart.rect,q={x:((a.x+b.x)/2-r.left)/r.width-.5,y:.5-((a.y+b.y)/2-r.top)/r.height};profilePan={x:Math.max(-.9,Math.min(.9,pinchStart.pan.x+pinchStart.center.x/pinchStart.zoom-q.x/profileZoom)),y:Math.max(-.9,Math.min(.9,pinchStart.pan.y+pinchStart.center.y/pinchStart.zoom-q.y/profileZoom))};queuePreview(drawProfileAvatar);return;}}
  if(dragOrbit?.id===event.pointerId){event.preventDefault();
    const angle=dragOrbit.angle+(event.clientX-dragOrbit.start)*.018;
    if(dragOrbit.mode==='profile'||dragOrbit.mode==='design'){profileTurn=angle;queuePreview(dragOrbit.mode==='design'?drawDesign:drawProfileAvatar);}
@@ -537,8 +537,8 @@ main.addEventListener('pointermove',event=>{
  updateStage();
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture'])main.addEventListener(type,event=>{if(profilePointers.has(event.pointerId)){profilePointers.delete(event.pointerId);pinchStart=undefined;if(profilePointers.size===1){const [[id,p]]=profilePointers;dragOrbit={id,start:p.x,mode:'profile',angle:profileTurn};}else dragOrbit=undefined;return;}if(dragPose?.id===event.pointerId)dragPose=undefined;if(dragOrbit?.id===event.pointerId)dragOrbit=undefined;});
-main.addEventListener('wheel',event=>{if(editorActive()&&event.target.id==='profile-avatar'){event.preventDefault();profileZoom=Math.max(.65,Math.min(2.6,profileZoom*Math.exp(-event.deltaY*.002)));queuePreview(drawProfileAvatar);}},{passive:false});
-main.addEventListener('dblclick',event=>{if(editorActive()&&event.target.id==='profile-avatar'){profileZoom=1;drawProfileAvatar();}});
+main.addEventListener('wheel',event=>{if(editorActive()&&event.target.id==='profile-avatar'){event.preventDefault();const before=profileZoom,r=event.target.getBoundingClientRect(),x=(event.clientX-r.left)/r.width-.5,y=.5-(event.clientY-r.top)/r.height;profileZoom=Math.max(.65,Math.min(2.6,profileZoom*Math.exp(-event.deltaY*.002)));profilePan={x:Math.max(-.9,Math.min(.9,profilePan.x+x/before-x/profileZoom)),y:Math.max(-.9,Math.min(.9,profilePan.y+y/before-y/profileZoom))};queuePreview(drawProfileAvatar);}},{passive:false});
+main.addEventListener('dblclick',event=>{if(editorActive()&&event.target.id==='profile-avatar'){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}});
 main.addEventListener('change', async event => {
   if(recording||lookWriting||submitting||creating)return;
   if(page==='profile'&&Object.hasOwn(shapeControls,event.target.dataset.shapeKey)){
@@ -549,9 +549,9 @@ main.addEventListener('change', async event => {
     finally{lookWriting=false;profileDraft=undefined;drawProfileAvatar();updateProfileControls();void pollProfileMcp();}
     return;
   }
-  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileDraft=undefined;wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';profileZoom=1;renderProfile();main.querySelector('[data-wardrobe-group]')?.focus({preventScroll:true});}return;}
+  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileDraft=undefined;wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile();main.querySelector('[data-wardrobe-group]')?.focus({preventScroll:true});}return;}
   if(editorActive()&&event.target.matches('select[data-editor-control]')){if(groupControls(wardrobeGroup).includes(event.target.value)){lookCategory=event.target.value;renderProfile();main.querySelector('[data-editor-control]')?.focus({preventScroll:true});}return;}
-  if(editorActive()&&event.target.matches('select[data-profile-framing]')){profileFraming=event.target.value;profileZoom=1;drawProfileAvatar();return;}
+  if(editorActive()&&event.target.matches('select[data-profile-framing]')){profileFraming=event.target.value;profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();return;}
   if(editorActive()&&event.target.matches('select[data-editor-action]')){const action=event.target.value;event.target.value='';if(action==='studio'){await navigate('studio');return;}if(['editorial-look','random','reset-look','edit','profile-pictures','zoom-in','zoom-out','reset-zoom'].includes(action)){const button=document.createElement('button');button.dataset.action=action;button.hidden=true;main.append(button);button.click();button.remove();}return;}
   if(editorActive()&&event.target.matches('select[data-look-option]')){const key=lookCategory,index=Number(event.target.value);if(!clothes[key]?.[index])return;if(tryOnItem(key,index))return;const next={...look,[key]:index};lookWriting=true;try{await write('look',next);applyLook(next);}catch(e){announce(e.message);}finally{lookWriting=false;updateProfileControls();drawProfileAvatar();void pollProfileMcp();}return;}
   if(event.target.matches('select[data-design-slot]')){initDesign(event.target.value);renderBrand();localize(main);return;}
@@ -675,7 +675,7 @@ document.addEventListener('click', async event => {
       case 'use-profile-picture': await write('profile-picture',{post:id});if(dialog.open)dialog.close();await refresh();announce('Profile picture updated.');break;
       case 'clear-profile-picture': await write('profile-picture',{post:null});if(dialog.open)dialog.close();await refresh();announce('Profile picture removed.');break;
       case 'zoom-in': case 'zoom-out': if(editorActive()){profileZoom=Math.max(.65,Math.min(2.6,profileZoom*(action==='zoom-in'?1.25:.8)));drawProfileAvatar();}break;
-      case 'reset-zoom': if(editorActive()){profileZoom=1;drawProfileAvatar();}break;
+      case 'reset-zoom': if(editorActive()){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}break;
       case 'profile-open': if(profileOwn()){profileEditing=true;profileControlsVisible=true;renderProfile();}break;
       case 'profile-done': if(editorActive()){profileEditing=false;profileDraft=undefined;tryItem=undefined;renderProfile();window.scrollTo(0,0);}break;
       case 'profile-toggle-controls': if(editorActive()){profileControlsVisible=!profileControlsVisible;renderProfile();}break;
@@ -690,7 +690,7 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'play-recipe': await playRecipe(id); break;
-      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; tryItem=undefined; profileDraft=undefined; wardrobeGroup = id; [lookCategory] = groupControls(id); profileFraming='auto';profileZoom=1;renderProfile(); break;
+      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; tryItem=undefined; profileDraft=undefined; wardrobeGroup = id; [lookCategory] = groupControls(id); profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile(); break;
       case 'category': if (page !== 'profile' || profileId && profileId !== state.me.id) break; lookCategory = id; renderProfile(); break;
       case 'filter': if (page==='studio' && photoFilters.includes(id)) { photoStyle.filter=id; renderStudio(); main.querySelector('[data-action=filter][aria-pressed=true]')?.focus(); } break;
       case 'effect': if (page==='studio' && photoEffects.includes(id)) { photoStyle.effect=id; renderStudio(); main.querySelector('[data-action=effect][aria-pressed=true]')?.focus(); } break;
