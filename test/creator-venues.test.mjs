@@ -23,12 +23,22 @@ test('players can visit and photograph owner-published model revisions, but cann
  const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');const url='http://127.0.0.1:'+server.address().port;
  const r=await fetch(url+'/api/state'),cookie=r.headers.get('set-cookie').split(';')[0],state=await r.json();
  const call=async(action,data,status)=>{let r=await fetch(url+'/api/'+action,{method:'POST',headers:{Cookie:cookie,Origin:url,'Content-Type':'application/json'},body:JSON.stringify(data)});assert.equal(r.status,status,action);return r.json()};
- try{const venue=state.creations.venues.find(v=>v.creator);assert.equal(venue.mine,false);assert.equal(venue.asset.schema,1);
+ try{
+ const venues=state.creations.venues.filter(venue=>venue.creator);
+ assert.deepEqual(venues.map(venue=>venue.category),['Hotel lobby','Boutique','Café','Garden']);
  await call('save-venue',{first:0,last:0,design:defaultVenue},403);
- const photo={kind:'photo',look:defaultLook,shot:defaultShot,filter:0,effect:0,light:0,caption:0,venue:venue.id,venueAsset:venue.asset};
- await call('post',{...photo,venueAsset:{...venue.asset,revision:999}},409);
- await call('post',photo,201);
+ const published=new Map();
+ for(const venue of venues){
+   assert.equal(venue.mine,false);
+   assert.equal(venue.asset.schema,1);
+   const photo={kind:'photo',look:defaultLook,shot:defaultShot,filter:0,effect:0,light:0,caption:0,venue:venue.id,venueAsset:venue.asset};
+   await call('post',{...photo,venueAsset:{...venue.asset,revision:999}},409);
+   const {id}=await call('post',photo,201);
+   published.set(id,venue.asset);
+ }
  const refreshed=await(await fetch(url+'/api/state',{headers:{Cookie:cookie}})).json();
- assert.deepEqual(refreshed.posts.find(p=>p.author===state.me.id).recipe.style.venueAsset,venue.asset);
+ for(const [id,asset] of published){
+   assert.deepEqual(refreshed.posts.find(post=>post.id===id)?.recipe.style.venueAsset,asset);
+ }
  }finally{await new Promise(r=>server.close(r))}
 });

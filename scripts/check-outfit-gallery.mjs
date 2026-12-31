@@ -99,6 +99,23 @@ try{
    await send('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});await evalJs("window.dispatchEvent(new Event('online'))");await wait("!document.querySelector('[data-action=save-outfit]').disabled");
    await evalJs("document.querySelector('[data-action=save-outfit]').click()");await wait("document.querySelectorAll('.outfit-card').length===2");
   }
-  console.log('Browser gallery passed at '+width+'px');
+  await evalJs("document.querySelector('[data-action=profile-done]').click()");
+  await evalJs("document.querySelector('[data-action=page][data-id=studio]').click()");
+  await wait("document.querySelector('#stage')?.dataset.renderFinish==='natural'");
+  await evalJs("document.querySelector('[data-action=browse-venues]').click()");
+  await wait("document.querySelectorAll('canvas[data-venue-thumb][data-rendered=true]').length>=3");
+  if(await evalJs("document.querySelector('#dialog').scrollWidth>document.querySelector('#dialog').clientWidth+2"))throw Error('Location picker overflow at '+width);
+  const ids=['venue-art-deco-boutique','venue-japanese-cafe','venue-parisian-rooftop-garden'];
+  for(const id of ids){
+   const open=await evalJs("document.querySelector('#dialog').open");
+   if(!open)await evalJs("document.querySelector('[data-action=browse-venues]').click()");
+   await evalJs(`document.querySelector('[data-action=pick-venue][data-id="${id}"]').click()`);
+   await wait(`document.querySelector('[data-venue-select]')?.value===${JSON.stringify(id)}`);
+   for(const framing of ['1','2']){
+    await select('[data-shot=frame]',framing);
+    if(await evalJs("document.querySelector('#stage').dataset.renderFinish")!=='natural')throw Error('Invalid 3D location frame: '+id);
+   }
+  }
+  console.log('Browser editor, outfits, and locations passed at '+width+'px');
  }
 }finally{ws?.close();chrome.kill();await new Promise(r=>server.close(r));}

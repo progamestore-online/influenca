@@ -102,6 +102,11 @@ const itemById=id=>catalog().brands.flatMap(b=>b.items).find(i=>i.id===id)??cata
 const productThumbs=createProductThumbnails({lookup:itemById,render:drawBrandProduct});
 const venueById=id=>catalog().venues.find(v=>v.id===id);
 const ownBrand=()=>catalog().brands.find(b=>b.mine);
+const venueThumbs=createProductThumbnails({
+ attribute:'data-venue-thumb',datasetKey:'venueThumb',limit:16,
+ lookup:id=>{const venue=venueById(id);return venue?{slot:venue.asset??null,design:venue.design}:undefined;},
+ render:(canvas,asset,design)=>drawPhoto(canvas,defaultLook,0,{...defaultShot,frame:1},{...(asset?{venueAsset:asset}:{venue:design}),emptyVenue:true}),
+});
 const ownVenue=()=>catalog().venues.find(v=>v.mine);
 const selectOptions=(list,value)=>list.map((label,index)=>`<option value="${index}" ${value===index?'selected':''}>${esc(Array.isArray(label)?t(label[0]):t(label))}</option>`).join('');
 
@@ -325,6 +330,7 @@ function render() {
 }
 function renderPage() {
   productThumbs.stop();
+  venueThumbs.stop();
   document.body.classList.toggle('editing-look',Boolean(editorActive()));
   queueMicrotask(paintRecipes);
   renderChrome();
@@ -377,9 +383,10 @@ function renderExplore() {
   let contents;
   if(discoverTab==='Brands')contents=`<div class="discover-brand-tools"><button class="primary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="discover-tab" data-id="Collection">${t('My collection')}</button></div><div class="brand-directory">${c.brands.map(b=>`<button class="brand-directory-card" data-action="brand" data-id="${esc(b.id)}">${b.items.length?productThumb(b.items[0]):`<span class="brand-logo" style="--brand-color:${brandColors[b.style]??'#ef9fc6'}">${esc(initials(b.name))}</span>`}<strong>${esc(b.name)}</strong><small>${b.count} ${t('Items')} · ${t(brandStyles[b.style])}</small></button>`).join('')}</div>`;
   else if(discoverTab==='Collection')contents=`<div class="section-title"><h2>${t('My collection')}</h2><span>${c.collection?.length??0} ${t('Items')}</span></div>${collectionGrid(c.collection??[],true)}`;
-  else if(discoverTab==='Venues')contents=`<div class="creative-grid">${c.venues.map(v=>`<button class="creation-card" data-action="venue" data-id="${esc(v.id)}"><span class="venue-logo" style="--venue-color:${venueOptions.wall[v.design.wall][1]}">☕</span><strong>${esc(v.name)}</strong><small>${t('Visit')}</small></button>`).join('')}</div>`;
+  else if(discoverTab==='Venues')contents=venueCards(c.venues,'venue');
   else contents='<section class="creator-list" id="creator-list">'+state.profiles.filter(person=>person.id!==state.me.id).map(creatorRow).join('')+'</section>';
   main.innerHTML=heading('','Discover')+actions+contents;productThumbs.start(main);
+  if(discoverTab==='Venues')venueThumbs.start(main);
 }
 function nameForm(kind,value){
  const brand=kind==='brand',first=brand?brandWords:venueWords,last=brand?brandEndings:venueEndings;
@@ -411,6 +418,18 @@ function renderBrand(){
  ${mine&&(!brand||brandPanel==='edit')?`<form class="creation-form brand-edit-form" data-create="brand">${nameForm('brand',brand)}<button class="primary">${t(brand?'Save brand':'Create brand')}</button></form>`:''}
  ${brand&&brandPanel==='design'&&mine&&brand.count<collectionLimit?brandDesignForm():brand?`<div class="section-title"><h2>${t('Collection')}</h2><span>${mine?`${brand.count}/${collectionLimit}`:`${brand.count} ${t('Items')}`}</span></div>${brandCatalogGrid(brand,mine)}`:''}</div>`;
  localize(main);if(brandPanel==='design')drawDesign();else productThumbs.start(main);
+}
+const venueLighting = {'Art Deco':'Jewel-tone lighting',Japanese:'Soft window light',Parisian:'Open-air daylight',Victorian:'Warm chandelier light'};
+function venueCards(venues, action){
+ return `<div class="creative-grid venue-gallery">${venues.map(venue=>`<button type="button" class="creation-card" data-action="${action}" data-id="${esc(venue.id)}" ${action==='pick-venue'?`aria-pressed="${selectedVenue===venue.id}"`:''}>
+  <canvas class="venue-thumb" data-venue-thumb="${esc(venue.id)}" width="216" height="152" aria-hidden="true"></canvas>
+  <strong>${esc(venue.name)}</strong>
+  ${venue.category?`<small>${esc(t(venue.category))}${venueLighting[venue.theme]?' · '+esc(t(venueLighting[venue.theme])):''}</small>`:''}
+ </button>`).join('')}</div>`;
+}
+function showVenuePicker(){
+ modal(t('Photo locations'),`<div data-venue-picker>${venueCards(catalog().venues,'pick-venue')}</div>`);
+ venueThumbs.start(dialog);
 }
 function drawVenuePreview(){const canvas=main.querySelector('#venue-preview'),venue=profileId?venueById(profileId):ownVenue();if(!canvas||!venueDraft)return;drawPhoto(canvas,defaultLook,0,{...defaultShot,frame:1},{...(venue?.asset?{venueAsset:venue.asset}:{venue:venueDraft}),emptyVenue:true});}
 function renderVenue(){
@@ -582,6 +601,7 @@ function renderStudio() {
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
       <label>Venue<select data-venue-select><option value="">${t('No venue')}</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${selectedVenue===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
+      <button type="button" class="secondary browse-venues" data-action="browse-venues">${t('Browse locations')}</button>
       ${(currentVenue()?[]:['scene','car']).map(key => `<label>${lookLabels[key]}<select data-set="${key}">${clothes[key].map(([name],index)=>`<option value="${index}" ${look[key]===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`).join('')}
       <label>Lighting<select data-style="light">${lightPresets.map(v=>`<option value="${esc(v)}" ${photoStyle.light===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label></div>
       <details class="expression-controls" open><summary>${t('Expression')}</summary>${shapeSliders(expressionControls,expressionFor(look,shot),'data-expression-key')}<button class="secondary" data-action="reset-expression">${t('Use profile expression')}</button></details>
@@ -772,6 +792,7 @@ function commentDialog(id) {
 
 dialog.addEventListener('cancel',event=>{if(submitting)event.preventDefault();});
 dialog.addEventListener('close', () => {
+  if(dialog.querySelector('[data-venue-picker]'))venueThumbs.stop();
   draft = undefined;
 });
 
@@ -805,6 +826,14 @@ document.addEventListener('click', async event => {
       case 'my-venue': venueDraftId=undefined;await navigate('venue',ownVenue()?.id);break;
       case 'venue': venueDraftId=undefined;await navigate('venue',id);break;
       case 'visit-venue': selectedVenue=id;shootBrief=false;await navigate('studio');break;
+      case 'browse-venues': if(page==='studio')showVenuePicker();break;
+      case 'pick-venue':
+        if(page!=='studio'||!venueById(id))break;
+        selectedVenue=id;
+        dialog.close();
+        renderStudio();
+        main.querySelector('[data-action=browse-venues]')?.focus({preventScroll:true});
+        break;
       case 'try-brand-item': showBrandTryOn(id);break;
       case 'wear-brand-item': await write('wear-brand-item',{item:id});dialog.close();await navigate('profile');break;
       case 'page':

@@ -174,7 +174,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     return {id:row.id,name:brandName(row.first,row.last),first:row.first,last:row.last,style:row.style,mine:row.owner===player};
   }
   function publicCreatorVenue(asset){
-    return {id:asset.id,name:sceneName(asset),design:defaultVenue,mine:false,creator:true,asset:{schema:VENUE_SCHEMA,id:asset.id,revision:asset.revision}};
+    return {id:asset.id,name:sceneName(asset),category:asset.kind,theme:asset.theme,design:defaultVenue,mine:false,creator:true,asset:{schema:VENUE_SCHEMA,id:asset.id,revision:asset.revision}};
   }
   function publicVenue(row,player){
     if(!row)return null;

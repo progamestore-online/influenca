@@ -25,3 +25,13 @@ entrypoint with a verified subject; that entrypoint is not public HTTP.
 The only browser API is read-only and independently verifies PGS sign-in.
 No private draft can be used in public posts or published by these tools.
 Publishing approved runtime assets is a separate next step.
+
+## Built-in photo locations
+
+The Art Deco Boutique, Japanese Café, and Parisian rooftop garden are original
+Influenca scenes authored in the schema. They use procedural geometry and
+materials. No external meshes, textures, fonts, or recordings are bundled with
+these scenes. The individual recipes contain 32, 36, and 48 scene objects and two
+point lights each. The main posing area is kept clear, with furniture at the
+sides and the backdrop behind the subject. Discovery and Studio render the same
+immutable scene revision into 216×152 thumbnails, one queued render per frame.
