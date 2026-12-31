@@ -10,7 +10,11 @@ test('fixed translations cover curated game content without changing canonical c
     ...Object.values(clothes).flat().map(([name])=>name), ...Object.values(shots).flat(),
     ...briefs.flatMap(brief=>[brief.title,brief.description,...brief.criteria.map(([,,label])=>label)]),
     ...[0,75,200,450,900].map(creatorTier),
-    'Post','New post','Posted.','Photo preview','Clip preview','Skip this brief','Enter brief','Choose a comment'];
+    'Post','New post','Posted.','Photo preview','Clip preview','Skip this brief','Enter brief','Choose a comment',
+    'My items','My outfits','Create outfit','Wear outfit','Post this outfit','Edit outfit','Search items','Save as new',
+    'Could not load your outfits. Showing cached looks; refresh to try again.',
+    'You are offline. Your draft stays here; reconnect before saving.',
+    'A brand tag was removed because its item no longer matches this draft or is no longer owned.'];
   for(const language of Object.keys(languageNames).filter(lang=>lang!=='en')){
     for(const choice of choices) assert.ok(hasTranslation(choice,language),language+': '+choice);
   }

@@ -75,12 +75,15 @@ test('fashion-only wear protects the character, ownership and outfit revisions',
   assert.equal((await call(a.cookie,'outfits',{id:other,name:'Party',look:defaultLook,revision:0})).status,200);
   const current={...defaultLook,skin:2,hairstyle:2,eyeShadow:1};
   assert.equal((await call(a.cookie,'look',current)).status,200);
+  const pet={species:'Cat',breed:'Shorthair',name:'Mochi',coat:'Cream',pattern:'Solid',size:'Small',accessory:'Collar'};
+  assert.equal((await call(a.cookie,'pet',{pet,revision:0})).status,200);
   assert.equal((await call(b.cookie,'outfits/wear',{id,revision:1,expectedLook:defaultLook})).status,404);
   assert.equal((await call(a.cookie,'outfits/wear',{id,revision:0,expectedLook:current})).status,409);
   assert.equal((await call(a.cookie,'outfits/wear',{id,revision:1,expectedLook:defaultLook})).status,409);
   assert.equal((await call(a.cookie,'outfits/wear',{id,revision:1,expectedLook:current})).status,200);
   const after=(await call(a.cookie,'state')).data;
   for(const key of ['skin','hairstyle','eyeShadow'])assert.equal(after.me.look[key],current[key]);
+  assert.deepEqual((await call(a.cookie,'state?page=studio')).data.petProfile,{pet,revision:1});
   for(const key of ['top','bottom','shoes','bag'])assert.equal(after.me.look[key],outfit[key]);
   assert.deepEqual((await call(a.cookie,'outfits')).data.outfits.find(item=>item.id===other).look,defaultLook);
   assert.equal((await call(a.cookie,'outfits',{id,name:'My look',look:{...outfit,top:6},revision:1,retainMatchingTags:true})).status,403);
