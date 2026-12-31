@@ -3,6 +3,7 @@ import {once} from 'node:events';
 import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {createGame} from '../server.mjs';
+import {collectionLimit} from '../public/creations.js';
 const design={glasses:5,glassesColor:2,glassesLens:1,frameSizeMorph:10,frameWidthMorph:10,frameThicknessMorph:10,templeLengthMorph:10};
 test('linked creator can add distinct glasses to their own visible brand without altering any character; requests validate and remain immutable',async()=>{
  const s=createGame(':memory:').listen(0,'127.0.0.1');await once(s,'listening');const url='http://127.0.0.1:'+s.address().port;
@@ -14,7 +15,7 @@ test('linked creator can add distinct glasses to their own visible brand without
   const brand=await api(a,'save-brand',{first:0,last:0,style:1}),other=await api(b,'save-brand',{first:1,last:1,style:0});
   const link=async(g,who)=>{const {code,handle}=await api(g,'character-connect',{action:'pair-code'});assert.equal(s.characterAction(who,{category:'character-link',action:'save',id:handle,expected_revision:0,asset:{schema:1,id:handle,revision:1,code}}).linked,true);};
   assert.equal(call(owner,'list').status,403);await link(a,owner);await link(b,rival);
-  const before=call(owner,'list');assert.equal(before.brand.id,brand.id);assert.equal(before.remaining,12);
+  const before=call(owner,'list');assert.equal(before.brand.id,brand.id);assert.equal(before.remaining,collectionLimit);
   const id=randomUUID(),asset={schema:1,id,revision:1,brand:brand.id,slot:'glasses',design};
   assert.equal(call(rival,'validate',id,asset).status,400);
   assert.equal(call(owner,'validate',id,{...asset,brand:other.id}).status,400);
@@ -28,9 +29,9 @@ test('linked creator can add distinct glasses to their own visible brand without
   assert.equal(aNow.creations.brands.find(x=>x.id===brand.id).items[0].id,id);assert.equal(bNow.creations.brands.find(x=>x.id===brand.id).items[0].id,id);
   await api(b,'wear-brand-item',{item:id});bNow=await api(b,'state');assert.equal(bNow.me.look.glasses,5);assert.equal(bNow.me.look.glassesColor,2);assert.equal(bNow.creations.worn[0].id,id);
   await api(b,'look',{...bNow.me.look,glassesColor:3});assert.equal((await api(b,'state')).creations.worn.length,0);
-  for(let i=0;i<11;i++){const next=randomUUID(),item={...asset,id:next,design:{...design,frameSizeMorph:i,glassesColor:3}};assert.equal(call(owner,'save',next,item).asset.id,next);}
+  for(let i=0;i<collectionLimit-1;i++){const next=randomUUID(),item={...asset,id:next,design:{...design,frameSizeMorph:i%21,glassesColor:3+Math.floor(i/21)}};assert.equal(call(owner,'save',next,item).asset.id,next);}
   assert.equal(call(owner,'list').remaining,0);const extra=randomUUID();assert.equal(call(owner,'validate',extra,{...asset,id:extra,design:{...design,glasses:9}}).status,409);
-  assert.equal((await api(a,'state')).creations.brands.find(x=>x.id===brand.id).items.length,12);
+  assert.equal((await api(a,'state')).creations.brands.find(x=>x.id===brand.id).items.length,collectionLimit);
   await api(a,'character-connect',{action:'unlink'});assert.equal(call(owner,'list').status,403);assert.equal(call(owner,'get',id).status,403);
  }finally{await new Promise(r=>s.close(r));}
 });

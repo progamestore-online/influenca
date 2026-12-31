@@ -161,7 +161,11 @@ function hairStyle(root,look,faceCenter){
  if(look.headwear===4)line(root,surface('#e1b7e5',.28),[[-.43,y+.12,z+.05],[-.28,y+.36,z+.13],[0,y+.45,z+.11],[.28,y+.36,z+.13],[.43,y+.12,z+.05]],.045);
  if(look.headwear===5)for(let side of [-1,1]){mesh(root,new THREE.ConeGeometry(.13,.28,3),surface('#ad79b0'),[side*.28,y+.49,z+.01],[1,1,.45],[0,0,side*-.22]);mesh(root,new THREE.ConeGeometry(.08,.18,3),surface('#f5b4d5'),[side*.28,y+.49,z+.048],[1,1,.35],[0,0,side*-.22]);}
 }
-function createCharacter(scene,look,shot){
+function markProduct(parent,from,slot,active,exclude=[]){
+ if(active!==slot)return;
+ for(const child of parent.children.slice(from))child.traverse(o=>{if(o.isMesh&&!exclude.includes(o.material))o.userData.productSlot=slot;});
+}
+function createCharacter(scene,look,shot,productSlot=null){
  const root=new THREE.Group(); scene.add(root);
  const v=k=>morph(look,k),expression=expressionFor(look,shot),ex=k=>morph(expression,k);
  const shoulderFactor=1+v('shoulderMorph')*.25,hipFactor=1+v('hipMorph')*.25,legFactor=1+v('legMorph')*.18;
@@ -189,8 +193,7 @@ function createCharacter(scene,look,shot){
 
  // The sculpted CC0 mesh and real shape targets are separate from the outfit renderer.
  const head=[0,2.78,.025];
- makeEditorialHead(headRoot,look,shot);
- hairStyle(headRoot,look,head);
+ if(!productSlot){makeEditorialHead(headRoot,look,shot);hairStyle(headRoot,look,head);}
  // Head rotates slightly as a single pose; model clothes are layered silhouettes.
  const waistFactor=1+v('waistMorph')*.31;if(couture)editorialBodice(body,top,trim,skin,{fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});else makeTop(body,top,trim,{kind:look.top,fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});
  if(look.neckline===2){box(body,trim,[0,2.24,.162],[.26,.022,.021]);for(let side of [-1,1])box(body,trim,[side*.13,2.28,.15],[.025,.10,.023]);}
@@ -209,6 +212,7 @@ function createCharacter(scene,look,shot){
    for(const side of [-1,1])for(const [x,y,z,a] of [[.34,2.04,.195,.95],[.31,1.73,.21,.95],[.40,1.44,.22,1.03],[.42,1.05,.26,1.05]])cherryPin(body,side*x,y,z,a);
 
  }
+ markProduct(body,0,'top',productSlot,[skin]);
  const skirt=[3,4,5,6].includes(look.bottom),shorts=look.bottom===8;
  makeMidriff(body,skin,look,{waist:waistFactor,hipRatio:hipFactor/shoulderFactor});
  let fabricSkirt;
@@ -218,6 +222,7 @@ function createCharacter(scene,look,shot){
    fabricSkirt=makeSkirt(lowerBody,bottom,trim,{length,flare:v('skirtFlareMorph'),fold:v('bottomFoldMorph'),kind:look.bottom});
    root.userData.skirt=fabricSkirt;root.userData.lowerBody=lowerBody;
  } else ell(lowerBody,bottom,[0,1.58,0],[.24,.18,.17]);
+ markProduct(lowerBody,0,'bottom',productSlot,[skin]);
  const hipY=1.58;
  for(let side of [-1,1]){
    const hip=[side*.118,hipY,0], knee=[side*(shot.pose===2?.11:.14),.91,side===1?.015:-.025], ankle=[side*(shot.pose===2?.15:.19),.29,side===1?.10:-.04];
@@ -237,7 +242,9 @@ function createCharacter(scene,look,shot){
      if(coverage.kneeVisible)ell(lower,pant,knee,[.092*wide,.08,.085*wide]);
      if(calf){makeSleeve(lower,pant,trim,knee,calf.point,{start:.09*wide,end:calf.radius,fold:v('bottomFoldMorph'),phase:side+.7,cuff:!coverage.shaft});if(calf.point[1]<.89)line(lower,trim,[[knee[0]+side*.055,.90,.07],[calf.point[0]+side*.025,calf.point[1]+.018,.06]],.006);}
    }
-   makeFootwear(lower,ankle,side,look,{knee,hip,upper});
+   markProduct(upper,0,'bottom',productSlot,[skin]);
+   const lowerStart=lower.children.length,upperStart=upper.children.length;makeFootwear(lower,ankle,side,look,{knee,hip,upper});
+   markProduct(lower,lowerStart,'shoes',productSlot);markProduct(upper,upperStart,'shoes',productSlot);
  }
  // Bent arms built from posed joints, glossy cuffs and fingers instead of flat limbs.
  for(let side of [-1,1]){
@@ -269,6 +276,7 @@ function createCharacter(scene,look,shot){
      }
    }
    if(!couture)ell(lower,short?skin:top,elbow,[.081,.08,.080]);
+   markProduct(upper,0,'top',productSlot,[skin]);
    const wristPivot=pivot(lower,wrist),handRoot=wristPivot.content;rig[label+'Wrist']=wristPivot.joint;
    const hand=[wrist[0],wrist[1]+(raised?.07:-.076),wrist[2]+.012];
    ell(handRoot,skin,hand,[.048,.084,.034]);
@@ -276,21 +284,43 @@ function createCharacter(scene,look,shot){
    for(let i=0;i<4;i++){const x=hand[0]+(i-1.5)*.018;ell(handRoot,skin,[x,hand[1]-.055,hand[2]+.012],[.012,.049,.015]);ell(handRoot,nail,[x,hand[1]-.081,hand[2]+.024],[.010,.020,.007]);}
    ell(handRoot,skin,[hand[0]-side*.044,hand[1]-.008,hand[2]+.018],[.016,.037,.018],[0,0,-side*.42]);
    if(side===1 && look.phone>0){const ph=surface(selected('phone',look),.20,.32,.8);box(handRoot,ph,[hand[0],hand[1]+.015,hand[2]+.046],[.126,.206,.022],[0,0,-.18]);box(handRoot,black,[hand[0],hand[1]+.015,hand[2]+.060],[.108,.182,.008],[0,0,-.18]);}
-   if(side===-1&&look.bag>0)makeHandbag(handRoot,hand,look);
+   if(side===-1&&look.bag>0){const at=handRoot.children.length;makeHandbag(handRoot,hand,look);markProduct(handRoot,at,'bag',productSlot);}
  }
  // Game accessory selections; each uses the same character identity.
+ const glassesStart=headRoot.children.length;
  if(look.glasses===2||(look.glasses===0&&look.accessory===6)){heartGlasses(headRoot,gold,look);if(look.earrings===0&&look.accessory===6)for(let s of [-1,1])cherryPin(headRoot,s*.411,2.60,.14,.65);}
  else if(look.glasses===0&&look.accessory===1)makeEyewear(headRoot,{...look,glasses:3},faceWidth,spacing);
  else if(look.glasses>0)makeEyewear(headRoot,look,faceWidth,spacing);
 
- if(look.earrings===4||(look.earrings===0&&![1,6].includes(look.accessory)&&(look.accessory===2||look.extra>=1))){
-   for(let s of [-1,1])ring(headRoot,gold,[s*.411,2.615,.12],.067);
+ markProduct(headRoot,glassesStart,'glasses',productSlot);
+ const earringsStart=headRoot.children.length;
+ const earringMetal=look.earringColor?surface(lookColor('earringColor',look),.22,.68,.35):gold;
+ const earringScale=1+v('earringSizeMorph')*.45,drop=.066*(1+v('earringDropMorph')*.65);
+ const hoops=look.earrings===4||(look.earrings===0&&![1,6].includes(look.accessory)&&(look.accessory===2||look.extra>=1));
+ for(const side of [-1,1]){
+   const x=side*(productSlot==='earrings'?.155:.411),y=2.615,z=.15;
+   if(hoops){ring(headRoot,earringMetal,[x,y-drop*.5,z],.067*earringScale);continue;}
+   if(look.earrings<1||look.earrings>3)continue;
+   ell(headRoot,look.earrings===1&&!look.earringColor?pearl:earringMetal,[x,y,z],[.038*earringScale,.038*earringScale,.025*earringScale]);
+   if(look.earrings>1){
+     line(headRoot,earringMetal,[[x,y-.02,z],[x,y-drop,z]],.008);
+     let shape;
+     if(look.earrings===2){shape=new THREE.Shape();for(let i=0;i<10;i++){const a=Math.PI/2+i*Math.PI/5,r=i%2?.035:.071,px=Math.cos(a)*r,py=Math.sin(a)*r;if(i===0)shape.moveTo(px,py);else shape.lineTo(px,py);}shape.closePath();}
+     else shape=heartShape();
+     mesh(headRoot,new THREE.ExtrudeGeometry(shape,{depth:.02,bevelEnabled:true,bevelSize:.005,bevelThickness:.005,bevelSegments:2}),look.earrings===3&&!look.earringColor?surface('#d992b8',.22,.3,.7):earringMetal,[x,y-drop-.026,z],[earringScale*(look.earrings===3?.38:.72),earringScale*(look.earrings===3?.38:.72),earringScale]);
+   }
  }
- for(let side of [-1,1])if(look.earrings>0&&look.earrings<4){ell(headRoot,look.earrings===1?pearl:gold,[side*.411,2.615,.15],[.038,.038,.025]);if(look.earrings>1)ell(headRoot,look.earrings===2?gold:surface('#d992b8'),[side*.411,2.54,.15],[.050,.065,.028]);}
- if(look.necklace===1||(look.necklace===0&&(look.accessory===4||look.extra>=2||couture))) {for(let i=0;i<17;i++){let a=(i-8)*Math.PI/17;ell(body,pearl,[.114*Math.sin(a),2.34-.039*Math.cos(a),.090+.045*Math.cos(a)],[.019,.019,.019]);}}
+ markProduct(headRoot,earringsStart,'earrings',productSlot);
+ const necklaceStart=body.children.length,necklaceMetal=look.necklaceColor?surface(lookColor('necklaceColor',look),.22,.65,.45):gold;
+ const length=1+v('necklaceLengthMorph')*.58,pendantScale=1+v('pendantSizeMorph')*.48;
+ if(look.necklace===1||(look.necklace===0&&(look.accessory===4||look.extra>=2||couture))) {for(let i=0;i<17;i++){let a=(i-8)*Math.PI/17;ell(body,look.necklaceColor?necklaceMetal:pearl,[.114*Math.sin(a),2.34-.039*length*Math.cos(a),.090+.045*Math.cos(a)],[.019,.019,.019]);}}
+ if(look.necklace===2||look.necklace===3){
+   const y=2.34-.10*length,chain=new THREE.CatmullRomCurve3([V(-.10,2.34,.115),V(-.06,y+.035,.175),V(0,y,.20),V(.06,y+.035,.175),V(.10,2.34,.115)]);for(let i=0;i<=22;i++){const t=i/22,point=chain.getPointAt(t),tan=chain.getTangentAt(t);ring(body,necklaceMetal,point.toArray(),.013,[0,i%2?Math.PI*.43:0,Math.atan2(tan.y,tan.x)]);}
+   if(look.necklace===2)mesh(body,new THREE.ShapeGeometry(heartShape(),20),look.necklaceColor?necklaceMetal:surface('#e0a0c5',.19,.25,.8),[0,y-.02,.21],[.4*pendantScale,.4*pendantScale,1]);
+ }
+ markProduct(body,necklaceStart,'necklace',productSlot);
  if(look.accessory===3){ring(body,surface('#e8a1c9',.35,.05,.3),[0,2.34,.02],.12,[Math.PI/2,0,0]);line(body,trim,[[.07,2.30,.1],[.14,2.2,.15],[.22,2.12,.10]],.045);}
  if(look.accessory===5)ring(body,silver,[-.31,1.42,.17],.058,[Math.PI/2,0,0]);
- if(look.necklace===2||look.necklace===3){line(body,gold,[[-.10,2.34,.115],[0,2.24,.20],[.10,2.34,.115]],.014);if(look.necklace===2)mesh(body,new THREE.ShapeGeometry(heartShape(),20),surface('#e0a0c5',.19,.25,.8),[0,2.22,.21],[.4,.4,1]);}
  const scales=[[1,1],[.94,.94],[.96,1.08],[1.08,.98]][look.bodyStyle]??[1,1];root.scale.set(scales[0]*widthFactor,scales[1]*heightFactor,scales[0]*widthFactor);root.userData.heightRatio=scales[1]*heightFactor*(1+(legFactor-1)*.50);
  // Head size stays proportional across all body presets.
  root.rotation.y=shot.pose===2?-.43:shot.pose===1?.20:-.13;
@@ -517,11 +547,12 @@ function makeScene(look,shot,style){
  else {cam.position.set(.16,1.94*h,5.18*h);cam.lookAt(0,1.68*h,.01);}
  return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue),Boolean(style.profileFocus)]),base:doll.rotation.y};
 }
-function disposeBundle(){
- if(!bundle)return;
+function disposeScene(scene){
  const materials=new Set(),geos=new Set([...Object.values(geometry),...interiorSharedGeometries]);
- bundle.scene.traverse(o=>{if(o.isLight&&o.shadow)o.shadow.dispose();if(o.isInstancedMesh)o.dispose();if(o.isMesh){if(!geos.has(o.geometry))o.geometry.dispose();materials.add(o.material);}});
- materials.forEach(m=>{if(m.map&&m.map!==plushTexture)m.map.dispose();m.dispose();});if(bundle.scene.background?.isTexture)bundle.scene.background.dispose();bundle=null;
+ scene.traverse(o=>{if(o.isLight&&o.shadow)o.shadow.dispose();if(o.isInstancedMesh)o.dispose();if(o.isMesh){if(!geos.has(o.geometry))o.geometry.dispose();materials.add(o.material);}});
+ materials.forEach(m=>{if(m.map&&m.map!==plushTexture)m.map.dispose();m.dispose();});if(scene.background?.isTexture)scene.background.dispose();
+}
+function disposeBundle(){if(bundle){disposeScene(bundle.scene);bundle=null;}
 }
 const filterCSS={ Original:'none',Gloss:'saturate(1.25) contrast(1.07) brightness(1.04)',Dream:'saturate(.88) brightness(1.12) contrast(.90)',Editorial:'contrast(1.18) saturate(.83)',Sunset:'sepia(.21) saturate(1.24) brightness(1.08)',Noir:'grayscale(1) contrast(1.18)',Vintage:'sepia(.38) saturate(.88) contrast(.92)' };
 function composite(canvas,source,style){
@@ -631,4 +662,28 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
   drawFlat(tmp,look,time,shot);composite(canvas,tmp,cleanStyle);
   return false;
  }
+}
+
+// Render the real wearable meshes, isolated from the mannequin and set.
+export function drawBrandProduct(canvas,slot,input){
+ if(!canvas)return false;
+ let scene;
+ try{
+  const r=getRenderer(),look={...defaultLook,...input};
+  scene=new THREE.Scene();scene.background=new THREE.Color('#f3e8e7');scene.environment=envMap;scene.environmentIntensity=.7;
+  const root=createCharacter(scene,look,defaultShot,slot);root.rotation.set(0,0,0);root.updateMatrixWorld(true);
+  const bounds=new THREE.Box3();let count=0;
+  root.traverse(o=>{if(o.isMesh){o.visible=o.userData.productSlot===slot;if(o.visible){bounds.union(new THREE.Box3().setFromObject(o));count++;}}});
+  if(!count||bounds.isEmpty())return false;
+  const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
+  const span=Math.max(size.x,size.y,size.z,.001)*1.30,aspect=canvas.width/canvas.height;
+  const cam=new THREE.OrthographicCamera(-span*.5*Math.max(1,aspect),span*.5*Math.max(1,aspect),span*.5*Math.max(1,1/aspect),-span*.5*Math.max(1,1/aspect),.001,20);
+  const angle=['glasses','earrings','necklace'].includes(slot)?.08:.27;
+  cam.position.copy(center).add(new THREE.Vector3(angle*span,.12*span,2*span));cam.lookAt(center);
+  scene.add(new THREE.HemisphereLight('#ffffff','#b8a6a1',1.5));
+  const key=new THREE.DirectionalLight('#fff9f4',3.4);key.position.set(-3,5,5);scene.add(key);
+  const fill=new THREE.DirectionalLight('#ffffff',1.5);fill.position.set(3,0,4);scene.add(fill);
+  r.setSize(canvas.width,canvas.height,false);r.render(scene,cam);
+  canvas.getContext('2d').drawImage(r.domElement,0,0,canvas.width,canvas.height);return true;
+ }catch{return false;}finally{if(scene)disposeScene(scene);}
 }

@@ -37,6 +37,7 @@ export const advancedChoices={
  shoeMaterial:choices('Original','Smooth leather','Patent leather','Suede','Satin','Metallic'), shoeToe:choices('Original','Rounded toe','Pointed toe','Square toe'), shoeHardware:choices('Original','Plain','Buckles','Laces','Ankle straps'),
  bagMaterial:choices('Original','Smooth leather','Patent leather','Suede','Satin','Metallic'),bagPrint:choices('Original','Quilted','Croc texture','Contrast piping'),bagLock:choices('Original','Square clasp','Round clasp','Turn lock','No clasp'),
  glassesColor:palette, glassesLens:choices('Original','Clear lenses','Rose lenses','Smoke lenses','Amber lenses'),
+ earringColor:palette,necklaceColor:palette,
  topColor:palette,bottomColor:palette,shoeColor:palette,bagColor:palette,trimColor:palette,
  topFabric:fabrics,bottomFabric:fabrics,topPrint:prints,bottomPrint:prints,
  sleeveCut:choices('Original','Short sleeve','Puff sleeve','Long sleeve','Sleeveless'),
@@ -57,6 +58,7 @@ export const shapeGroups=Object.freeze({
  Expression:{smileMorph:'Smile',mouthOpenMorph:'Mouth opening',squintMorph:'Eye expression',browLiftMorph:'Brow expression'},
  Shoes:{shoeWidthMorph:'Shoe width',shoeLengthMorph:'Shoe length',heelHeightMorph:'Heel height',soleHeightMorph:'Sole thickness',bootHeightMorph:'Boot height',strapWidthMorph:'Strap width'},
  Bags:{bagWidthMorph:'Bag width',bagHeightMorph:'Bag height',bagDepthMorph:'Bag depth',bagHandleMorph:'Handle length',bagShapeMorph:'Bag roundness'},
+ Jewelry:{earringSizeMorph:'Earring size',earringDropMorph:'Earring drop',necklaceLengthMorph:'Necklace length',pendantSizeMorph:'Pendant size'},
  Glasses:{frameSizeMorph:'Frame size',frameWidthMorph:'Frame width',frameThicknessMorph:'Frame thickness',templeLengthMorph:'Temple length'},
  Garments:{topFitMorph:'Top fit',topLengthMorph:'Top length',sleeveWidthMorph:'Sleeve width',sleeveLengthMorph:'Sleeve length',topFoldMorph:'Top folds',skirtFlareMorph:'Skirt flare',skirtHemMorph:'Skirt length',bottomFoldMorph:'Fabric folds',pantWidthMorph:'Trouser width'},
 });
