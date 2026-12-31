@@ -59,6 +59,15 @@ export function currentBrief(now = Date.now()) {
   return { ...brief, id: String(day), closes: (day + 1) * dayMs };
 }
 
+export function briefCameraSetup(brief) {
+  const shot={},style={};
+  for(const [key,value] of brief.criteria){
+    if(key==='frame'||key==='pose')shot[key]=value;
+    if(['light','filter','effect'].includes(key))style[key]=value;
+  }
+  return {shot,style};
+}
+
 export function matchedBriefCriteria(brief, look, shot, venue = false, style = {}) {
   const selections = { ...look, ...shot, ...style };
   if (venue) { delete selections.scene; delete selections.car; }

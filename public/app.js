@@ -2,7 +2,7 @@ import {editorModes, editorControls} from './editor-groups.js';
 import {createFrameBudget} from './frame-budget.js';
 import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, fashionPoses, clampPose, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
 import { drawPhoto, drawBrandProduct, poseHandles, photoFilters, photoEffects, lightPresets, photoFinishes } from './render3d.js';
-import {briefBadges, matchedBriefCriteria, scoreBrief} from './briefs.js';
+import {briefBadges, briefCameraSetup, matchedBriefCriteria, scoreBrief} from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
 import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName,collectionLimit,designCategoryLabels,designColors} from './creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
@@ -607,15 +607,43 @@ function studioPetControls(){
       <small>${t('Framing widens to fit both of you.')}</small>
     </fieldset>`;
 }
+const openStudioPanels = new Set();
+const studioPanelOpen=panel=>openStudioPanels.has(panel)?'open':'';
+
+function updateBriefChecklist(){
+  const checklist=main.querySelector('[data-brief-checklist]');
+  if(!checklist)return;
+  const matches=matchedBriefCriteria(state.brief,look,shot,Boolean(currentVenue()),photoStyle);
+  const score=checklist.querySelector('[data-brief-score]');
+  const scoreText=localizedText(matches.filter(Boolean).length*25+'/100 matched');
+  if(score.textContent!==scoreText)score.textContent=scoreText;
+  for(const [index,goal] of checklist.querySelectorAll('[data-brief-goal]').entries()){
+    goal.classList.toggle('done',matches[index]);
+    const status=goal.querySelector('[data-goal-status]');
+    const text=t(matches[index]?'Matched':'Not matched');
+    if(status.textContent!==text)status.textContent=text;
+  }
+}
+
 function renderStudio() {
+  for(const panel of main.querySelectorAll('details[data-studio-panel]')) rememberStudioPanel(panel);
   look ??= { ...defaultLook, ...state.me.look };
-  const matched = matchedBriefCriteria(state.brief, look, shot, Boolean(currentVenue()), photoStyle);
-  const briefScore = matched.filter(Boolean).length * 25;
   const shooting = shootBrief && !state.entered;
+  const setup = shooting ? briefCameraSetup(state.brief) : null;
+  const hasSetup = setup && (Object.keys(setup.shot).length || Object.keys(setup.style).length);
+  const capture = `<div class="capture-actions" role="group" aria-label="${t('Capture')}">
+    <button class="primary" data-action="photo">${icon('studio')} Take photo</button>
+    <button class="secondary" data-action="clip">${icon('clip')} Record clip</button>
+  </div>`;
   main.innerHTML = heading('YOUR CREATOR STUDIO', 'Photo studio', 'Pose, light, filter and share your own character.') + `
-    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([, ,label],index) => `<li class="${matched[index]?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Skip this brief</button></section>` : ''}
+    ${shooting ? `<section class="shoot-brief" data-brief-checklist>
+      <div><strong>${esc(state.brief.title)}</strong><output data-brief-score role="status"></output></div>
+      <ul>${state.brief.criteria.map(([, ,label]) => `<li data-brief-goal><span aria-hidden="true" class="brief-goal-check">✓</span> ${esc(label)} <span class="sr-only" data-goal-status></span></li>`).join('')}</ul>
+      <div class="brief-studio-actions">${hasSetup?'<button class="secondary" data-action="brief-camera">Set up camera</button>':''}
+      <button data-action="regular-shoot">Skip this brief</button></div>
+    </section>` : ''}
     <div class="studio-grid">
-      <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>
+      <div class="studio-preview"><div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>${capture}</div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
       ${studioPetControls()}
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
@@ -623,20 +651,21 @@ function renderStudio() {
       <button type="button" class="secondary browse-venues" data-action="browse-venues">${t('Browse locations')}</button>
       ${(currentVenue()?[]:['scene','car']).map(key => `<label>${lookLabels[key]}<select data-set="${key}">${clothes[key].map(([name],index)=>`<option value="${index}" ${look[key]===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`).join('')}
       <label>Lighting<select data-style="light">${lightPresets.map(v=>`<option value="${esc(v)}" ${photoStyle.light===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label></div>
-      <details class="expression-controls" open><summary>${t('Expression')}</summary>${shapeSliders(expressionControls,expressionFor(look,shot),'data-expression-key')}<button class="secondary" data-action="reset-expression">${t('Use profile expression')}</button></details>
-      <div class="pose-tools"><label>Motion<select data-motion>${motions.map((name,index)=>`<option value="${index}" ${shot.motion===index?'selected':''}>${name}</option>`).join('')}</select></label><button class="secondary" data-action="preview-motion">Preview motion</button></div>
+      <details class="expression-controls studio-panel" data-studio-panel="expression" ${studioPanelOpen('expression')}><summary>${t('Expression')}</summary>${shapeSliders(expressionControls,expressionFor(look,shot),'data-expression-key')}<button class="secondary" data-action="reset-expression">${t('Use profile expression')}</button></details>
+      <details class="studio-panel" data-studio-panel="motion" ${studioPanelOpen('motion')}><summary>Motion</summary>
+      <div class="pose-tools"><label>Clip motion<select data-motion>${motions.map((name,index)=>`<option value="${index}" ${shot.motion===index?'selected':''}>${name}</option>`).join('')}</select></label><button class="secondary" data-action="preview-motion">Preview motion</button></div></details>
       ${shot.pose===3?`<details class="manual-pose" open><summary>Pose editor</summary><p class="muted">Drag a joint to pose</p><label>Fashion pose<select data-fashion-pose><option value="">Choose a pose</option>${fashionPoses.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('')}</select></label><div class="pose-sliders">${Object.entries(poseControls).map(([key,p])=>`<label>${poseLabels[key]}<input type="range" data-pose-key="${key}" aria-label="${t(poseLabels[key])}" min="${p.min}" max="${p.max}" step="1" value="${shot.manual?.[key]??0}"></label>`).join('')}</div><button class="secondary" data-action="reset-pose">Reset pose</button><div class="sequence-tools"><h3>Custom sequence</h3><label>Scrub preview<input type="range" data-sequence-scrub min="0" max="100" value="0" step="1"></label><label>Easing<select data-sequence-easing><option value="smooth" ${shot.easing!=='linear'?'selected':''}>Smooth</option><option value="linear" ${shot.easing==='linear'?'selected':''}>Linear</option></select></label><label><input type="checkbox" data-sequence-loop ${shot.loop?'checked':''}> Loop sequence</label><div class="sequence-steps">${[0,1,2].map(i=>`<button class="secondary" data-action="capture-pose" data-id="${i}" aria-pressed="${Boolean(shot.sequence?.[i])}">${t('Capture pose')} ${i+1}</button>`).join('')}</div><div class="sequence-steps">${(shot.sequence??[]).map((_,i)=>`<button class="secondary" data-action="recall-pose" data-id="${i}">${t('Edit pose')} ${i+1}</button>`).join('')}</div><button class="secondary" data-action="clear-sequence">Clear sequence</button></div></details>`:''}
-      <div class="photo-tools"><h3>Filters</h3><div class="filter-strip">${photoFilters.map(v=>`<button class="filter-choice" data-action="filter" data-id="${esc(v)}" aria-pressed="${v===photoStyle.filter}"><span style="--filter-preview:${photoFilterPreview[v]??'#ddd3e0'}"></span>${esc(v)}</button>`).join('')}</div>
-      <h3>Effects</h3><div class="effect-strip">${photoEffects.map(v=>`<button data-action="effect" data-id="${esc(v)}" aria-pressed="${v===photoStyle.effect}">${esc(v)}</button>`).join('')}</div></div>
+      <details class="photo-tools studio-panel" data-studio-panel="finish" ${studioPanelOpen('finish')}><summary>Filters and effects</summary><h3>Filters</h3><div class="filter-strip">${photoFilters.map(v=>`<button class="filter-choice" data-action="filter" data-id="${esc(v)}" aria-pressed="${v===photoStyle.filter}"><span style="--filter-preview:${photoFilterPreview[v]??'#ddd3e0'}"></span>${esc(v)}</button>`).join('')}</div>
+      <h3>Effects</h3><div class="effect-strip">${photoEffects.map(v=>`<button data-action="effect" data-id="${esc(v)}" aria-pressed="${v===photoStyle.effect}">${esc(v)}</button>`).join('')}</div></details>
       </section>
-    </div>
-    <div class="capture-actions"><button class="primary" data-action="photo">${icon('studio')} Take photo</button><button class="secondary" data-action="clip">${icon('clip')} Record clip</button></div>`;
+    </div>`;
   updateStage();
   localize(main);
 }
 const photoFilterPreview = { Original:'#f1d9e8', Gloss:'#ffaabd', Dream:'#dbc3ff', Editorial:'#8eb9d3', Sunset:'#eaae81', Noir:'#69636d', Vintage:'#d5b39a' };
 
 function updateStage() {
+  updateBriefChecklist();
   const stage = main.querySelector('#stage');
   updateStageControls(drawPhoto(stage, look, 0, shot, venueStyle()));
 }
@@ -652,6 +681,16 @@ function updateStageControls(rendered3d) {
    for(const el of handles.children){const at=positions[el.dataset.joint];if(at){el.style.left=at[0]+'%';el.style.top=at[1]+'%';}}
   }
 }
+
+function rememberStudioPanel(panel){
+ const name=panel.dataset.studioPanel;
+ if(panel.open)openStudioPanels.add(name);
+ else openStudioPanels.delete(name);
+}
+
+main.addEventListener('toggle',event=>{
+ if(event.target.matches('details[data-studio-panel]')) rememberStudioPanel(event.target);
+},true);
 
 main.addEventListener('previewrestored',event=>{
  if(event.target.id==='stage')updateStageControls(true);
@@ -902,6 +941,15 @@ document.addEventListener('click', async event => {
       case 'brief-shoot':
         shootBrief = true;
         await navigate('studio');
+        break;
+      case 'brief-camera':
+        if(page==='studio'&&shootBrief&&!state.entered){
+          const {shot:cameraShot,style:cameraStyle}=briefCameraSetup(state.brief);
+          Object.assign(shot,cameraShot);
+          Object.assign(photoStyle,cameraStyle);
+          renderStudio();
+          main.querySelector('[data-action=brief-camera]')?.focus({preventScroll:true});
+        }
         break;
       case 'regular-shoot':
         shootBrief = false;

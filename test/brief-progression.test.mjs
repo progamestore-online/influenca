@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
-import {currentBrief, scoreBrief} from '../public/briefs.js';
+import {briefCameraSetup, currentBrief, scoreBrief} from '../public/briefs.js';
 import {photoEffects, photoFilters, lightPresets} from '../public/safe-content.js';
 import {clothes, defaultLook, defaultShot, shopPrice, shots} from '../public/studio.js';
 import {createGame} from '../server.mjs';
@@ -29,6 +29,17 @@ test('editorials rotate through five categories and each goal is attainable with
     }
     assert.equal(scoreBrief(brief,look,shot,false,style),100,brief.title);
   }
+});
+
+test('brief camera setup applies shot and lighting goals while keeping styling choices with the player',()=>{
+ const brief=currentBrief(rollover);
+ assert.deepEqual(briefCameraSetup(brief),{shot:{},style:{light:'Soft pink'}});
+ const photography=currentBrief(rollover+3*day);
+ assert.deepEqual(briefCameraSetup(photography),{
+  shot:{frame:2},style:{light:'Moody',filter:'Noir',effect:'Vignette'},
+ });
+ const location=currentBrief(rollover+4*day);
+ assert.deepEqual(briefCameraSetup(location),{shot:{pose:1},style:{}});
 });
 
 test('only the player sees earned brief progress and rollover preserves historical rewards', async ()=>{
