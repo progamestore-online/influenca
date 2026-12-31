@@ -6,6 +6,7 @@ export const captionChoices = Object.freeze(['Today’s little outfit moment.','
 export const commentChoices = Object.freeze(['Great look!','Love this outfit!','Such a pretty colour combination!','Amazing styling!','So creative!','Those accessories are adorable!','You matched the brief beautifully!','What a lovely photo!','I like the colours!','Your style is so fun!','Wonderful work!','That is such a cool pose!','Great idea!','The details are so pretty!','This makes me smile!','Keep creating!','Beautiful lighting!','Nice choice of accessories!','Fantastic outfit!','Love the sparkle!']);
 export const photoFilters = Object.freeze(['Original','Gloss','Dream','Editorial','Sunset','Noir','Vintage']);
 export const photoEffects = Object.freeze(['None','Sparkles','Soft glow','Film grain','Vignette','Heart bokeh']);
+export const photoFinishes = Object.freeze(['Natural photo','Magazine finish']);
 export const lightPresets = Object.freeze(['Editorial','Golden hour','Soft pink','Runway','Moody']);
 export function nameFor(first,last) { return firstNames[first]+' '+lastNames[last]; }
 export function safeName(name) {

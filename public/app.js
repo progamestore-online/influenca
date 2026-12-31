@@ -1,5 +1,5 @@
 import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, clampPose, shapeGroups, shapeControls, expressionControls, neutralShape, expressionFor, clampShape } from './studio.js';
-import { drawPhoto, drawBrandProduct, poseHandles, photoFilters, photoEffects, lightPresets } from './render3d.js';
+import { drawPhoto, drawBrandProduct, poseHandles, photoFilters, photoEffects, lightPresets, photoFinishes } from './render3d.js';
 import { scoreBrief } from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
 import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName,collectionLimit,designCategoryLabels,designColors} from './creations.js';
@@ -239,7 +239,7 @@ function renderChrome() {
 function postCard(post) {
   const person = profileFor(post.author) ?? { id: post.author, name: post.name, handle: post.handle };
   const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Curated fashion editorial" loading="lazy">`
-    : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="540" height="672" aria-label="In-game fashion ${post.recipe.kind}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
+    : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="${post.recipe.style?.finish==='Magazine finish'?810:540}" height="${post.recipe.style?.finish==='Magazine finish'?1008:672}" aria-label="In-game fashion ${post.recipe.kind}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
     : '<p class="empty">Archived game photo.</p>';
   return `<article class="post" data-post="${esc(post.id)}">
     <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}</small></span></button>
@@ -625,18 +625,29 @@ function modal(title, contents) {
 
 function composer(kind) {
   const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot,Boolean(currentVenue()))>0 ? state.brief.id : undefined;
-  draft={kind,brief,requestId:crypto.randomUUID(),venue:currentVenue()?.id,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual},...(shot.sequence?{sequence:shot.sequence.map(p=>({...p}))}:{})},style:{...venueStyle()}};
-  modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="900" height="1120" aria-label="Your in-game photo"></canvas>
-    <form data-submit="publish"><label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
+  draft={kind,brief,requestId:crypto.randomUUID(),venue:currentVenue()?.id,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual},...(shot.sequence?{sequence:shot.sequence.map(p=>({...p}))}:{})},style:{...venueStyle(),...(kind==='photo'?{finish:photoFinishes[1]}:{})}};
+  modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="${kind==='photo'?1080:900}" height="${kind==='photo'?1344:1120}" aria-label="Your in-game photo"></canvas>
+    <form data-submit="publish">${kind==='photo'?`<label>Photo finish<select data-photo-finish>${photoFinishes.map(v=>`<option value="${esc(v)}" ${v===draft.style.finish?'selected':''}>${esc(v)}</option>`).join('')}</select></label><p id="photo-finish-note" class="muted"></p>`:''}<label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
     ${catalog().worn.length?`<label class="tag-choice"><input type="checkbox" name="tagItems" checked> ${t('Tag worn brand items')}</label>`:''}<p class="muted">${esc(currentVenue()?.name??t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
   const canvas=dialog.querySelector('#draft-preview');
   drawPhoto(canvas,draft.look,0,draft.shot,draft.style);
+  updatePhotoFinishNote(canvas);
   if(kind==='clip'){
     const current=draft,start=performance.now();
     const frame=now=>{if(draft!==current||!canvas.isConnected)return;drawPhoto(canvas,current.look,((now-start)%2600)/1000,current.shot,current.style);requestAnimationFrame(frame);};
     requestAnimationFrame(frame);
   }
 }
+
+function updatePhotoFinishNote(canvas){
+ const note=dialog.querySelector('#photo-finish-note');if(!note)return;
+ note.textContent=draft?.style.finish==='Magazine finish'?(canvas.dataset.renderFinish==='magazine'?t('Studio retouch · soft background · HD photo'):t('Basic rendering on this device')):'';
+}
+dialog.addEventListener('change',event=>{
+ if(!draft||draft.kind!=='photo'||!event.target.matches('select[data-photo-finish]')||!photoFinishes.includes(event.target.value))return;
+ releaseTouchSelect(event.target);draft.style.finish=event.target.value;
+ const canvas=dialog.querySelector('#draft-preview');drawPhoto(canvas,draft.look,0,draft.shot,draft.style);updatePhotoFinishNote(canvas);
+});
 
 function commentDialog(id) {
   const post = state.posts.find(item => item.id === id);
@@ -833,7 +844,7 @@ dialog.addEventListener('submit', async event => {
   try {
     if (form.dataset.submit === 'publish') {
       if(!draft)throw new Error('Take another picture.');
-      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
+      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       const result = await write('post', payload);
       dialog.close();
       shootBrief=false;

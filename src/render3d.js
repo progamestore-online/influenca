@@ -6,9 +6,10 @@ import {makeEditorialHead} from './editorial-face.js';
 import {renderAuthoredLongHair} from './editorial-hair.js';
 import {authoredVenue,renderCreatorInterior,interiorSharedGeometries} from './creator-interiors.js';
 import {venueOptions,normalizeVenue} from '../public/creations.js';
+import { renderMagazine } from './photo-finish.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, draw as drawFlat } from '../public/studio.js';
-export { photoFilters, photoEffects, lightPresets } from '../public/safe-content.js';
+export { photoFilters, photoEffects, lightPresets, photoFinishes } from '../public/safe-content.js';
 
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
 const geometry={ sphere:new THREE.SphereGeometry(1,48,32), box:new THREE.BoxGeometry(1,1,1), cylinder:new THREE.CylinderGeometry(1,1,1,40), torus:new THREE.TorusGeometry(1,.055,12,48), tuft:new THREE.SphereGeometry(1,7,5) };
@@ -545,7 +546,15 @@ function makeScene(look,shot,style){
  else if(shot.frame===2){cam.position.set(.15,2.32*h,2.75*h);cam.lookAt(0,2.23*h,0);}
  else if(shot.frame===1){cam.position.set(.18,2.1*h,6.5*h);cam.lookAt(0,1.7*h,-.1);}
  else {cam.position.set(.16,1.94*h,5.18*h);cam.lookAt(0,1.68*h,.01);}
- return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue),Boolean(style.profileFocus)]),base:doll.rotation.y};
+ if(style.finish==='Magazine finish'&&!style.profileFocus){
+  scene.environmentIntensity=.62;fill.intensity=.80;rim.intensity=1.40;
+  key.shadow.mapSize.set(2048,2048);key.shadow.normalBias=.010;
+  // The low-resolution bump texel derivatives exaggerate individual
+  // triangles at photo resolution. Preserve the imported colour/alpha
+  // texture but use smoother, broader anisotropic hair highlights.
+  doll.traverse(o=>{if(o.userData.photoRetouch==='hair'){o.material.bumpScale=.0005;o.material.roughness=.56;o.material.clearcoat=.04;o.material.anisotropy=.36;}});
+ }
+ return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue),Boolean(style.profileFocus),style.finish??null]),base:doll.rotation.y};
 }
 function disposeScene(scene){
  const materials=new Set(),geos=new Set([...Object.values(geometry),...interiorSharedGeometries]);
@@ -640,6 +649,7 @@ function frameProfile(b,mode,zoom=1,pan={x:0,y:0}){
 /** Draw one actual three-dimensional frame into the same capture surface used by Profile, Studio and shared recipe posts. */
 export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
  if(!canvas)return false;
+ canvas.dataset.renderFinish='natural';
  const look={...defaultLook,...input};
  const cleanStyle={filter:'Original',effect:'None',light:'Editorial',...style};
  if(cleanStyle.venueAsset&&!authoredVenue(cleanStyle.venueAsset)){
@@ -647,13 +657,15 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
  }
  try {
   if(failed)throw new Error('3D unavailable');
-  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,cleanStyle.venueAsset??null,cleanStyle.venueScene??null,Boolean(cleanStyle.emptyVenue),Boolean(cleanStyle.profileFocus)]);
+  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,cleanStyle.venueAsset??null,cleanStyle.venueScene??null,Boolean(cleanStyle.emptyVenue),Boolean(cleanStyle.profileFocus),cleanStyle.finish??null]);
   if(!bundle||bundle.key!==key){disposeBundle();bundle=makeScene(look,shot,cleanStyle);}
   if(r.domElement.width!==canvas.width||r.domElement.height!==canvas.height){r.setSize(canvas.width,canvas.height,false);}
   bundle.cam.aspect=canvas.width/canvas.height;bundle.cam.updateProjectionMatrix();
   animateDoll(bundle,shot,time,(cleanStyle.previewTurn||0)+radians(shot.turn??0));
   if(cleanStyle.profileFocus)frameProfile(bundle,cleanStyle.profileFocus,cleanStyle.profileZoom,cleanStyle.profilePan);
-  r.render(bundle.scene,bundle.cam);
+  const finished=cleanStyle.finish==='Magazine finish'&&!cleanStyle.profileFocus&&time===0&&renderMagazine(r,bundle,canvas.width,canvas.height);
+  if(!finished)r.render(bundle.scene,bundle.cam);
+  canvas.dataset.renderFinish=finished?'magazine':'natural';
   composite(canvas,r.domElement,cleanStyle);
   return true;
  } catch(error) {

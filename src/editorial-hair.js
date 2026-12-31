@@ -42,5 +42,5 @@ export function renderAuthoredLongHair(root,look){
  const rgba=new Uint8Array(dimensions.width*dimensions.height*4);for(let i=0,j=0;i<data.length;i+=2,j+=4){rgba[j]=rgba[j+1]=rgba[j+2]=data[i];rgba[j+3]=data[i+1];}
  const tex=new THREE.DataTexture(rgba,dimensions.width,dimensions.height,THREE.RGBAFormat);tex.flipY=true;tex.colorSpace=THREE.SRGBColorSpace;tex.magFilter=THREE.LinearFilter;tex.minFilter=THREE.LinearFilter;tex.needsUpdate=true;
  const hair=new THREE.MeshPhysicalMaterial({map:tex,color:lookColor('hair',look),roughness:.40,metalness:0,anisotropy:.60,anisotropyRotation:Math.PI/2,bumpMap:tex,bumpScale:.005,clearcoat:.10,clearcoatRoughness:.48,alphaTest:.40,side:THREE.DoubleSide});
- const m=new THREE.Mesh(geom,hair);m.position.set(0,2.80,.325);m.castShadow=true;m.receiveShadow=true;root.add(m);return m;
+ const m=new THREE.Mesh(geom,hair);m.userData.photoRetouch='hair';m.position.set(0,2.80,.325);m.castShadow=true;m.receiveShadow=true;root.add(m);return m;
 }
