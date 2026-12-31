@@ -9,7 +9,8 @@ test('fixed translations cover curated game content without changing canonical c
   const choices=[...bioChoices,...captionChoices,...commentChoices,...photoFilters,...photoEffects,...lightPresets,...photoFinishes,
     ...Object.values(clothes).flat().map(([name])=>name), ...Object.values(shots).flat(),
     ...briefs.flatMap(brief=>[brief.title,brief.description,...brief.criteria.map(([,,label])=>label)]),
-    ...[0,75,200,450,900].map(creatorTier)];
+    ...[0,75,200,450,900].map(creatorTier),
+    'Post','New post','Posted.','Photo preview','Clip preview','Skip this brief','Enter brief','Choose a comment'];
   for(const language of Object.keys(languageNames).filter(lang=>lang!=='en')){
     for(const choice of choices) assert.ok(hasTranslation(choice,language),language+': '+choice);
   }

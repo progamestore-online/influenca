@@ -35,7 +35,7 @@ function localizedText(value){
   if(!base)return value;
   const translated=t(base);
   if(translated!==base)return value.replace(base,translated);
-  return value.replace(/career points|Closes at|25 pts|\bmatched\b|Submitted(?= ·)|Editorial submitted(?= ·)|(?<= · )BRIEF/g,v=>t(v));
+  return value.replace(/career points|Closes at|25 pts|\bmatched\b|Submitted(?= ·)|Brief submitted(?= ·)|(?<= · )BRIEF/g,v=>t(v));
 }
 function localize(root){
   if(!root)return;
@@ -280,9 +280,9 @@ function renderChrome() {
 
 function postCard(post) {
   const person = profileFor(post.author) ?? { id: post.author, name: post.name, handle: post.handle };
-  const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Curated fashion editorial" loading="lazy">`
-    : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="${post.recipe.style?.finish==='Magazine finish'?720:540}" height="${post.recipe.style?.finish==='Magazine finish'?896:672}" aria-label="In-game fashion ${post.recipe.kind}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
-    : '<p class="empty">Archived game photo.</p>';
+  const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Fashion editorial" loading="lazy">`
+    : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="${post.recipe.style?.finish==='Magazine finish'?720:540}" height="${post.recipe.style?.finish==='Magazine finish'?896:672}" aria-label="${post.recipe.kind==='clip'?'Fashion clip':'Fashion photo'}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
+    : '<p class="empty">Photo unavailable.</p>';
   return `<article class="post" data-post="${esc(post.id)}">
     <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}</small></span></button>
     ${post.brief_score !== null && post.brief_score !== undefined ? `<span class="score-chip">${post.brief_score}/100 · BRIEF</span>` : ''}${post.author === state.me.id ? `<button class="subtle" data-action="delete" data-id="${esc(post.id)}">Delete</button>` : ''}</div>
@@ -522,7 +522,7 @@ function tryOnItem(key,index){
 }
 function shopPanel(){
  const credits=state.wardrobe?.coins??0;
- return `<div class="shop-header"><b>${credits} ${t('Coins')}</b><small>${t('Pretend game coins only')}</small></div>
+ return `<div class="shop-header"><b>${credits} ${t('Coins')}</b></div>
  ${tryItem?`<div class="try-controls"><strong>${t('Try-on preview')}</strong><button class="primary" data-action="buy-wear">${t('Buy & wear')} · ${shopPrice(tryItem.key,tryItem.index)}</button><button class="secondary" data-action="cancel-try">${t('Cancel try-on')}</button></div>`:''}
  <div class="outfits shop-grid">${shopItems.map(({key,index,price})=>{const [name,color]=clothes[key][index],have=owned(key,index);return `<button data-action="shop-item" data-key="${key}" data-id="${index}" aria-pressed="${tryItem?.key===key&&tryItem?.index===index}"><i style="--swatch:${color}"></i><span>${t(name)}<small>${have?t('Owned'):t('Try on')+' · '+price}</small></span></button>`;}).join('')}</div>`;
 }
@@ -530,7 +530,7 @@ function savedLooksPanel(){
  const legacy=localLooks().slice(0,6).filter(Boolean).length;
  const color=(key,value)=>esc(clothes[key]?.[value]?.[1]??'#ddd');
  const cards=outfitLibrary.map(item=>`<article class="outfit-card"><button class="outfit-thumb" data-action="preview-outfit" data-id="${esc(item.id)}" aria-label="Preview ${esc(item.name)}"><span class="outfit-top" style="background:${color('top',item.look.top)}"></span><span class="outfit-bottom" style="background:${color('bottom',item.look.bottom)}"></span><canvas data-outfit-thumb="${esc(item.id)}" width="120" height="150" aria-hidden="true"></canvas></button><strong>${esc(item.name)}</strong><div class="outfit-actions"><button data-action="preview-outfit" data-id="${esc(item.id)}">Preview</button><button data-action="duplicate-outfit" data-id="${esc(item.id)}" ${outfitsOnline?'':'disabled'}>Duplicate</button><button data-action="remove-outfit" data-id="${esc(item.id)}" ${outfitsOnline?'':'disabled'}>Remove</button></div></article>`).join('');
- return `<div class="outfit-library"><p>${outfitsLoaded?(outfitsOnline?'Private to your player.':'Offline: showing the last saved library. Reconnect to make changes.'):'Loading your library…'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${outfitsOnline?'':'disabled'}>Save current look</button>${legacy?`<button class="secondary" data-action="import-outfits" ${outfitsOnline?'':'disabled'}>Import ${legacy} device looks</button>`:''}<button class="secondary" data-action="reload-outfits">Refresh</button></div><div class="outfit-grid">${cards||'<p>No saved outfits yet.</p>'}</div></div>`;
+ return `<div class="outfit-library"><p>${outfitsLoaded?(outfitsOnline?'Only you can see these looks.':'You’re offline. Reconnect to edit your saved looks.'):'Loading your looks…'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${outfitsOnline?'':'disabled'}>Save current look</button>${legacy?`<button class="secondary" data-action="import-outfits" ${outfitsOnline?'':'disabled'}>Import ${legacy} device looks</button>`:''}<button class="secondary" data-action="reload-outfits">Refresh</button></div><div class="outfit-grid">${cards||'<p>No saved looks yet.</p>'}</div></div>`;
 }
 function shapeSliders(controls,values,attribute){
  return '<div class="shape-sliders">'+Object.entries(controls).map(([key,label])=>`<label><span>${t(label)}</span><output>${(values[key]??10)-10}</output><input type="range" min="0" max="20" step="1" ${attribute}="${key}" aria-label="${esc(t(label))}" value="${values[key]??10}"></label>`).join('')+'</div>';
@@ -613,7 +613,7 @@ function renderStudio() {
   const briefScore = matched.filter(Boolean).length * 25;
   const shooting = shootBrief && !state.entered;
   main.innerHTML = heading('YOUR CREATOR STUDIO', 'Photo studio', 'Pose, light, filter and share your own character.') + `
-    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([, ,label],index) => `<li class="${matched[index]?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
+    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([, ,label],index) => `<li class="${matched[index]?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Skip this brief</button></section>` : ''}
     <div class="studio-grid">
       <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
@@ -795,7 +795,7 @@ function modal(title, contents) {
 function showPetEditor(){
  const pet=petProfile.pet??{species:'Dog',breed:'Shiba',name:'Mochi',coat:'Cream',pattern:'Solid',size:'Small',accessory:'None'};
  const options=(values,selected)=>values.map(value=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(value)}</option>`).join('');
- modal('Your pet',`<form data-submit="pet"><label>Species<select name="species" data-pet-species>${options(petChoices.species,pet.species)}</select></label><label>Breed<select name="breed" data-pet-breed>${options(petChoices.breed[pet.species],pet.breed)}</select></label>${['name','coat','pattern','size','accessory'].map(key=>`<label>${esc(key[0].toUpperCase()+key.slice(1))}<select name="${key}">${options(petChoices[key],pet[key])}</select></label>`).join('')}<p class="muted">Your pet appears only when you include it in a photo or clip.</p><button class="primary" type="submit">Save pet</button>${petProfile.pet?'<button class="secondary" type="submit" name="remove" value="yes">Remove pet</button>':''}</form>`);
+ modal('Your pet',`<form data-submit="pet"><label>Species<select name="species" data-pet-species>${options(petChoices.species,pet.species)}</select></label><label>Breed<select name="breed" data-pet-breed>${options(petChoices.breed[pet.species],pet.breed)}</select></label>${['name','coat','pattern','size','accessory'].map(key=>`<label>${esc(key[0].toUpperCase()+key.slice(1))}<select name="${key}">${options(petChoices[key],pet[key])}</select></label>`).join('')}<p class="muted">Choose which photos and clips include your pet.</p><button class="primary" type="submit">Save pet</button>${petProfile.pet?'<button class="secondary" type="submit" name="remove" value="yes">Remove pet</button>':''}</form>`);
 }
 dialog.addEventListener('change',event=>{
  if(!event.target.matches('[data-pet-species]'))return;
@@ -816,9 +816,9 @@ function composer(kind) {
     main.querySelector('[data-pet-settings]').hidden=true;
     queuePreview(updateStage);
   }
-  modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="${kind==='photo'?720:900}" height="${kind==='photo'?896:1120}" aria-label="Your in-game photo"></canvas>
+  modal('New post', `<canvas class="preview recipe-preview" id="draft-preview" width="${kind==='photo'?720:900}" height="${kind==='photo'?896:1120}" aria-label="${kind==='photo'?'Photo preview':'Clip preview'}"></canvas>
     <form data-submit="publish">${kind==='photo'?`<label>Photo finish<select data-photo-finish>${photoFinishes.map(v=>`<option value="${esc(v)}" ${v===draft.style.finish?'selected':''}>${esc(v)}</option>`).join('')}</select></label><p id="photo-finish-note" class="muted"></p>`:''}<label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
-    ${catalog().worn.length?`<label class="tag-choice"><input type="checkbox" name="tagItems" checked> ${t('Tag worn brand items')}</label>`:''}<p class="muted">${esc(currentVenue()?.name??t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
+    ${catalog().worn.length?`<label class="tag-choice"><input type="checkbox" name="tagItems" checked> ${t('Tag brand items in this look')}</label>`:''}<p class="muted">${esc(currentVenue()?.name??t(clothes.scene[look.scene][0]))}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter brief</button>':''}</div></form>`);
   const canvas=dialog.querySelector('#draft-preview');
   drawPhoto(canvas,draft.look,0,draft.shot,draft.style);
   updatePhotoFinishNote(canvas);
@@ -831,7 +831,7 @@ function composer(kind) {
 
 function updatePhotoFinishNote(canvas){
  const note=dialog.querySelector('#photo-finish-note');if(!note)return;
- note.textContent=draft?.style.finish==='Magazine finish'?(canvas.dataset.renderFinish==='magazine'?t('Studio retouch · soft background · refined lighting'):t('Basic rendering on this device')):'';
+ note.textContent=draft?.style.finish==='Magazine finish'?(canvas.dataset.renderFinish==='magazine'?t('Studio retouch · soft background · refined lighting'):t('Magazine finish is unavailable.')):'';
 }
 dialog.addEventListener('previewrestored',event=>{
  if(event.target.id==='draft-preview')updatePhotoFinishNote(event.target);
@@ -845,7 +845,7 @@ dialog.addEventListener('change',event=>{
 function commentDialog(id) {
   const post = state.posts.find(item => item.id === id);
   if (!post) return;
-  modal('Comments', `<div class="comments">${post.comments.map(comment=>`<p><b>@${esc(comment.handle)}</b> ${esc(comment.text)}</p>`).join('')||'<p class="muted">Be the first to send a kind comment.</p>'}</div><form data-submit="comment" data-id="${esc(id)}"><label>Choose a friendly comment<select name="choice">${commentChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label><button class="primary">Send comment</button></form>`);
+  modal('Comments', `<div class="comments">${post.comments.map(comment=>`<p><b>@${esc(comment.handle)}</b> ${esc(comment.text)}</p>`).join('')||'<p class="muted">Be the first to comment.</p>'}</div><form data-submit="comment" data-id="${esc(id)}"><label>Choose a comment<select name="choice">${commentChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label><button class="primary">Comment</button></form>`);
 }
 
 dialog.addEventListener('cancel',event=>{if(submitting)event.preventDefault();});
@@ -961,7 +961,7 @@ document.addEventListener('click', async event => {
       case 'edit': {
         const [first,last]=state.me.name.split(' ');
         const options=(list,chosen)=>list.map((v,i)=>`<option value="${i}" ${v===chosen?'selected':''}>${esc(v)}</option>`).join('');
-        modal('Create your character name', `<form data-submit="profile"><label>First name<select name="first">${options(firstNames,first)}</select></label><label>Last name<select name="last">${options(lastNames,last)}</select></label><label>About me<select name="bio">${options(bioChoices,state.me.bio)}</select></label><p class="muted">Your handle is automatically generated from your character name. No personal information is needed.</p><button class="primary">Save profile</button></form>`);
+        modal('Edit profile', `<form data-submit="profile"><label>First name<select name="first">${options(firstNames,first)}</select></label><label>Last name<select name="last">${options(lastNames,last)}</select></label><label>About me<select name="bio">${options(bioChoices,state.me.bio)}</select></label><p class="muted">Your username is based on the name you choose.</p><button class="primary">Save profile</button></form>`);
         break;
       }
       case 'play-recipe': await playRecipe(id); break;
@@ -991,16 +991,16 @@ document.addEventListener('click', async event => {
       case 'preview-outfit': if(editorActive())showOutfit(id);break;
       case 'duplicate-outfit': {
         const item=outfitLibrary.find(o=>o.id===id);if(!editorActive()||!outfitsOnline||!item)break;
-        await saveOutfit(item.look,{name:item.name,source:id,sourceRevision:item.revision});renderProfile();announce('Outfit duplicated.');break;
+        await saveOutfit(item.look,{name:item.name,source:id,sourceRevision:item.revision});renderProfile();announce('Look duplicated.');break;
       }
-      case 'remove-outfit': if(editorActive()&&outfitLibrary.some(o=>o.id===id))modal('Remove outfit?',`<p>This removes the saved outfit from your library.</p><button class="primary" data-action="confirm-remove-outfit" data-id="${esc(id)}">Remove outfit</button>`);break;
+      case 'remove-outfit': if(editorActive()&&outfitLibrary.some(o=>o.id===id))modal('Remove this look?',`<p>This removes the look from My Looks.</p><button class="primary" data-action="confirm-remove-outfit" data-id="${esc(id)}">Remove look</button>`);break;
       case 'confirm-remove-outfit': {
         const item=outfitLibrary.find(o=>o.id===id);if(!editorActive()||!outfitsOnline||!item)break;
-        await api('outfits/'+encodeURIComponent(id)+'?revision='+item.revision,{method:'DELETE'});dialog.close();await loadOutfits();renderProfile();announce('Outfit removed.');break;
+        await api('outfits/'+encodeURIComponent(id)+'?revision='+item.revision,{method:'DELETE'});dialog.close();await loadOutfits();renderProfile();announce('Look removed.');break;
       }
       case 'apply-outfit': {
         const item=outfitLibrary.find(o=>o.id===id);if(!editorActive()||!outfitsOnline||!item)break;
-        await write('outfits/apply',{id,revision:item.revision,expectedLook:look});dialog.close();await refresh();announce('Outfit applied.');break;
+        await write('outfits/apply',{id,revision:item.revision,expectedLook:look});dialog.close();await refresh();announce('Look applied.');break;
       }
       case 'shop-item':
       case 'buy-wear':
@@ -1095,7 +1095,7 @@ dialog.addEventListener('submit', async event => {
       dialog.close();
       shootBrief=false;
       await navigate(result.score === undefined ? 'home' : 'star');
-      announce(result.score === undefined ? 'Post published.' : 'Editorial submitted · ' + result.score + '/100');
+      announce(result.score === undefined ? 'Posted.' : 'Brief submitted · ' + result.score + '/100');
     } else if (form.dataset.submit === 'pet') {
       const pet=button.value==='yes'?null:Object.fromEntries(['species','breed','name','coat','pattern','size','accessory'].map(key=>[key,data[key]]));
       petProfile=await write('pet',{pet,revision:petProfile.revision});

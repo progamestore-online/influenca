@@ -331,7 +331,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     }
     if (req.method === 'POST' && action === 'outfits') {
       const data=await jsonBody(req);
-      if(typeof data.id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(data.id)) fail(400,'Choose an approved option.');
+      if(typeof data.id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(data.id)) fail(400,'Choose one of the available options.');
       if(!['My look','Everyday','Editorial','Party','Dreamy','Sporty'].includes(data.name)) fail(400,'Choose an approved name.');
       if(!data.look||typeof data.look!=='object'||Array.isArray(data.look)||Object.keys(data.look).some(k=>!Object.hasOwn(defaultLook,k))) fail(400,'Choose an approved look.');
       const look={...defaultLook,...data.look};
@@ -393,7 +393,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       // Existing clients can omit requestId. It is a technical UUID, not user text.
       const requestId=data.requestId;
       if(requestId!==undefined){
-        if(typeof requestId!=='string'||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i).test(requestId))fail(400,'Choose an approved option.');
+        if(typeof requestId!=='string'||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i).test(requestId))fail(400,'Choose one of the available options.');
         const previous=db.prepare('SELECT post,score FROM post_requests WHERE player=? AND request_id=?').get(player,requestId);
         if(previous){
           if(!db.prepare('SELECT 1 FROM posts WHERE id=?').get(previous.post))fail(409,'This post is unavailable.');
@@ -401,7 +401,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         }
       }
       const choose = (list, value) => {
-        if (!Number.isInteger(value) || value < 0 || value >= list.length) fail(400, 'Choose an approved option.');
+        if (!Number.isInteger(value) || value < 0 || value >= list.length) fail(400, 'Choose one of the available options.');
         return list[value];
       };
       // Only a finite game recipe is accepted; no user-uploaded media, captions, location or free text.
@@ -411,7 +411,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       }));
       for(const key of Object.keys(shapeControls)){
         const value=data.look?.[key]??shapeNeutral;
-        if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose an approved option.');
+        if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose one of the available options.');
         look[key]=value;
       }
       verifyOwned(player,look);
@@ -421,32 +421,32 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         choose(options,data.shot?.[key]);return [key,data.shot[key]];
       }));
       if(shot.pose===3){
-        if(!data.shot?.manual||typeof data.shot.manual!=='object')fail(400,'Choose an approved option.');
+        if(!data.shot?.manual||typeof data.shot.manual!=='object')fail(400,'Choose one of the available options.');
         shot.manual=Object.fromEntries(Object.entries(poseControls).map(([key,p])=>{
-          const value=data.shot.manual[key]??(legacyPoseKeys.includes(key)?undefined:0);if(!Number.isInteger(value)||value<p.min||value>p.max)fail(400,'Choose an approved option.');return [key,value];
+          const value=data.shot.manual[key]??(legacyPoseKeys.includes(key)?undefined:0);if(!Number.isInteger(value)||value<p.min||value>p.max)fail(400,'Choose one of the available options.');return [key,value];
         }));
       }
       if(data.shot?.turn!==undefined){
-        if(!Number.isInteger(data.shot.turn)||data.shot.turn< -180||data.shot.turn>180)fail(400,'Choose an approved option.');
+        if(!Number.isInteger(data.shot.turn)||data.shot.turn< -180||data.shot.turn>180)fail(400,'Choose one of the available options.');
         shot.turn=data.shot.turn;
       }
       if(data.shot?.expression!==undefined){
-        if(!data.shot.expression||typeof data.shot.expression!=='object'||Array.isArray(data.shot.expression)||Object.keys(data.shot.expression).some(key=>!Object.hasOwn(expressionControls,key)))fail(400,'Choose an approved option.');
+        if(!data.shot.expression||typeof data.shot.expression!=='object'||Array.isArray(data.shot.expression)||Object.keys(data.shot.expression).some(key=>!Object.hasOwn(expressionControls,key)))fail(400,'Choose one of the available options.');
         shot.expression=Object.fromEntries(Object.keys(expressionControls).map(key=>{
-          const value=data.shot.expression[key];if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose an approved option.');return [key,value];
+          const value=data.shot.expression[key];if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose one of the available options.');return [key,value];
         }));
       }
       if(data.kind==='clip'&&data.shot?.motion!==undefined){
         choose(motions,data.shot.motion);shot.motion=data.shot.motion;
         if(shot.motion===5){
-          if(data.shot.easing!==undefined){if(!['smooth','linear'].includes(data.shot.easing))fail(400,'Choose an approved option.');shot.easing=data.shot.easing;}
-          if(data.shot.loop!==undefined){if(typeof data.shot.loop!=='boolean')fail(400,'Choose an approved option.');shot.loop=data.shot.loop;}
+          if(data.shot.easing!==undefined){if(!['smooth','linear'].includes(data.shot.easing))fail(400,'Choose one of the available options.');shot.easing=data.shot.easing;}
+          if(data.shot.loop!==undefined){if(typeof data.shot.loop!=='boolean')fail(400,'Choose one of the available options.');shot.loop=data.shot.loop;}
           const frames=data.shot.sequence;
           if(!Array.isArray(frames)||frames.length<2||frames.length>3)fail(400,'Capture at least two poses.');
           shot.sequence=frames.map(frame=>{
-            if(!frame||typeof frame!=='object'||Array.isArray(frame)||Object.keys(frame).some(key=>!Object.hasOwn(poseControls,key)))fail(400,'Choose an approved option.');
+            if(!frame||typeof frame!=='object'||Array.isArray(frame)||Object.keys(frame).some(key=>!Object.hasOwn(poseControls,key)))fail(400,'Choose one of the available options.');
             return Object.fromEntries(Object.entries(poseControls).map(([key,p])=>{
-              const value=frame[key];if(!Number.isInteger(value)||value<p.min||value>p.max)fail(400,'Choose an approved option.');return [key,value];
+              const value=frame[key];if(!Number.isInteger(value)||value<p.min||value>p.max)fail(400,'Choose one of the available options.');return [key,value];
             }));
           });
         }
@@ -494,7 +494,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       if (data.brief!==undefined) {
         if(data.brief!==brief.id)fail(409,'The brief has closed. Open today’s brief and try again.');
         score=scoreBrief(brief,look,shot,Boolean(venue||creatorVenue),style);
-        if(score===0)fail(400,'Match at least one brief requirement to enter.');
+        if(score===0)fail(400,'Match at least one goal to enter the brief.');
       }
       db.transaction(()=>{
         if(score!==undefined&&db.prepare('SELECT 1 FROM brief_rewards WHERE day=? AND player=?').get(brief.id,player))fail(409,'You’ve already entered today’s brief.');
@@ -541,7 +541,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         }));
         for(const key of Object.keys(shapeControls)){
           const value=data[key]??saved[key]??shapeNeutral;
-          if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose an approved option.');
+          if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose one of the available options.');
           look[key]=value;
         }
         verifyOwned(player,look);
@@ -558,7 +558,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       }
       case 'save-brand': {
         const {first,last,style}=data;
-        if(!validIndex(brandWords,first)||!validIndex(brandEndings,last)||!validIndex(brandStyles,style))fail(400,'Choose an approved option.');
+        if(!validIndex(brandWords,first)||!validIndex(brandEndings,last)||!validIndex(brandStyles,style))fail(400,'Choose one of the available options.');
         const old=db.prepare('SELECT id FROM fashion_brands WHERE owner=?').get(player),id=old?.id??randomUUID();
         if(old)db.prepare('UPDATE fashion_brands SET first=?,last=?,style=? WHERE owner=?').run(first,last,style,player);
         else db.prepare('INSERT INTO fashion_brands VALUES (?,?,?,?,?,?)').run(id,player,first,last,style,Date.now());
@@ -567,7 +567,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       case 'design-item': {
         const brand=db.prepare('SELECT * FROM fashion_brands WHERE owner=?').get(player);
         if(!brand)fail(403,'Create your brand first.');
-        const design=normalizeDesign(data.slot,data.design);if(!design)fail(400,'Choose an approved option.');
+        const design=normalizeDesign(data.slot,data.design);if(!design)fail(400,'Choose one of the available options.');
         const id=randomUUID();
         db.transaction(()=>{
           const count=db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=? AND retired=0').get(brand.id).n;
@@ -621,7 +621,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       case 'save-venue': {
         if(!allowLegacyVenueAuthoring)fail(403,'Venues are published by the game creator.');
         const {first,last}=data,design=normalizeVenue(data.design);
-        if(!validIndex(venueWords,first)||!validIndex(venueEndings,last)||!design)fail(400,'Choose an approved option.');
+        if(!validIndex(venueWords,first)||!validIndex(venueEndings,last)||!design)fail(400,'Choose one of the available options.');
         const old=db.prepare('SELECT id FROM photo_venues WHERE owner=?').get(player),id=old?.id??randomUUID();
         if(old)db.prepare('UPDATE photo_venues SET first=?,last=?,design=? WHERE owner=?').run(first,last,JSON.stringify(design),player);
         else db.prepare('INSERT INTO photo_venues VALUES (?,?,?,?,?,?)').run(id,player,first,last,JSON.stringify(design),Date.now());
@@ -629,7 +629,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       }
       case 'buy': {
         const key=data.key,index=data.index,price=shopPrice(key,index);
-        if(!price||!Number.isInteger(index))fail(400,'Choose an approved option.');
+        if(!price||!Number.isInteger(index))fail(400,'Choose one of the available options.');
         db.transaction(()=>{
           const current=wallet(player);
           if(current.owned.includes(itemKey(key,index)))return;
