@@ -110,9 +110,9 @@ function heartGlasses(root,gold){
  line(root,gold,[[-.025,2.83,.41],[0,2.85,.425],[.025,2.83,.41]],.009);
 }
 function hairStyle(root,look,faceCenter){
- const hair=surface(selected('hair',look),.30,.03,.45);
- const reflected=new THREE.Color(selected('hair',look)).lerp(new THREE.Color('#967185'),.17);
- const shine=surface(reflected,.39,.03,.25), dark=surface(new THREE.Color(selected('hair',look)).multiplyScalar(.67),.35);
+ const hair=surface(selected('hair',look),.85,0,.02);
+ const reflected=new THREE.Color(selected('hair',look)).lerp(new THREE.Color('#a28c79'),.09);
+ const shine=surface(reflected,.82,0,.01), dark=surface(new THREE.Color(selected('hair',look)).multiplyScalar(.67),.35);
  const [x,y,z]=faceCenter;
  // Continuous cap and back volume. Forehead stays visible; the swept part is modelled with many sculpted locks.
  ell(root,hair,[x,y+.09,z-.145],[.465,.49,.30]);
@@ -133,15 +133,15 @@ function hairStyle(root,look,faceCenter){
    for(let side of [-1,1]) for(let i=0;i<9;i++){
      const level=i/8, sx=side*(.28+.06*Math.sin(i*1.9)), depth=z-.18-level*.10;
      const pts=[[x+side*(.18+.16*level),y+.34-.05*level,z+.02],[x+side*(.40+.04*level),y+.06,depth+.20],[x+side*(.48+.015*i),y-.25,depth+.08], [x+side*(.35+.018*i),y-.43,depth+.13],[x+side*(.51+.015*i),bottom+.37+.025*i,depth+.05], [x+side*(.38+.03*Math.sin(i)),bottom+.21+.035*i,depth],[x+sx,bottom+.05+.032*i,depth-.04]];
-     line(root,i%4===0?dark:hair,pts,.076-i*.003);
-     line(root,shine,pts.map(([a,b,c])=>[a+side*.025,b+.008,c+.055]),.006);
+     line(root,i%4===0?dark:hair,pts,.057-i*.0018);
+     for(let strand=0;strand<3;strand++)line(root,shine,pts.map(([a,b,c])=>[a+side*(.013+strand*.008),b+.006,c+.052]),.0018);
    }
  }
  for(let side of [-1,1]){
    for(let i=0;i<10;i++){
      const t=i/9;
      let p=[[x+side*.03,y+.40,z+.12],[x+side*(.15+.06*t),y+.34-.09*t,z+.24],[x+side*(.32+.065*t),y+.23-.10*t,z+.23],[x+side*.405,y+.05-.085*t,z+.16]];
-     line(root,i%3===0?shine:hair,p,.032+(1-t)*.018);
+     line(root,i%3===0?shine:hair,p,.026+(1-t)*.013);
    }
  }
  // Glossy bow on the side for high-extra looks.
@@ -158,56 +158,72 @@ function hairStyle(root,look,faceCenter){
  if(look.headwear===4)line(root,surface('#e1b7e5',.28),[[-.43,y+.12,z+.05],[-.28,y+.36,z+.13],[0,y+.45,z+.11],[.28,y+.36,z+.13],[.43,y+.12,z+.05]],.045);
  if(look.headwear===5)for(let side of [-1,1]){mesh(root,new THREE.ConeGeometry(.13,.28,3),surface('#ad79b0'),[side*.28,y+.49,z+.01],[1,1,.45],[0,0,side*-.22]);mesh(root,new THREE.ConeGeometry(.08,.18,3),surface('#f5b4d5'),[side*.28,y+.49,z+.048],[1,1,.35],[0,0,side*-.22]);}
 }
-function createDoll(scene,look,shot){
- const root=new THREE.Group(); scene.add(root);const rig={};root.userData.rig=rig;const trunk=pivot(root,[0,1.6,0]);rig.waist=trunk.joint;const body=trunk.content;const headPivot=pivot(body,[0,2.42,0]);rig.headTilt=headPivot.joint;rig.headTurn=headPivot.joint;const headRoot=headPivot.content;
- const skin=surface(selected('skin',look),.51,0,.16), skinWarm=surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#c96f86'),.28),.56);
- const white=surface('#fff4ee',.23,0,.64), black=surface('#201223',.24,0,.35), iris=surface(selected('eyeColor',look),.23,0,.55), pupil=surface('#201520',.15,0,.75);
- const lipstick=surface(look.lipColor?selected('lipColor',look):look.nails===3?'#762841':'#bd497a',.22,.02,.8), gold=surface('#ffd18a',.20,.94,.5), silver=surface('#dbdcef',.18,.9,.55), pearl=surface('#fff0dd',.20,.25,.75);
+function createCharacter(scene,look,shot){
+ const root=new THREE.Group(); scene.add(root);const rig={};root.userData.rig=rig;const trunk=pivot(root,[0,1.6,0]);rig.waist=trunk.joint;const body=trunk.content;const headPivot=pivot(body,[0,2.42,0]);rig.headTilt=headPivot.joint;rig.headTurn=headPivot.joint;const neckRoot=headPivot.content;
+ // Keep the neck and articulated pivot full size, while the head and all its
+ // accessories share a proportional transform. This avoids oversized toy heads.
+ const headRoot=new THREE.Group();headRoot.scale.set(.65,.68,.69);
+ headRoot.position.set(0,2.48*(1-.68)+.035,0);neckRoot.add(headRoot);
+ const skin=surface(selected('skin',look),.73,0,.035), skinWarm=surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#c48776'),.18),.78,0,.015);
+ const white=surface('#eee5dd',.42,0,.14), black=surface('#302520',.65,0,.03), iris=surface(selected('eyeColor',look),.35,0,.28), pupil=surface('#201b18',.26,0,.30);
+ const lipstick=surface(look.lipColor?selected('lipColor',look):look.nails===3?'#804654':'#ad746c',.55,0,.12), gold=surface('#ffd18a',.20,.94,.5), silver=surface('#dbdcef',.18,.9,.55), pearl=surface('#fff0dd',.20,.25,.75);
  const topColor=selected('top',look), bottomColor=selected('bottom',look);
  const couture=look.top===5;
- const top=look.topFabric||look.topPrint||look.topColor?fabricSurface(topColor,look.topFabric,look.topPrint):surface(couture?'#b94380':topColor,.35,.08,.32);
- const trim=surface(look.trimColor?selected('trimColor',look):new THREE.Color(topColor).lerp(new THREE.Color('#fff3ec'),.34),.22,.10,.66);
- const bottom=look.bottomFabric||look.bottomPrint||look.bottomColor?fabricSurface(bottomColor,look.bottomFabric,look.bottomPrint):surface(bottomColor,.37,.06,.35);
+ const top=look.topFabric||look.topPrint||look.topColor?fabricSurface(topColor,look.topFabric,look.topPrint):surface(couture?'#b94380':topColor,.80,0,.04);
+ const trim=surface(look.trimColor?selected('trimColor',look):new THREE.Color(topColor).lerp(new THREE.Color('#fff3ec'),.27),.71,0,.04);
+ const bottom=look.bottomFabric||look.bottomPrint||look.bottomColor?fabricSurface(bottomColor,look.bottomFabric,look.bottomPrint):surface(bottomColor,.83,0,.02);
  const faceWidth=[1,1.13,.89,1.05,1.11][look.faceShape]??1,faceHeight=[1,.93,1.10,.97,.96][look.faceShape]??1;
  const brow=look.browColor?surface(selected('browColor',look),.3):black;
  const blushMat=look.blush===0?skinWarm:surface(['#c96f86','#e9a1b2','#df946c','#dc699d','#c96f86'][look.blush],.54);
  const eyeScale=[1,.83,1.12,1.28][look.eyeSize]??1,eyeVertical=[1,1.15,.82,.91,.63][look.eyeShape]??1,spacing=[1,.82,1.19][look.eyeSpacing]??1;
 
- // Fashion-doll proportions, sculpted head, neck, clothes and long posed legs.
+ // Natural fashion-character proportions and a continuous tapered facial contour.
  const head=[0,2.78,.025];
- ell(headRoot,skin,head,[.405*faceWidth,.425*faceHeight,.32]);
- ell(headRoot,skin,[0,2.61,.105],[.295*faceWidth,.22*faceHeight,.245]);
- ell(headRoot,skin,[0,2.42,-.01],[.116,.17,.114]);
+ // A single sculpted surface replaces separate cheek/chin spheres. The
+ // lower face narrows smoothly, with a fuller cranium and subtle cheekbones.
+ const faceGeo=new THREE.SphereGeometry(1,64,48), fp=faceGeo.attributes.position;
+ for(let i=0;i<fp.count;i++){
+   const x=fp.getX(i),y=fp.getY(i),z=fp.getZ(i);
+   const jaw=y<0?1-.25*Math.pow(-y,1.35):1-.03*y;
+   const cheek=1+.055*Math.exp(-Math.pow((y+.20)/.27,2));
+   const front=Math.max(0,z);
+   const sockets=.019*Math.exp(-Math.pow((Math.abs(x)-.43)/.18,2)-Math.pow((y-.06)/.19,2));
+   const cheekbone=.016*Math.exp(-Math.pow((Math.abs(x)-.50)/.24,2)-Math.pow((y+.22)/.22,2));
+   const bridge=.023*Math.exp(-Math.pow(x/.16,2)-Math.pow((y+.10)/.31,2));
+   fp.setXYZ(i,x*.388*faceWidth*jaw*cheek, y*.438*faceHeight, z*.315+.045*Math.max(0,-y)+front*(cheekbone-sockets+bridge+.018*Math.exp(-Math.pow((y+.35)/.32,2))));
+ }
+ faceGeo.computeVertexNormals();mesh(headRoot,faceGeo,skin,head);
+ ell(neckRoot,skin,[0,2.425,-.005],[.105,.175,.102]);
  for(let s of [-1,1]){
-  ell(headRoot,skin,[s*.407,2.72,.01],[.058,.109,.057]);
-  ell(headRoot,skinWarm,[s*.414,2.73,.045],[.026,.064,.018]);
+  ell(headRoot,skin,[s*.371*faceWidth,2.73,.012],[.050,.100,.043]);
+  ell(headRoot,skinWarm,[s*.388*faceWidth,2.73,.045],[.022,.051,.015]);
  }
  for(let side of [-1,1]){
-   const x=side*.158*spacing,y=2.805;
-   if(look.blush!==4)ell(headRoot,blushMat,[side*.226,2.718,.274],[look.blush===3?.12:.093,.044,.017],[0,0,side*.19]);
-   ell(headRoot,white,[x,y,.306],[.127*eyeScale,.070*eyeScale*eyeVertical,.037],[0,side*.09,side*.14]);
-   ell(headRoot,iris,[x-side*.012,y,.343],[.071*eyeScale,.065*eyeScale*eyeVertical,.018]);
-   ell(headRoot,pupil,[x-side*.012,y+.008,.359],[.043*eyeScale,.047*eyeScale*eyeVertical,.009]);
-   ell(headRoot,white,[x-side*.032,y+.031,.368],[.017,.019,.005]);
-   ell(headRoot,white,[x+.018,y-.018,.367],[.007,.009,.005]);
-   line(headRoot,black,[[x-.129,y+.005,.324],[x-.085,y+.064,.345],[x,y+.086,.343],[x+.092,y+.06,.344],[x+.129,y+.013,.324]],.012);
-   line(headRoot,skinWarm,[[x-.106,y-.026,.332],[x,y-.057,.343],[x+.100,y-.028,.335]],.0045);
-   for(let j=0;j<([4,2,6,5][look.lashStyle]??4);j++){let k=x+side*(.065+j*.018);line(headRoot,black,[[k,y+.056,.344],[k+side*.016,y+.092+j*.009,.345],[k+side*.04,y+.10+j*.007,.337]],.0055);}
-   const arch=[.039,.005,.065,.024,.04][look.browShape]??.039;line(headRoot,brow,[[x-.10,y+.154,.275],[x-.03,y+.154+arch,.296],[x+.06,y+.146+arch,.285],[x+.105,y+.153,.255]],look.browShape===4?.024:.014);
+   const x=side*.153*spacing*faceWidth,y=2.802,ez=.014+Math.sqrt(Math.max(.30,1-(x/(.388*faceWidth))**2))*.315;
+   if(look.blush>0&&look.blush!==4){const blush=surface(new THREE.Color(selected('skin',look)).lerp(blushMat.color,.24),.8,0,0);ell(headRoot,blush,[side*.218*faceWidth,2.716,.282],[.077,.032,.008],[0,side*.20,side*.15]);}
+   ell(headRoot,white,[x,y,ez],[.091*eyeScale,.039*eyeScale*eyeVertical,.023],[0,side*.16,side*.08]);
+   ell(headRoot,iris,[x-side*.006,y,ez+.021],[.039*eyeScale,.038*eyeScale,.010]);
+   ell(headRoot,pupil,[x-side*.006,y,ez+.030],[.021*eyeScale,.023*eyeScale,.004]);
+   ell(headRoot,white,[x-side*.014,y+.013,ez+.034],[.007,.008,.003]);
+   ell(headRoot,white,[x+.009,y-.009,ez+.033],[.003,.004,.002]);
+   line(headRoot,black,[[x-.091*eyeScale,y,ez-.010],[x-.049*eyeScale,y+.033*eyeVertical,ez+.018],[x,y+.043*eyeVertical,ez+.023],[x+.050*eyeScale,y+.032*eyeVertical,ez+.018],[x+.091*eyeScale,y,ez-.010]],.005);
+   line(headRoot,skinWarm,[[x-.075,y-.014,ez+.008],[x,y-.039,ez+.020],[x+.075,y-.014,ez+.008]],.003);
+   for(let j=0;j<([4,2,6,5][look.lashStyle]??4);j++){let k=x+side*(.030+j*.009);line(headRoot,black,[[k,y+.032,ez+.020],[k+side*.011,y+.048+j*.002,ez+.018]],.0028);}
+   const arch=[.022,.003,.034,.014,.023][look.browShape]??.022;line(headRoot,brow,[[x-.089,y+.091,ez-.035],[x-.026,y+.093+arch,ez-.014],[x+.045,y+.086+arch,ez-.018],[x+.088,y+.084,ez-.045]],look.browShape===4?.012:.008);
  }
- const ns=[1,.82,1.18,.70][look.noseShape]??1;ell(headRoot,skin,[0,2.744,.335],[.048*ns,.077*ns,.055]);
- ell(headRoot,skin,[0,2.693,.374],[.058*ns,.035*ns,.038]);
- for(let s of [-1,1]) ell(headRoot,skinWarm,[s*.027,2.682,.392],[.012,.007,.009]);
- const ms=[1,.78,1.17,.88,1.13][look.mouthShape]??1;ell(headRoot,lipstick,[0,2.615,.326],[.10*ms,.026*(look.mouthShape===4?1.45:1),.045]);
- for(let s of [-1,1])ell(headRoot,lipstick,[s*.043,2.604,.354],[.061,.024,.021],[0,0,s*-.15]);
- ell(headRoot,lipstick,[0,2.581,.333],[.092*ms,.035*(look.mouthShape===4?1.4:1),.044]);
- line(headRoot,surface('#783147',.38),[[-.087,2.604,.346],[0,2.599,.376],[.087,2.604,.346]],.007);
- line(headRoot,surface('#ffb2d0',.16),[[-.04,2.572,.371],[0,2.568,.377],[.04,2.573,.370]],.006);
+ const ns=[1,.82,1.18,.70][look.noseShape]??1;ell(headRoot,skin,[0,2.747,.328],[.036*ns,.085*ns,.035],[.08,0,0]);
+ ell(headRoot,skin,[0,2.681,.365],[.047*ns,.030*ns,.035]);
+ for(let s of [-1,1]){ell(headRoot,skin,[s*.034*ns,2.674,.355],[.024,.020,.022]);ell(headRoot,skinWarm,[s*.028*ns,2.665,.378],[.010,.005,.005]);}
+ const ms=[1,.78,1.17,.88,1.13][look.mouthShape]??1;ell(headRoot,lipstick,[0,2.609,.326],[.083*ms,.017*(look.mouthShape===4?1.3:1),.020]);
+ for(let s of [-1,1])ell(headRoot,lipstick,[s*.032*ms,2.607,.337],[.047*ms,.016,.014],[0,0,s*-.12]);
+ ell(headRoot,lipstick,[0,2.589,.327],[.075*ms,.018*(look.mouthShape===4?1.3:1),.024]);
+ line(headRoot,surface('#80544d',.65),[[-.076*ms,2.601,.332],[0,2.598,.351],[.076*ms,2.601,.332]],.003);
+ line(headRoot,surface(new THREE.Color(lipstick.color).lerp(new THREE.Color('#e4b2a0'),.24),.45),[[-.028,2.583,.346],[0,2.580,.350],[.028,2.583,.346]],.002);
  if(look.freckles){const ink=surface('#a8665e',.6);for(let side of [-1,1])for(let i=0;i<7;i++){const fx=side*(.09+.027*i),fy=2.714+.019*Math.sin(i*2.3);ell(headRoot,ink,[fx,fy,.294],[look.freckles===2?.012:.007,look.freckles===2?.010:.006,.006]);}}
  hairStyle(headRoot,look,head);
  // Head rotates slightly as a single pose; model clothes are layered silhouettes.
- const torso=shapeLathe(body,top,[[.17,0],[.205,.08],[.185,.20],[.16,.30],[.22,.42],[.26,.49],[.23,.56],[.17,.61]],[0,1.72,0],[1,.99,.73]);
- ell(body,top,[0,2.18,.035],[.255,.17,.19]);
+ const torso=shapeLathe(body,top,[[.20,0],[.235,.08],[.215,.20],[.205,.30],[.255,.42],[.285,.49],[.25,.56],[.175,.61]],[0,1.72,0],[1,.99,.73]);
+ ell(body,top,[0,2.18,.025],[.275,.15,.18]);
  ell(body,trim,[0,2.26,.00],[.13,.035,.13]);
  if(look.neckline===2){box(body,trim,[0,2.24,.162],[.26,.022,.021]);for(let side of [-1,1])box(body,trim,[side*.13,2.28,.15],[.025,.10,.023]);}
  if(look.neckline===3)line(body,trim,[[-.12,2.29,.145],[0,2.15,.195],[.12,2.29,.145]],.023);
@@ -217,10 +233,14 @@ function createDoll(scene,look,shot){
  if(look.top===9)for(let i=0;i<4;i++)ell(body,trim,[0,1.86+i*.09,.16],[.18,.028,.045]);
  if(look.top===0 || look.top===4 || look.top===1){
    for(let s of [-1,1]){
-     line(body,trim,[[s*.17,2.24,.105],[s*.085,2.14,.187],[s*.18,1.99,.14],[s*.105,1.90,.14]],.034);
-     line(body,trim,[[s*.20,2.15,-.01],[s*.16,1.88,.11],[s*.19,1.76,.10]],.019);
+     // Flat tailored lapels with an actual fabric fold instead of rounded tubes.
+     const lapelShape=new THREE.Shape();lapelShape.moveTo(s*.16,2.26);lapelShape.lineTo(s*.065,2.17);lapelShape.lineTo(s*.12,2.125);lapelShape.lineTo(s*.047,1.92);lapelShape.lineTo(s*.19,2.10);lapelShape.lineTo(s*.13,2.15);lapelShape.closePath();
+     const lapel=surface(new THREE.Color(topColor).lerp(new THREE.Color('#f5e9e7'),.10),.72,0,.02);lapel.side=THREE.DoubleSide;
+     mesh(body,new THREE.ShapeGeometry(lapelShape),lapel,[0,0,.191]);
+     line(body,trim,[[s*.16,2.26,.194],[s*.065,2.17,.194],[s*.12,2.125,.194],[s*.047,1.92,.194]],.004);
+     line(body,trim,[[s*.20,2.15,-.01],[s*.16,1.88,.11],[s*.19,1.76,.10]],.006);
    }
-   for(let i=0;i<3;i++)ell(body,gold,[0,1.85+.095*i,.15],[.018,.018,.012]);
+   for(let i=0;i<3;i++)ell(body,gold,[0,1.85+.095*i,.181],[.012,.012,.007]);
  }
  if(look.top===2 || look.top===3){
    for(let i=0;i<10;i++){let x=(i-4.5)*.032;line(body,trim,[[x,1.76,.14],[x*1.1,1.95,.17],[x*1.25,2.22,.16]],.004);}
@@ -243,7 +263,7 @@ function createDoll(scene,look,shot){
    if(length===.32)shapeLathe(root,bottom,[[.23,0],[.29,.04],[.31,.14],[.28,.23],[.2,.32]],[0,1.34,0],[1,1,.78]);
    else shapeLathe(root,bottom,[[.30,0],[.36,.04],[.38,.14],[.28,.23],[.2,.32]],[0,1.66-length,0],[1,length/.32,.78]);
    if((look.bottom===3||look.bottom===4)&&look.skirtLength===0)for(let i=0;i<20;i++){let a=i*Math.PI*2/20;line(root,surface(new THREE.Color(bottomColor).lerp(new THREE.Color('#fff'),.24),.36),[[.27*Math.sin(a),1.39,.22*Math.cos(a)],[.29*Math.sin(a),1.49,.224*Math.cos(a)],[.21*Math.sin(a),1.64,.16*Math.cos(a)]],.008);}
- } else ell(root,bottom,[0,1.59,0],[.24,.22,.17]);
+ } else ell(root,bottom,[0,1.58,0],[.24,.18,.17]);
  const hipY=1.58;
  for(let side of [-1,1]){
    const hip=[side*.118,hipY,0], knee=[side*(shot.pose===2?.11:.14),.91,side===1?.015:-.025], ankle=[side*(shot.pose===2?.15:.19),.29,side===1?.10:-.04];
@@ -254,7 +274,7 @@ function createDoll(scene,look,shot){
    if(shorts){const mid=hip.map((v,i)=>v*.55+knee[i]*.45);segment(upper,bottom,hip,mid,.125,.10);segment(upper,skin,mid,knee,.095,.084);ell(lower,skin,knee,[.091,.096,.08]);segment(lower,skin,knee,ankle,.083,.055);}
    else{segment(upper,pant,hip,knee,.125*(skirt?1:wide),.084*(skirt?1:wide));ell(lower,pant,knee,[.091*(skirt?1:wide),.096,.08*(skirt?1:wide)]);segment(lower,pant,knee,ankle,.083*(skirt?1:wide),.055*(skirt?1:flare));}
    if(!skirt&&!shorts){line(upper,trim,[[hip[0]+side*.07,1.5,.07],[knee[0]+side*.055,.95,.07]],.006);line(lower,trim,[[knee[0]+side*.055,.95,.07],[ankle[0]+side*.025,.29,.06]],.006);}
-   const shoe=surface(selected('shoes',look),.19,.04,.8), sole=surface(look.shoes===1?'#e0dfea':'#6b3557',.37,.03,.4);
+   const shoe=surface(selected('shoes',look),.55,.02,.19), sole=surface(look.shoes===1?'#e0dfea':'#6b3557',.37,.03,.4);
    if(look.shoes!==3){ell(lower,shoe,[ankle[0],.20,ankle[2]+.072],[.105,.15,.19]);
    ell(lower,sole,[ankle[0],.075,ankle[2]+.085],[.114,.066,.20]);}
    if(look.shoes===0){segment(lower,shoe,[ankle[0],.21,ankle[2]],[ankle[0],.52,ankle[2]],.095,.088);
@@ -270,16 +290,16 @@ function createDoll(scene,look,shot){
  }
  // Bent arms built from posed joints, glossy cuffs and fingers instead of flat limbs.
  for(let side of [-1,1]){
-   const shoulder=[side*.245,2.14,0], raised=side===1 && shot.pose===1;
+   const shoulder=[side*.275,2.14,0], raised=side===1 && shot.pose===1;
    const elbow=raised?[.40,1.94,.11]:[side*.37,1.79,.06];
    const wrist=raised?[.42,2.43,.31]:shot.pose===2?[side*.25,1.64,.22]:[side*.31,1.41,.17];
    const label=side===-1?'left':'right',arm=pivot(body,shoulder),fore=pivot(arm.content,elbow),upper=arm.content,lower=fore.content;
    rig[label+'Arm']=arm.joint;rig[label+'Elbow']=fore.joint;
    const short=look.sleeveCut===1||look.sleeveCut===2||look.sleeveCut===4;
-   ell(upper,look.sleeveCut===4?skin:top,shoulder,[.13,.15,.14]);
-   if(look.top===0||look.sleeveCut===2||look.top===7)ell(upper,top,[side*.315,1.98,.01],[.15,.22,.15],[0,0,side*.24]);
+   ell(upper,look.sleeveCut===4?skin:top,[shoulder[0],shoulder[1]-.035,shoulder[2]],[.108,.145,.112],[0,0,side*.16]);
+   if(look.sleeveCut===2||look.top===7)ell(upper,top,[side*.315,1.98,.01],[.127,.17,.13],[0,0,side*.24]);
    if(couture&&look.sleeveCut===0){const fur=plushMaterial(look.topColor?topColor:'#ce4b86');const mid=shoulder.map((v,i)=>(v+elbow[i])/2);plushVolume(upper,fur,mid,[.18,.24,.17],[0,0,side*.24],320);}
-   segment(upper,look.sleeveCut===4?skin:top,shoulder,elbow,.105,.087);ell(lower,short?skin:top,elbow,[.085,.085,.086]);
+   segment(upper,look.sleeveCut===4?skin:top,shoulder,elbow,.103,.083);ell(lower,short?skin:top,elbow,[.083,.088,.084]);
    segment(lower,short||(!look.sleeveCut&&look.top===3)?skin:top,elbow,wrist,.074,.049);
    if(!short)ell(lower,trim,wrist,[.054,.042,.055]);
    const hand=[wrist[0],wrist[1]+(raised?.07:-.076),wrist[2]+.012];
@@ -309,8 +329,8 @@ function createDoll(scene,look,shot){
  if(look.accessory===3){ring(body,surface('#e8a1c9',.35,.05,.3),[0,2.34,.02],.12,[Math.PI/2,0,0]);line(body,trim,[[.07,2.30,.1],[.14,2.2,.15],[.22,2.12,.10]],.045);}
  if(look.accessory===5)ring(body,silver,[-.31,1.42,.17],.058,[Math.PI/2,0,0]);
  if(look.necklace===2||look.necklace===3){line(body,gold,[[-.10,2.34,.115],[0,2.24,.20],[.10,2.34,.115]],.014);if(look.necklace===2)mesh(body,new THREE.ShapeGeometry(heartShape(),20),surface('#e0a0c5',.19,.25,.8),[0,2.22,.21],[.4,.4,1]);}
- const scales=[[1,1],[.92,.89],[.93,1.08],[1.08,.86]][look.bodyStyle]??[1,1];root.scale.set(scales[0],scales[1],scales[0]);
- if(look.bodyStyle===3){headPivot.joint.scale.setScalar(1.10);}
+ const scales=[[1,1],[.94,.94],[.96,1.08],[1.08,.98]][look.bodyStyle]??[1,1];root.scale.set(scales[0],scales[1],scales[0]);
+ // Head size stays proportional across all body presets.
  root.rotation.y=shot.pose===2?-.43:shot.pose===1?.20:-.13;
  return root;
 }
@@ -520,17 +540,17 @@ function getRenderer(){
  return renderer;
 }
 function makeScene(look,shot,style){
- const scene=new THREE.Scene();scene.background=new THREE.Color('#f6dce8');scene.environment=envMap;scene.environmentIntensity=.9;
- const venue=normalizeVenue(style.venue);if(venue)createVenueSet(scene,venue);else createSet(scene,look);const doll=createDoll(scene,look,shot);if(style.emptyVenue)doll.visible=false;
- const hemi=new THREE.HemisphereLight('#fff5ef','#a5729e',1.2);scene.add(hemi);
- const lightSettings={Editorial:['#fff0df','#e4bbfd',3.2], 'Golden hour':['#ffc592','#f7bdd2',3.5], 'Soft pink':['#ffd4e8','#d8bbff',3.3],Runway:['#ffffff','#c6dbff',4.0],Moody:['#f9b8dc','#9c98ff',2.1]};
+ const scene=new THREE.Scene();scene.background=new THREE.Color('#f6dce8');scene.environment=envMap;scene.environmentIntensity=.65;
+ const venue=normalizeVenue(style.venue);if(venue)createVenueSet(scene,venue);else createSet(scene,look);const doll=createCharacter(scene,look,shot);if(style.emptyVenue)doll.visible=false;
+ const hemi=new THREE.HemisphereLight('#fff5ef','#a99b94',.75);scene.add(hemi);
+ const lightSettings={Editorial:['#fff0df','#eadffc',2.6], 'Golden hour':['#ffc592','#f7bdd2',3.5], 'Soft pink':['#ffd4e8','#d8bbff',3.3],Runway:['#ffffff','#c6dbff',4.0],Moody:['#f9b8dc','#9c98ff',2.1]};
  const [keyColor,rimColor,intensity]=lightSettings[style.light]??lightSettings.Editorial;
  const key=new THREE.DirectionalLight(keyColor,intensity);key.position.set(-3.5,5.5,4.5);key.castShadow=true;key.shadow.mapSize.set(1024,1024);key.shadow.camera.left=-4;key.shadow.camera.right=4;key.shadow.camera.top=4;key.shadow.camera.bottom=-3;key.shadow.bias=-.00025;key.shadow.normalBias=.018;key.shadow.radius=4;scene.add(key);
- const fill=new THREE.DirectionalLight('#e8d8ff',1.0);fill.position.set(3,2,5);scene.add(fill);
- const rim=new THREE.DirectionalLight(rimColor,1.9);rim.position.set(2,4,-3);scene.add(rim);
+ const fill=new THREE.DirectionalLight('#f2ece9',.85);fill.position.set(3,2,5);scene.add(fill);
+ const rim=new THREE.DirectionalLight(rimColor,1.35);rim.position.set(2,4,-3);scene.add(rim);
  const cam=new THREE.PerspectiveCamera(39,450/560,.1,45);
  if(style.emptyVenue){cam.position.set(0,2.1,6.8);cam.lookAt(0,1.5,-.6);}
- else if(shot.frame===2){cam.position.set(.15,2.35,3.2);cam.lookAt(0,2.36,0);}
+ else if(shot.frame===2){cam.position.set(.15,2.32,2.75);cam.lookAt(0,2.23,0);}
  else if(shot.frame===1){cam.position.set(.18,2.1,6.5);cam.lookAt(0,1.7,-.1);}
  else {cam.position.set(.16,1.94,5.18);cam.lookAt(0,1.68,.01);}
  return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,style.light,style.venue??null,Boolean(style.emptyVenue)]),base:doll.rotation.y};

@@ -19,14 +19,14 @@ const palette=[item('Original','#0000'),item('Blush pink','#ef9fc6'),item('Cherr
 const fabrics=choices('Original','Cotton','Satin','Velvet','Knit','Denim','Metallic');
 const prints=choices('Original','Stripes','Polka dots','Hearts','Stars','Gingham','Flowers','Checkerboard');
 export const advancedChoices={
- bodyStyle:choices('Classic doll','Petite doll','Tall doll','Chibi doll'),
+ bodyStyle:choices('Regular frame','Petite frame','Tall frame','Fuller frame'),
  faceShape:choices('Classic','Round','Oval','Heart shape','Soft square'),
  eyeSize:choices('Classic','Small','Big','Extra big'),eyeShape:choices('Classic','Round','Almond','Upturned','Sleepy'),
  eyeSpacing:choices('Classic','Close','Wide'),
  eyeColor:[item('Original','#9a684b'),item('Dark brown','#4f2e2b'),item('Hazel','#977a43'),item('Green','#558558'),item('Blue','#5c8fc5'),item('Grey','#9b9cae'),item('Violet','#9b79c9'),item('Aqua','#499caa')],
  browShape:choices('Classic','Straight','Arched','Soft','Bold'),
  browColor:[item('Original','#201223'),item('Espresso','#473344'),item('Copper','#8d462d'),item('Blonde','#c59a62'),item('Rose pink','#ce84a7')],
- lashStyle:choices('Classic','Natural','Doll lashes','Winged'),
+ lashStyle:choices('Classic','Natural','Long lashes','Winged'),
  noseShape:choices('Classic','Button','Soft oval','Small'),
  mouthShape:choices('Classic','Small','Smile','Heart shape','Full'),
  lipColor:[item('Original','#bd497a'),item('Rosy','#d36f98'),item('Cherry red','#ac264d'),item('Peach','#e6a083'),item('Plum','#773a70'),item('Nude','#bc837b')],
