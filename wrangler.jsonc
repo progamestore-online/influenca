@@ -28,12 +28,8 @@
       ]
     }
   ],
-  "routes": [
-    {
-      "pattern": "influenca.progamestore.online/*",
-      "zone_name": "progamestore.online"
-    }
-  ],
+  // The production route (influenca.progamestore.online/*) is managed in
+  // Cloudflare so routine deploys only need access to this Worker.
   "services": [
     {
       "binding": "AUTH",
