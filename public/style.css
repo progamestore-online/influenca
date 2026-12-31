@@ -504,3 +504,5 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .wizard-filters button{display:grid;min-width:82px;gap:4px}
 .wizard-filters canvas{width:70px;height:87px;object-fit:cover}
 #wizard-preview{display:block;width:auto;max-width:100%;height:min(39vh,360px);object-fit:contain;margin:auto}
+
+.shop-filters,.shop-pages{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.shop-filters button,.shop-pages button,.shop-card button{min-height:44px}.shop-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.shop-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px;border:1px solid var(--line,#ddd);border-radius:10px}.shop-card canvas{width:100%;height:auto;aspect-ratio:4/5;object-fit:contain;border-radius:6px}.shop-card>div{display:flex;flex-wrap:wrap;gap:4px}.shop-card button{padding:6px}.shop-pages span{white-space:nowrap}@media(max-width:620px){.shop-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
