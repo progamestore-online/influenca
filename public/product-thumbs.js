@@ -7,7 +7,7 @@ export function createProductThumbnails({lookup,render,limit=40}){
   frame=0;if(token!==generation)return;
   const canvas=queue.shift();
   if(canvas?.isConnected){
-   const id=canvas.dataset.productThumb,item=lookup(id),key=item&&JSON.stringify([id,item.slot,item.design]);
+   const id=canvas.dataset.productThumb,item=lookup(id),key=item&&JSON.stringify([id,item.slot,item.design,canvas.width,canvas.height]);
    if(item){
     const hit=cache.get(key);
     if(hit){canvas.getContext('2d').drawImage(hit,0,0,canvas.width,canvas.height);cache.delete(key);cache.set(key,hit);canvas.dataset.rendered='true';}

@@ -1,3 +1,4 @@
+import {createFrameBudget} from './frame-budget.js';
 import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, clampPose, shapeGroups, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
 import { drawPhoto, drawBrandProduct, poseHandles, photoFilters, photoEffects, lightPresets, photoFinishes } from './render3d.js';
 import { scoreBrief } from './briefs.js';
@@ -666,8 +667,8 @@ function composer(kind) {
   drawPhoto(canvas,draft.look,0,draft.shot,draft.style);
   updatePhotoFinishNote(canvas);
   if(kind==='clip'){
-    const current=draft,start=performance.now();
-    const frame=now=>{if(draft!==current||!canvas.isConnected)return;drawPhoto(canvas,current.look,((now-start)%2600)/1000,current.shot,current.style);requestAnimationFrame(frame);};
+    const current=draft,start=performance.now(),shouldDraw=createFrameBudget();
+    const frame=now=>{if(draft!==current||!canvas.isConnected)return;if(!document.hidden&&shouldDraw(now))drawPhoto(canvas,current.look,((now-start)%2600)/1000,current.shot,current.style);requestAnimationFrame(frame);};
     requestAnimationFrame(frame);
   }
 }
