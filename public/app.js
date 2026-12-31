@@ -4,6 +4,7 @@ import { scoreBrief } from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
 import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName} from './creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
+import { releaseTouchSelect, restoreSelectFocus } from './select-focus.js';
 
 const main = document.querySelector('#main');
 const right = document.querySelector('#right');
@@ -52,7 +53,7 @@ function selectLanguage(preference){
   language=resolveLanguage(preference==='auto'?navigator.language:preference);
   setDocumentLanguage();
   render();
-  main.querySelector('select[data-language]')?.focus();
+  restoreSelectFocus(main.querySelector('select[data-language]'));
 }
 const icons = {
   home: '<path d="m3 10 9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
@@ -542,6 +543,7 @@ for(const type of ['pointerup','pointercancel','lostpointercapture'])main.addEve
 main.addEventListener('wheel',event=>{if(editorActive()&&event.target.id==='profile-avatar'){event.preventDefault();const before=profileZoom,r=event.target.getBoundingClientRect(),x=(event.clientX-r.left)/r.width-.5,y=.5-(event.clientY-r.top)/r.height;profileZoom=Math.max(.65,Math.min(2.6,profileZoom*Math.exp(-event.deltaY*.002)));profilePan={x:Math.max(-.9,Math.min(.9,profilePan.x+x/before-x/profileZoom)),y:Math.max(-.9,Math.min(.9,profilePan.y+y/before-y/profileZoom))};queuePreview(drawProfileAvatar);}},{passive:false});
 main.addEventListener('dblclick',event=>{if(editorActive()&&event.target.id==='profile-avatar'){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}});
 main.addEventListener('change', async event => {
+  if(event.target.matches('select'))releaseTouchSelect(event.target);
   if(recording||lookWriting||submitting||creating)return;
   if(page==='profile'&&Object.hasOwn(shapeControls,event.target.dataset.shapeKey)){
     const key=event.target.dataset.shapeKey,next={...(profileDraft??look),[key]:clampShape(event.target.value)};
@@ -551,8 +553,8 @@ main.addEventListener('change', async event => {
     finally{lookWriting=false;profileDraft=undefined;drawProfileAvatar();updateProfileControls();void pollProfileMcp();}
     return;
   }
-  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileDraft=undefined;wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile();main.querySelector('[data-wardrobe-group]')?.focus({preventScroll:true});}return;}
-  if(editorActive()&&event.target.matches('select[data-editor-control]')){if(groupControls(wardrobeGroup).includes(event.target.value)){lookCategory=event.target.value;renderProfile();main.querySelector('[data-editor-control]')?.focus({preventScroll:true});}return;}
+  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileDraft=undefined;wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile();restoreSelectFocus(main.querySelector('[data-wardrobe-group]'));}return;}
+  if(editorActive()&&event.target.matches('select[data-editor-control]')){if(groupControls(wardrobeGroup).includes(event.target.value)){lookCategory=event.target.value;renderProfile();restoreSelectFocus(main.querySelector('[data-editor-control]'));}return;}
   if(editorActive()&&event.target.matches('select[data-profile-framing]')){profileFraming=event.target.value;profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();return;}
   if(editorActive()&&event.target.matches('select[data-editor-action]')){const action=event.target.value;event.target.value='';if(action==='studio'){await navigate('studio');return;}if(['editorial-look','random','reset-look','edit','profile-pictures','zoom-in','zoom-out','reset-zoom'].includes(action)){const button=document.createElement('button');button.dataset.action=action;button.hidden=true;main.append(button);button.click();button.remove();}return;}
   if(editorActive()&&event.target.matches('select[data-look-option]')){const key=event.target.dataset.lookKey||lookCategory,index=Number(event.target.value);if(!clothes[key]?.[index])return;if(tryOnItem(key,index))return;const next={...look,[key]:index};lookWriting=true;try{await write('look',next);applyLook(next);}catch(e){announce(e.message);}finally{lookWriting=false;updateProfileControls();drawProfileAvatar();void pollProfileMcp();}return;}
@@ -568,13 +570,13 @@ main.addEventListener('change', async event => {
   if (Object.hasOwn(shots,key)) {
     shot[key] = Number(event.target.value);
     renderStudio();
-    main.querySelector('select[data-shot="'+key+'"]')?.focus();
+    restoreSelectFocus(main.querySelector('select[data-shot="'+key+'"]'));
   } else if (set && ['scene','car'].includes(set)) {
     const next = { ...look, [set]:Number(event.target.value) };
     lookWriting=true;
     try { await write('look',next); applyLook(next); }
     catch(error){ announce(error.message); }
-    finally { lookWriting=false; renderStudio(); main.querySelector('select[data-set="'+set+'"]')?.focus(); }
+    finally { lookWriting=false; renderStudio(); restoreSelectFocus(main.querySelector('select[data-set="'+set+'"]')); }
   } else if (style === 'light' && lightPresets.includes(event.target.value)) {
     photoStyle.light=event.target.value; updateStage();
   }

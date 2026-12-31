@@ -17,6 +17,7 @@ const files = new Map([
   ['/connect-character.js', ['connect-character.js', 'text/javascript']],
   ['/creative.css', ['creative.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
+  ['/select-focus.js', ['select-focus.js', 'text/javascript']],
   ['/i18n.js', ['i18n.js', 'text/javascript']],
   ['/creations.js', ['creations.js', 'text/javascript']],
   ['/briefs.js', ['briefs.js', 'text/javascript']],
