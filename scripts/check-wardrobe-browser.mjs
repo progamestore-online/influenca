@@ -204,6 +204,16 @@ try{
   if(!wearCheck.unchanged||JSON.stringify(wearCheck.pet)!==JSON.stringify(beforeWear.pet)||wearCheck.look.top!==wearCheck.outfit.top)throw new Error('Fashion-only wear changed character or pet settings');
   console.log(`${width}px: edited and posted the selected outfit; active look and other outfit unchanged; no page overflow; dialog buttons >= 44px`);
  }
+ await evaluate("localStorage.setItem('influenca.language','zh')");
+ await send('Page.reload');
+ await waitFor("Boolean(document.querySelector('nav button[data-id=outfits]'))");
+ await tap('nav button[data-id=outfits]');
+ await waitFor("Boolean(document.querySelector('[data-action=create-wardrobe-draft]:not(:disabled)'))");
+ if(await evaluate("document.querySelector('[data-action=create-wardrobe-draft]').textContent.trim()")!=='创建搭配')throw new Error('Wardrobe action was not translated');
+ await tap('[data-action=create-wardrobe-draft]');
+ await waitFor("Boolean(document.querySelector('[data-draft-name]'))");
+ if(!await evaluate("Array.from(document.querySelectorAll('[data-draft-name] option')).some(o=>o.value==='My look'&&o.textContent==='我的造型')"))throw new Error('Localized outfit name changed its canonical value');
+ console.log('Chinese localization: Wardrobe action translated and curated option value preserved');
  if(errors.length)throw new Error(`Browser exceptions: ${errors.join(', ')}`);
 }finally{
  ws?.close();child.kill();await new Promise(resolve=>server.close(resolve));await pause(500);await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});

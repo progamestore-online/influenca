@@ -16,7 +16,8 @@ test('fixed translations cover curated game content without changing canonical c
     'Could not load your outfits. Showing cached looks; refresh to try again.',
     'You are offline. Your draft stays here; reconnect before saving.',
     'A brand tag was removed because its item no longer matches this draft or is no longer owned.',
-    'Shoot','Edit','Share','Shoot / Edit / Share','Current look','Fashion pose','Choose a pose','Filter','Adjust','Hold for original','Intensity','Adjustment','Back','Next',...gradeKeys.filter(key=>key!=='intensity')];
+    'Shoot','Edit','Share','Shoot / Edit / Share','Current look','Fashion pose','Choose a pose','Filter','Adjust','Hold for original','Intensity','Adjustment','Back','Next',...gradeKeys.filter(key=>key!=='intensity'),
+    'Save current look','Refresh','Done selecting','Select','Delete selected','Edit name','Duplicate','Full look…','Remove','Category','Owned brand item','Save','Cancel','My look','Everyday','Party','No saved looks yet.'];
   for(const language of Object.keys(languageNames).filter(lang=>lang!=='en')){
     for(const choice of choices) assert.ok(hasTranslation(choice,language),language+': '+choice);
   }
