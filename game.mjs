@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { clothes, defaultLook, shots } from './public/studio.js';
+import { clothes, defaultLook, shots, advancedLookKeys, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions } from './public/studio.js';
 import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
 
@@ -50,6 +50,10 @@ function field(value, length, required = false) {
 
 export function gameApi(db) {
   db.exec(`
+    CREATE TABLE IF NOT EXISTS wardrobe_purchases (
+      player TEXT NOT NULL REFERENCES profiles(id), slot TEXT NOT NULL, item INTEGER NOT NULL, price INTEGER NOT NULL,
+      PRIMARY KEY(player,slot,item)
+    );
     CREATE TABLE IF NOT EXISTS profiles (
       id TEXT PRIMARY KEY, handle TEXT UNIQUE NOT NULL, name TEXT NOT NULL,
       bio TEXT NOT NULL DEFAULT '', look TEXT NOT NULL, npc INTEGER NOT NULL DEFAULT 0
@@ -113,6 +117,15 @@ export function gameApi(db) {
     return player;
   }
 
+  function wallet(player){
+    const purchases=db.prepare('SELECT slot,item,price FROM wardrobe_purchases WHERE player=?').all(player);
+    const points=db.prepare('SELECT COALESCE(SUM(score),0) AS total FROM brief_entries WHERE player=?').get(player).total;
+    return {coins:250+points-purchases.reduce((sum,item)=>sum+item.price,0),owned:purchases.map(item=>itemKey(item.slot,item.item))};
+  }
+  function verifyOwned(player,look){
+    const owned=new Set(wallet(player).owned);
+    for(const {key,index} of shopItems)if(look[key]===index&&!owned.has(itemKey(key,index)))fail(403,'Try on or buy this item first.');
+  }
   function snapshot(player, page, target) {
     const profiles = db.prepare(`
       SELECT id, handle, name, bio, look, npc,
@@ -174,7 +187,7 @@ export function gameApi(db) {
     const entered = db.prepare('SELECT score, post FROM brief_entries WHERE day = ? AND player = ?').get(brief.id, player);
     const leaderboard = db.prepare('SELECT player, score FROM brief_entries WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
     return {
-      me: profiles.find(profile => profile.id === player), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard,
+      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard,
       posts: posts.map(post => {
         const author=profiles.find(p=>p.id===post.author);
         const cleanComments=comments.all(post.id).filter(c=>commentChoices.includes(c.text)).map(c=>{
@@ -207,13 +220,22 @@ export function gameApi(db) {
       };
       // Only a finite game recipe is accepted; no user-uploaded media, captions, location or free text.
       const look = Object.fromEntries(Object.entries(clothes).map(([key, options])=>{
-        choose(options,data.look?.[key]); return [key,data.look[key]];
+        const value=advancedLookKeys.includes(key)&&data.look?.[key]===undefined?0:data.look?.[key];
+        choose(options,value); return [key,value];
       }));
+      verifyOwned(player,look);
       const saved = {...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
       if (Object.keys(clothes).some(key=>saved[key]!==look[key])) fail(409,'Your look changed; take another picture.');
       const shot = Object.fromEntries(Object.entries(shots).map(([key,options])=>{
         choose(options,data.shot?.[key]);return [key,data.shot[key]];
       }));
+      if(shot.pose===3){
+        if(!data.shot?.manual||typeof data.shot.manual!=='object')fail(400,'Choose an approved option.');
+        shot.manual=Object.fromEntries(Object.entries(poseControls).map(([key,p])=>{
+          const value=data.shot.manual[key];if(!Number.isInteger(value)||value<p.min||value>p.max)fail(400,'Choose an approved option.');return [key,value];
+        }));
+      }
+      if(data.kind==='clip'&&data.shot?.motion!==undefined){choose(motions,data.shot.motion);shot.motion=data.shot.motion;}
       const style = {filter:choose(photoFilters,data.filter),effect:choose(photoEffects,data.effect),light:choose(lightPresets,data.light)};
       if (data.kind!=='photo' && data.kind!=='clip') fail(400,'Choose a photo or clip.');
       const caption=choose(captionChoices,data.caption);
@@ -244,13 +266,26 @@ export function gameApi(db) {
         break;
       }
       case 'look': {
+        const saved={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
         const look = Object.fromEntries(Object.entries(clothes).map(([key, options]) => {
-          const index = data[key];
+          const index = advancedLookKeys.includes(key)&&data[key]===undefined?saved[key]:data[key];
           if (!Number.isInteger(index) || !options[index]) fail(400, 'Choose an item from the wardrobe.');
           return [key, index];
         }));
+        verifyOwned(player,look);
         db.prepare('UPDATE profiles SET look = ? WHERE id = ?').run(JSON.stringify(look), player);
         break;
+      }
+      case 'buy': {
+        const key=data.key,index=data.index,price=shopPrice(key,index);
+        if(!price||!Number.isInteger(index))fail(400,'Choose an approved option.');
+        db.transaction(()=>{
+          const current=wallet(player);
+          if(current.owned.includes(itemKey(key,index)))return;
+          if(current.coins<price)fail(400,'Not enough coins. Daily briefs earn more.');
+          db.prepare('INSERT INTO wardrobe_purchases VALUES (?,?,?,?)').run(player,key,index,price);
+        });
+        return json(res,wallet(player));
       }
       case 'follow': {
         const target = field(data.target, 60, true);

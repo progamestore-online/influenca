@@ -1,5 +1,5 @@
-import { clothes, defaultLook, defaultShot, shots } from './studio.js';
-import { drawPhoto, photoFilters, photoEffects, lightPresets } from './render3d.js';
+import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, clampPose } from './studio.js';
+import { drawPhoto, poseHandles, photoFilters, photoEffects, lightPresets } from './render3d.js';
 import { scoreBrief } from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
@@ -71,19 +71,26 @@ const icon = name => '<svg width="21" height="21" viewBox="0 0 24 24" fill="none
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
-const lookLabels = { top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
+const lookLabels = { bodyStyle:'Body style',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brows',browColor:'Brow color',lashStyle:'Lashes',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
 let profileId;
 let state;
 let search = '';
 const wardrobeGroups = {
-  Outfit: ['top', 'bottom', 'shoes', 'accessory', 'bag'],
-  Beauty: ['nails', 'hairstyle', 'hair', 'skin'],
-  Accessories: ['phone', 'bag', 'accessory', 'extra'],
+  Outfit: ['top','bottom','shoes','topColor','bottomColor','shoeColor'],
+  Details:['topFabric','bottomFabric','topPrint','bottomPrint','sleeveCut','neckline','skirtLength','legFit','trimColor'],
+  Face:['bodyStyle','faceShape','eyeSize','eyeShape','eyeSpacing','eyeColor','browShape','browColor','lashStyle','noseShape','mouthShape'],
+  Hair:['hairstyle','hair','fringe','skin','headwear'],
+  Makeup:['lipColor','blush','freckles','nails'],
+  Accessories:['phone','bag','bagColor','glasses','earrings','necklace','accessory','extra'],
+  Shop:[], 'My looks':[],
 };
+const poseLabels={leftArm:'Left arm',rightArm:'Right arm',leftElbow:'Left elbow',rightElbow:'Right elbow',leftLeg:'Left leg',rightLeg:'Right leg',leftKnee:'Left knee',rightKnee:'Right knee',headTilt:'Head tilt',headTurn:'Head turn',waist:'Waist'};
+const owned=(key,index)=>!shopPrice(key,index)||Boolean(state?.wardrobe?.owned?.includes(itemKey(key,index)));
+let tryItem,profileTurn=0,dragPose;
 let wardrobeGroup = 'Outfit';
 let lookCategory = 'top';
-let shot = { ...defaultShot };
+let shot = { ...defaultShot,manual:neutralPose() };
 let photoStyle = { filter: 'Original', effect: 'None', light: 'Editorial' };
 let shootBrief = false;
 let refreshVersion = 0;
@@ -123,6 +130,7 @@ async function refresh() {
 
 async function navigate(target, profile) {
   if (recording) return;
+  if(target!=='profile'){tryItem=undefined;profileTurn=0;}
   page = target;
   profileId = profile;
   search = '';
@@ -263,17 +271,44 @@ function renderProfile() {
     ${own ? `<div class="profile-actions"><button class="follow" data-action="edit">Edit profile</button>${languageControl()}</div>` : followButton(person)}
     </section>${own ? profileStyling() : ''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}`;
   queueMicrotask(paintRecipes);
-  if (own) drawPhoto(main.querySelector('#profile-avatar'), { ...look, scene: 0, car: 0 }, 0, defaultShot, { filter:'Original', effect:'None', light:'Editorial' });
+  if (own) drawProfileAvatar();
   localize(main);
 }
 
+function drawProfileAvatar(){
+  const shown=tryItem?{...look,[tryItem.key]:tryItem.index}:look;
+  drawPhoto(main.querySelector('#profile-avatar'),{...shown,scene:0,car:0},0,defaultShot,{filter:'Original',effect:'None',light:'Editorial',previewTurn:profileTurn});
+}
+function localLooks(){
+  try{const parsed=JSON.parse(localStorage.getItem('influenca.looks.'+state.me.id)||'[]');return Array.isArray(parsed)?parsed:[];}catch{return [];}
+}
+function saveLocalLook(slot){
+  const list=localLooks();list[slot]={...look};try{localStorage.setItem('influenca.looks.'+state.me.id,JSON.stringify(list));}catch{}
+}
+function tryOnItem(key,index){
+  if(owned(key,index))return false;
+  tryItem={key,index};wardrobeGroup='Shop';lookCategory=undefined;renderProfile();return true;
+}
+function shopPanel(){
+ const credits=state.wardrobe?.coins??0;
+ return `<div class="shop-header"><b>${credits} ${t('Coins')}</b><small>${t('Pretend game coins only')}</small></div>
+ ${tryItem?`<div class="try-controls"><strong>${t('Try-on preview')}</strong><button class="primary" data-action="buy-wear">${t('Buy & wear')} · ${shopPrice(tryItem.key,tryItem.index)}</button><button class="secondary" data-action="cancel-try">${t('Cancel try-on')}</button></div>`:''}
+ <div class="outfits shop-grid">${shopItems.map(({key,index,price})=>{const [name,color]=clothes[key][index],have=owned(key,index);return `<button data-action="shop-item" data-key="${key}" data-id="${index}" aria-pressed="${tryItem?.key===key&&tryItem?.index===index}"><i style="--swatch:${color}"></i><span>${t(name)}<small>${have?t('Owned'):t('Try on')+' · '+price}</small></span></button>`;}).join('')}</div>`;
+}
+function savedLooksPanel(){
+ const list=localLooks();
+ return `<div class="save-looks">${[0,1,2,3,4,5].map(i=>`<div><span>${i+1}</span><button class="secondary" data-action="save-look" data-id="${i}">${t('Save look')}</button><button class="secondary" data-action="load-look" data-id="${i}" ${list[i]?'':'disabled'}>${t('Wear look')}</button></div>`).join('')}</div>`;
+}
 function profileStyling() {
-  return `<section class="wardrobe profile-styling"><div class="wardrobe-header"><div><h2>Personal style</h2></div></div>
-    <div class="profile-editor"><div class="stage character-preview"><canvas id="profile-avatar" width="540" height="672" aria-label="Your 3D fashion character"></canvas></div><div>
-    <button class="subtle editorial-look" data-action="editorial-look">Try cherry editorial look</button><div class="wardrobe-groups">${Object.keys(wardrobeGroups).map(group => `<button data-action="group" data-id="${group}" aria-pressed="${wardrobeGroup===group}">${group}</button>`).join('')}</div>
-    <div class="categories">${wardrobeGroups[wardrobeGroup].map(key => `<button data-action="category" data-id="${key}" aria-pressed="${lookCategory===key}">${lookLabels[key]}</button>`).join('')}</div>
-    <div class="outfits">${clothes[lookCategory].map(([name,color],index) => `<button data-action="outfit" data-id="${index}" aria-pressed="${look[lookCategory]===index}"><i style="--swatch:${color}"></i>${name}</button>`).join('')}</div>
-    </div></div>
+ const selectable=wardrobeGroups[wardrobeGroup];
+ const panel=wardrobeGroup==='Shop'?shopPanel():wardrobeGroup==='My looks'?savedLooksPanel():`
+    <div class="category-select"><select data-look-category aria-label="${t(wardrobeGroup)}">${selectable.map(key=>`<option value="${key}" ${key===lookCategory?'selected':''}>${lookLabels[key]}</option>`).join('')}</select></div>
+    <div class="outfits">${clothes[lookCategory].map(([name,color],index) => `<button data-action="outfit" data-id="${index}" aria-pressed="${look[lookCategory]===index}"><i style="--swatch:${color}"></i><span>${name}${owned(lookCategory,index)?'':`<small>${t('Try on')} · ${shopPrice(lookCategory,index)}</small>`}</span></button>`).join('')}</div>`;
+  return `<section class="wardrobe profile-styling"><div class="wardrobe-header"><h2>Personal style</h2></div>
+    <div class="profile-editor"><div class="preview-wrap"><div class="stage character-preview"><canvas id="profile-avatar" width="540" height="672" aria-label="Your 3D fashion character"></canvas></div>
+    <div class="mirror-actions"><button class="secondary" data-action="rotate">${t('Rotate')}</button><button class="secondary" data-action="random">${t('Surprise me')}</button><button class="secondary" data-action="reset-look">${t('Reset')}</button><button class="primary" data-action="group" data-id="Shop">${t('Shop')}</button></div></div>
+    <div><button class="subtle editorial-look" data-action="editorial-look">Try cherry editorial look</button><div class="wardrobe-groups">${Object.keys(wardrobeGroups).map(group => `<button data-action="group" data-id="${group}" aria-pressed="${wardrobeGroup===group}">${group}</button>`).join('')}</div>
+    ${panel}</div></div>
     <button class="primary" data-action="page" data-id="studio">${icon('studio')} Go to Studio</button></section>`;
 }
 
@@ -305,11 +340,13 @@ function renderStudio() {
   main.innerHTML = heading('YOUR CREATOR STUDIO', 'Photo studio', 'Pose, light, filter and share your own character.') + `
     ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([key,value,label]) => `<li class="${(shot[key]??look[key])===value?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
     <div class="studio-grid">
-      <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><canvas id="stage" width="900" height="1120" aria-label="Your 3D character in the photo studio"></canvas><p class="render-note" id="render-note" hidden>3D is unavailable on this browser; using the original drawing.</p></div>
+      <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" width="900" height="1120" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>3D is unavailable on this browser; using the original drawing.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
       ${['scene','car'].map(key => `<label>${lookLabels[key]}<select data-set="${key}">${clothes[key].map(([name],index)=>`<option value="${index}" ${look[key]===index?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`).join('')}
       <label>Lighting<select data-style="light">${lightPresets.map(v=>`<option value="${esc(v)}" ${photoStyle.light===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label></div>
+      <div class="pose-tools"><label>Motion<select data-motion>${motions.map((name,index)=>`<option value="${index}" ${shot.motion===index?'selected':''}>${name}</option>`).join('')}</select></label><button class="secondary" data-action="preview-motion">Preview motion</button></div>
+      ${shot.pose===3?`<details class="manual-pose" open><summary>Pose editor</summary><p class="muted">Drag a joint to pose</p><div class="pose-sliders">${Object.entries(poseControls).map(([key,p])=>`<label>${poseLabels[key]}<input type="range" data-pose-key="${key}" aria-label="${t(poseLabels[key])}" min="${p.min}" max="${p.max}" step="1" value="${shot.manual?.[key]??0}"></label>`).join('')}</div><button class="secondary" data-action="reset-pose">Reset pose</button></details>`:''}
       <div class="photo-tools"><h3>Filters</h3><div class="filter-strip">${photoFilters.map(v=>`<button class="filter-choice" data-action="filter" data-id="${esc(v)}" aria-pressed="${v===photoStyle.filter}"><span style="--filter-preview:${photoFilterPreview[v]??'#ddd3e0'}"></span>${esc(v)}</button>`).join('')}</div>
       <h3>Effects</h3><div class="effect-strip">${photoEffects.map(v=>`<button data-action="effect" data-id="${esc(v)}" aria-pressed="${v===photoStyle.effect}">${esc(v)}</button>`).join('')}</div></div>
       </section>
@@ -325,10 +362,37 @@ function updateStage() {
   const rendered3d = drawPhoto(stage, look, 0, shot, photoStyle);
   const note = main.querySelector('#render-note');
   if (note) note.hidden = rendered3d;
+  const handles=main.querySelector('#pose-handles');
+  if(handles){
+   if(!rendered3d||shot.pose!==3){handles.innerHTML='';return;}
+   const positions=poseHandles();
+   if(!handles.children.length)handles.innerHTML=Object.keys(positions).map(key=>`<button type="button" class="joint-handle" data-joint="${key}" aria-label="${t(poseLabels[key])}" title="${t(poseLabels[key])}">+</button>`).join('');
+   for(const el of handles.children){const at=positions[el.dataset.joint];if(at){el.style.left=at[0]+'%';el.style.top=at[1]+'%';}}
+  }
 }
 
+main.addEventListener('input',event=>{
+ const key=event.target.dataset.poseKey;
+ if(page!=='studio'||shot.pose!==3||!Object.hasOwn(poseControls,key))return;
+ shot.manual={...neutralPose(),...shot.manual,[key]:clampPose(key,event.target.value)};updateStage();
+});
+main.addEventListener('pointerdown',event=>{
+ const target=event.target.closest('[data-joint]');if(!target||shot.pose!==3)return;
+ event.preventDefault();const key=target.dataset.joint;dragPose={key,id:event.pointerId,x:event.clientX,y:event.clientY,initial:shot.manual?.[key]??0};target.setPointerCapture(event.pointerId);
+});
+main.addEventListener('pointermove',event=>{
+ if(!dragPose||dragPose.id!==event.pointerId)return;event.preventDefault();
+ const {key,x,y,initial}=dragPose,side=key.startsWith('left')?-1:1;
+ const amount=(event.clientX-x)*side*.6-(event.clientY-y)*.7;
+ shot.manual={...neutralPose(),...shot.manual,[key]:clampPose(key,initial+amount)};
+ const slider=main.querySelector('[data-pose-key="'+key+'"]');if(slider)slider.value=shot.manual[key];
+ updateStage();
+});
+for(const type of ['pointerup','pointercancel','lostpointercapture'])main.addEventListener(type,()=>{dragPose=undefined;});
 main.addEventListener('change', async event => {
   if(event.target.matches('select[data-language]')){selectLanguage(event.target.value);return;}
+  if(event.target.matches('select[data-look-category]')){if(wardrobeGroups[wardrobeGroup].includes(event.target.value)){lookCategory=event.target.value;renderProfile();}return;}
+  if(event.target.matches('select[data-motion]')){shot.motion=Number(event.target.value);return;}
   if (recording || lookWriting || page !== 'studio') return;
   const { shot: key, set, style } = event.target.dataset;
   if (Object.hasOwn(shots,key)) {
@@ -354,7 +418,7 @@ function modal(title, contents) {
 
 function composer(kind) {
   const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot)>0 ? state.brief.id : undefined;
-  draft={kind,brief,look:{...look},shot:{...shot},style:{...photoStyle}};
+  draft={kind,brief,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual}},style:{...photoStyle}};
   modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="900" height="1120" aria-label="Your in-game photo"></canvas>
     <form data-submit="publish"><label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
     <p class="muted">${esc(t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
@@ -435,14 +499,38 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'play-recipe': await playRecipe(id); break;
-      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; wardrobeGroup = id; [lookCategory] = wardrobeGroups[id]; renderProfile(); break;
+      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; tryItem=undefined; wardrobeGroup = id; [lookCategory] = wardrobeGroups[id]; renderProfile(); break;
       case 'category': if (page !== 'profile' || profileId && profileId !== state.me.id) break; lookCategory = id; renderProfile(); break;
       case 'filter': if (page==='studio' && photoFilters.includes(id)) { photoStyle.filter=id; renderStudio(); main.querySelector('[data-action=filter][aria-pressed=true]')?.focus(); } break;
       case 'effect': if (page==='studio' && photoEffects.includes(id)) { photoStyle.effect=id; renderStudio(); main.querySelector('[data-action=effect][aria-pressed=true]')?.focus(); } break;
+      case 'rotate': profileTurn+=Math.PI/2;drawProfileAvatar();break;
+      case 'cancel-try': tryItem=undefined;renderProfile();break;
+      case 'save-look': saveLocalLook(Number(id));renderProfile();break;
+      case 'shop-item':
+      case 'buy-wear':
+      case 'load-look':
+      case 'random':
+      case 'reset-look':
       case 'editorial-look':
       case 'outfit': {
         if (page !== 'profile' || profileId && profileId !== state.me.id) break;
-        const nextLook = action==='editorial-look' ? { ...look, top:5, bottom:4, shoes:3, accessory:6, nails:1, bag:4, hairstyle:0, extra:2 } : { ...look, [lookCategory]: Number(id) };
+        let nextLook;
+        if(action==='outfit'||action==='shop-item'){
+          const key=action==='shop-item'?button.dataset.key:lookCategory,index=Number(id);
+          if(tryOnItem(key,index))break;
+          nextLook={...look,[key]:index};
+        } else if(action==='buy-wear'){
+          if(!tryItem)break;const {key,index}=tryItem;
+          state.wardrobe=await write('buy',{key,index});nextLook={...look,[key]:index};
+        } else if(action==='load-look'){
+          const saved=localLooks()[Number(id)];if(!saved)break;nextLook={...defaultLook,...saved};
+        } else if(action==='random'){
+          nextLook={...look};for(const key of ['bodyStyle','faceShape','eyeShape','eyeSize','eyeColor','hairstyle','hair','lipColor','blush','top','bottom','shoes','topColor','bottomColor','topPrint','headwear','earrings','necklace']){
+            const options=clothes[key].map((_,index)=>index).filter(index=>owned(key,index));nextLook[key]=options[Math.floor(Math.random()*options.length)];
+          }
+        } else if(action==='reset-look')nextLook={...defaultLook,scene:look.scene,car:look.car};
+        else nextLook={...look,top:5,bottom:4,shoes:3,accessory:6,nails:1,bag:4,hairstyle:0,extra:2,headwear:0,glasses:0,earrings:0,necklace:0,topColor:0,bottomColor:0,topPrint:0,bottomPrint:0};
+        tryItem=undefined;
         recording = true;
         try {
           await write('look', nextLook);
@@ -454,6 +542,12 @@ document.addEventListener('click', async event => {
           recording = false;
         }
         break;
+      }
+      case 'reset-pose': shot.manual=neutralPose();renderStudio();break;
+      case 'preview-motion': {
+        if(page!=='studio')break;const canvas=main.querySelector('#stage'),start=performance.now();recording=true;
+        try{for(let seconds=0;seconds<2.6;){seconds=await new Promise(resolve=>requestAnimationFrame(now=>resolve((now-start)/1000)));drawPhoto(canvas,look,seconds,shot,photoStyle);}}
+        finally{recording=false;updateStage();}break;
       }
       case 'photo': composer('photo'); break;
       case 'clip': composer('clip'); break;

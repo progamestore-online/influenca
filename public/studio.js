@@ -1,31 +1,81 @@
 export const clothes = {
-  top: [['Cherry jacket', '#bd2937'], ['Ink blazer', '#272831'], ['Lime knit', '#acbb56'], ['Cream tee', '#efe1ca'], ['Blue jacket', '#345eb6'], ['Cherry couture coat', '#df76a7']],
-  bottom: [['Black trousers', '#34303a'], ['Indigo jeans', '#525877'], ['Ivory trousers', '#e2d5b9'], ['Lilac skirt', '#ad91ba'], ['Rose satin skirt', '#db76a6']],
-  shoes: [['Black boots', '#28242a'], ['White sneakers', '#f0ebe0'], ['Red flats', '#a62c3e'], ['Pink platform boots', '#da71ac']],
+  top: [['Cherry jacket', '#bd2937'], ['Ink blazer', '#272831'], ['Lime knit', '#acbb56'], ['Cream tee', '#efe1ca'], ['Blue jacket', '#345eb6'], ['Cherry couture coat', '#df76a7'], ['Cropped hoodie','#c8a4ea'], ['Puff blouse','#f7d6e8'], ['Denim jacket','#6687ab'], ['Ruffle blouse','#f5e0ba']],
+  bottom: [['Black trousers', '#34303a'], ['Indigo jeans', '#525877'], ['Ivory trousers', '#e2d5b9'], ['Lilac skirt', '#ad91ba'], ['Rose satin skirt', '#db76a6'], ['Pleated mini','#bda9e0'], ['Tulle midi','#edb8dd'], ['Wide trousers','#9b88af'], ['Denim shorts','#6691b3']],
+  shoes: [['Black boots', '#28242a'], ['White sneakers', '#f0ebe0'], ['Red flats', '#a62c3e'], ['Pink platform boots', '#da71ac'], ['Mary Janes','#ad5f85'], ['Silver heels','#c5bcd7'], ['Pastel trainers','#d4b0e5']],
   accessory: [['None', '#0000'], ['Black shades', '#242126'], ['Gold hoops', '#ecad49'], ['Silk scarf', '#92708c'], ['Tennis necklace', '#e5d6b9'], ['Gold watch', '#daa94f'], ['Heart shades', '#bd3673']],
   nails: [['Natural', '#d79483'], ['Cherry gloss', '#a6193c'], ['Chrome', '#c8dce8'], ['Black lacquer', '#241c2c'], ['French tips', '#f7e4dd']],
   phone: [['None', '#0000'], ['Onyx Pro', '#302c36'], ['Pearl Flip', '#e7d8ca'], ['Violet Max', '#9d7cb2']],
   bag: [['None', '#0000'], ['Saddle bag', '#8d4b35'], ['Silver mini bag', '#b5b5c4'], ['Quilted tote', '#302733'], ['Cherry clutch', '#a62d4b']],
   car: [['None', '#0000'], ['Bordeaux GT', '#872a42'], ['Ivory Roadster', '#e8d8b6'], ['Onyx Coupé', '#312d3b'], ['Silver Touring', '#9a9cac'], ['Rose GT', '#d577b2']],
   extra: [['Polished', '#e8b7d4'], ['Playful', '#d595c9'], ['Dramatic', '#b497e3'], ['Maximal', '#a871d0']],
-  hairstyle: [['Long', '#473344'], ['Bun', '#926784'], ['Bob', '#423237']],
-  hair: [['Espresso', '#302123'], ['Copper', '#8d462d'], ['Blonde', '#d4a764'], ['Black', '#221c20']],
-  skin: [['Warm beige', '#c98b6b'], ['Deep brown', '#855037'], ['Golden tan', '#a76d4c'], ['Fair', '#eab598']],
+  hairstyle: [['Long', '#473344'], ['Bun', '#926784'], ['Bob', '#423237'], ['Ponytail','#473344'], ['Twin buns','#473344'], ['Two braids','#473344'], ['Curly hair','#473344'], ['Short crop','#473344'], ['Long straight','#473344']],
+  hair: [['Espresso', '#302123'], ['Copper', '#8d462d'], ['Blonde', '#d4a764'], ['Black', '#221c20'], ['Rose pink','#dc88ac'], ['Lilac','#a28ac7'], ['Silver','#b7b4c0'], ['Chestnut','#75503e'], ['Auburn','#923d2b'], ['Midnight blue','#405372'], ['Honey blonde','#ddba84']],
+  skin: [['Warm beige', '#c98b6b'], ['Deep brown', '#855037'], ['Golden tan', '#a76d4c'], ['Fair', '#eab598'], ['Porcelain','#f3d1bb'], ['Rich mahogany','#643e32'], ['Olive warm','#be936f']],
   scene: [['Studio', '#e7c1df'], ['Rooftop', '#f1bbcc'], ['Gallery', '#cbbcec'], ['Hotel entrance', '#d6bba0'], ['Boulevard', '#a9b2c6']]
 };
+const item=(name,color='#e5d7eb')=>[name,color];
+const choices=(...names)=>names.map(name=>item(name));
+const palette=[item('Original','#0000'),item('Blush pink','#ef9fc6'),item('Cherry red','#ad244b'),item('Lilac','#b39adc'),item('Sky blue','#92b9e6'),item('Mint','#8dc3a8'),item('Ivory','#eee1cb'),item('Black','#332737'),item('Gold','#d9b46e'),item('Silver','#b9bac8'),item('Plum','#70446d'),item('Coral','#e48e82'),item('Navy','#40547b'),item('Peach','#f0bca6')];
+const fabrics=choices('Original','Cotton','Satin','Velvet','Knit','Denim','Metallic');
+const prints=choices('Original','Stripes','Polka dots','Hearts','Stars','Gingham','Flowers','Checkerboard');
+export const advancedChoices={
+ bodyStyle:choices('Classic doll','Petite doll','Tall doll','Chibi doll'),
+ faceShape:choices('Classic','Round','Oval','Heart shape','Soft square'),
+ eyeSize:choices('Classic','Small','Big','Extra big'),eyeShape:choices('Classic','Round','Almond','Upturned','Sleepy'),
+ eyeSpacing:choices('Classic','Close','Wide'),
+ eyeColor:[item('Original','#9a684b'),item('Dark brown','#4f2e2b'),item('Hazel','#977a43'),item('Green','#558558'),item('Blue','#5c8fc5'),item('Grey','#9b9cae'),item('Violet','#9b79c9'),item('Aqua','#499caa')],
+ browShape:choices('Classic','Straight','Arched','Soft','Bold'),
+ browColor:[item('Original','#201223'),item('Espresso','#473344'),item('Copper','#8d462d'),item('Blonde','#c59a62'),item('Rose pink','#ce84a7')],
+ lashStyle:choices('Classic','Natural','Doll lashes','Winged'),
+ noseShape:choices('Classic','Button','Soft oval','Small'),
+ mouthShape:choices('Classic','Small','Smile','Heart shape','Full'),
+ lipColor:[item('Original','#bd497a'),item('Rosy','#d36f98'),item('Cherry red','#ac264d'),item('Peach','#e6a083'),item('Plum','#773a70'),item('Nude','#bc837b')],
+ blush:choices('Original','Soft pink','Peach','Bold blush','None'),freckles:choices('None','Light freckles','Star freckles'),fringe:choices('Original','Full fringe','Side fringe','Curtain bangs'),
+ headwear:choices('Original','Hair bow','Beret','Tiara','Headband','Cat ears','None'),earrings:choices('Original','Pearl studs','Star drops','Heart drops','Gold hoops','None'),
+ necklace:choices('Original','Pearl collar','Heart pendant','Gold chain','None'),glasses:choices('Original','Round glasses','Heart shades','Black shades','None'),
+ topColor:palette,bottomColor:palette,shoeColor:palette,bagColor:palette,trimColor:palette,
+ topFabric:fabrics,bottomFabric:fabrics,topPrint:prints,bottomPrint:prints,
+ sleeveCut:choices('Original','Short sleeve','Puff sleeve','Long sleeve','Sleeveless'),
+ neckline:choices('Original','Crew neck','Square neck','V-neck','Collared','High neck'),
+ skirtLength:choices('Original','Mini','Midi','Maxi'),legFit:choices('Original','Slim','Wide leg','Flared'),
+};
+Object.assign(clothes,advancedChoices);
+export const advancedLookKeys=Object.freeze(Object.keys(advancedChoices));
 export const defaultLook = Object.fromEntries(Object.keys(clothes).map(key => [key, 0]));
+export function lookColor(key,look){
+ const override={top:'topColor',bottom:'bottomColor',shoes:'shoeColor',bag:'bagColor'}[key];
+ if(override&&look[override]>0)return clothes[override][look[override]]?.[1]??clothes[key][look[key]]?.[1]??clothes[key][0][1];
+ return (clothes[key]?.[look[key]]??clothes[key]?.[0])?.[1];
+}
+/* New pieces only; all pre-existing choices remain free and retain their IDs. */
+export const shopItems=Object.freeze([
+ ...[6,7,8,9].map((index,i)=>({key:'top',index,price:[45,50,65,55][i]})),
+ ...[5,6,7,8].map((index,i)=>({key:'bottom',index,price:[40,65,55,35][i]})),
+ ...[4,5,6].map((index,i)=>({key:'shoes',index,price:[35,50,40][i]})),
+]);
+export const itemKey=(key,index)=>key+':'+index;
+export const shopPrice=(key,index)=>shopItems.find(i=>i.key===key&&i.index===index)?.price??0;
+export const poseControls=Object.freeze({
+ leftArm:{min:-25,max:150},rightArm:{min:-25,max:150},leftElbow:{min:-25,max:125},rightElbow:{min:-25,max:125},
+ leftLeg:{min:-35,max:65},rightLeg:{min:-35,max:65},leftKnee:{min:0,max:65},rightKnee:{min:0,max:65},
+ headTilt:{min:-35,max:35},headTurn:{min:-50,max:50},waist:{min:-25,max:25}
+});
+export const neutralPose=()=>Object.fromEntries(Object.keys(poseControls).map(key=>[key,0]));
+export const motions=Object.freeze(['Still','Wave','Runway turn','Peace pose','Fashion sway']);
+export function clampPose(key,value){const p=poseControls[key];return p?Math.min(p.max,Math.max(p.min,Math.round(Number(value)||0))):0;}
+
 
 export const shots = {
-  pose: ['Editorial', 'Phone pose', 'Over the shoulder'],
+  pose: ['Editorial', 'Phone pose', 'Over the shoulder', 'Manual'],
   frame: ['Full outfit', 'Wide', 'Detail'],
 };
-export const defaultShot = { pose: 0, frame: 0 };
+export const defaultShot = { pose: 0, frame: 0, manual:neutralPose(), motion:1 };
 
 export function draw(canvas, look, time = 0, shot = defaultShot) {
   const ctx = canvas.getContext('2d');
   const w = canvas.width;
   const h = canvas.height;
-  const color = key => (clothes[key][look[key]] ?? clothes[key][0])[1];
+  const color = key => lookColor(key,look);
   const extra = look.extra ?? 0;
   const sparkle = (x, y, radius, opacity = 1) => {
     ctx.save();
@@ -123,10 +173,10 @@ export function draw(canvas, look, time = 0, shot = defaultShot) {
     shape(hair, 'M191 107 C183 70 204 58 231 60 C264 59 275 84 271 119 L280 164 Q254 177 225 157 Q192 176 177 158 Z');
   }
   shape(skin, 'M211 132 L249 132 L250 167 L267 177 L226 216 L194 177 L211 163 Z');
-  shape(bottom, look.bottom === 3
+  shape(bottom, [3,4,5,6].includes(look.bottom)
     ? 'M192 314 H261 L275 421 H177 Z'
     : 'M193 311 L262 312 L269 372 L256 486 H228 L226 389 L215 486 H187 L182 367 Z');
-  if (look.bottom === 3) shape(skin, 'M190 420 H220 L215 488 H191 Z M235 420 H262 L258 488 H237 Z');
+  if ([3,4,5,6].includes(look.bottom)) shape(skin, 'M190 420 H220 L215 488 H191 Z M235 420 H262 L258 488 H237 Z');
   if (look.shoes === 1) {
     shape(shoe, 'M187 486 H216 L218 505 Q196 513 164 509 V502 Z M234 486 H261 L272 498 L284 502 V509 H232 Z');
     shape('#b5b8b4', 'M164 506 Q196 508 218 502 V508 Q194 513 164 511 Z M232 504 H284 V511 H232 Z');

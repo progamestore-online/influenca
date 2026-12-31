@@ -287,3 +287,19 @@ button, a, select { touch-action: pan-x pan-y; }
 
 .publish-actions { display:flex; flex-wrap:wrap; gap:8px; }
 .publish-actions button { flex:1 1 140px; }
+
+.wardrobe-groups,.categories{overflow-x:auto;scrollbar-width:thin;flex-wrap:nowrap;}
+.wardrobe-groups button,.categories button{white-space:nowrap;flex-shrink:0}
+.outfits button span{min-width:0;overflow-wrap:anywhere;text-align:left}.outfits button small{display:block;font-size:10px;color:var(--muted)}
+.mirror-actions,.try-controls,.pose-tools{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0}
+.mirror-actions button{flex:1;min-height:44px;font-size:12px}
+.shop-header{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:8px 0}.shop-header small{color:var(--muted)}
+.try-controls{padding:8px;background:var(--wash);border-radius:8px}.save-looks{display:grid;gap:6px}.save-looks>div{display:flex;gap:6px;align-items:center}.save-looks>div span{font-weight:700;padding:6px}
+.pose-canvas{position:relative}.pose-canvas canvas{width:100%;display:block}.pose-canvas #pose-handles{position:absolute;inset:0;pointer-events:none}
+.joint-handle{position:absolute;transform:translate(-50%,-50%);border-radius:50%;width:38px;height:38px;padding:0;display:grid;place-items:center;color:#fff;background:#713d91cf;border:2px solid #fff;pointer-events:auto;touch-action:none;font-size:20px;font-weight:bold}
+.joint-handle:active{background:#b43d8a}.manual-pose{border:1px solid var(--line);padding:8px;border-radius:9px}.manual-pose summary{font-weight:bold;cursor:pointer;min-height:32px}
+.pose-sliders{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pose-sliders label{font-size:12px;font-weight:600;min-width:0;display:grid;gap:3px}.pose-sliders input{min-width:0;width:100%;padding:0;accent-color:var(--purple);min-height:32px;touch-action:none}
+.pose-tools label{display:grid;gap:4px;font-size:12px;flex:1}.pose-tools select{font-size:16px;min-height:44px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink)}
+@media(max-width:620px){.profile-editor .preview-wrap{position:sticky;top:55px;z-index:2;background:var(--paper);padding-bottom:3px}.character-preview{max-width:226px}.mirror-actions{margin:4px 0}}
+
+.profile-editor>div{min-width:0}.wardrobe-groups{display:flex;max-width:100%;min-width:0;overflow-x:auto;flex-wrap:nowrap}.category-select select{width:100%;min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:7px;background:var(--card);color:var(--ink);margin:7px 0}

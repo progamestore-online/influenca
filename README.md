@@ -41,3 +41,7 @@ Player outfits and scenes use original procedural 3D meshes, materials and light
 ## Languages
 
 The interface, fixed captions, friendly comments, wardrobe, effects and daily briefs support English, simplified Chinese, Japanese and Korean. The game defaults to the device language (English fallback); choose a language in your own Profile. Translation only changes display labels, never the stored canonical options or input validation. Mobile navigation uses icons with accessible names and the game viewport suppresses accidental zoom where supported.
+
+## Wardrobe and motion
+
+The Profile mirror has curated face, hair, makeup, garment cut, colour, fabric, print and accessory controls. Existing items remain free. New shop pieces can be previewed before spending pretend coins (initial 250 plus daily brief scores); no real payments, text or uploads. Up to six looks are stored locally for the current guest. The Studio supports bounded manual posing through joint handles and sliders, plus four original procedural clip motions. Photo and clip recipes preserve the selected snapshot instead of reading the player's current look when rendered later.
