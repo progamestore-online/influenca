@@ -15,7 +15,7 @@ import { lightSettings } from './render-lighting.js';
 import { smoothPhotoMesh } from './photo-mesh.js';
 import { dollProportions } from './doll-proportions.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, draw as drawFlat } from '../public/studio.js';
+import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, sequencePose, fashionMotion, draw as drawFlat } from '../public/studio.js';
 export { photoFilters, photoEffects, lightPresets, photoFinishes } from '../public/safe-content.js';
 
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
@@ -157,7 +157,7 @@ function markProduct(parent,from,slot,active,exclude=[]){
  if(active!==slot)return;
  for(const child of parent.children.slice(from))child.traverse(o=>{if(o.isMesh&&!exclude.includes(o.material))o.userData.productSlot=slot;});
 }
-function createCharacter(scene,look,shot,productSlot=null){
+export function createCharacter(scene,look,shot,productSlot=null){
  const root=new THREE.Group(); scene.add(root);
  const v=k=>morph(look,k),expression=expressionFor(look,shot),ex=k=>morph(expression,k),proportions=dollProportions(look,Boolean(productSlot));root.userData.proportions=proportions;root.userData.handPreviewSide=look.bag>0&&!look.phone?'right':'left';
  const shoulderFactor=(1+v('shoulderMorph')*.25)*proportions.bodyWidth,hipFactor=(1+v('hipMorph')*.25)*proportions.bodyWidth,legFactor=(1+v('legMorph')*.18)*proportions.legs;
@@ -437,7 +437,7 @@ function editorialCar(scene,look,ivory){
  ell(car,grille,[1.307,.331,0],[.022,.105,.235]);ell(car,chrome,[1.321,.245,0],[.017,.021,.250]);
  for(let i=-3;i<=3;i++)line(car,chrome,[[1.326,.252,i*.057],[1.335,.331,i*.057],[1.326,.414,i*.050]],.006);
 }
-// Modular, original café interior. Every recipe comes from the finite game palette.
+// Modular, original cafÃ© interior. Every recipe comes from the finite game palette.
 function createVenueSet(scene,design){
  const color=(key)=>venueOptions[key][design[key]][1],wall=surface(color('wall'),.68),floor=surface(color('floor'),.61),counter=surface(color('counter'),.4,.03,.25),furniture=surface(color('furniture'),.4),decor=surface(color('decor'),.55),gold=surface('#d0a87c',.3,.65,.3),ivory=surface('#fff4e9',.6);
  scene.background=new THREE.Color(color('wall'));
@@ -450,7 +450,7 @@ function createVenueSet(scene,design){
    else if(design.floor===3){const m=chips[Math.abs(x+z)%2];ell(scene,m,[x*.65,-.012,z*.6],[.07,.009,.05]);}
  }
  const opposite=design.layout===1?-1:1;
- // An inviting café counter with glass pastry case, cups and coffee machine.
+ // An inviting cafÃ© counter with glass pastry case, cups and coffee machine.
  const cx=opposite*2.0,cz=-1.8;
  box(scene,counter,[cx,.58,cz],[2.5,1.16,.85]);box(scene,ivory,[cx,1.18,cz],[2.58,.11,.93]);
  for(let k=-4;k<=4;k++)box(scene,gold,[cx+k*.25,.56,cz+.442],[.015,1.03,.016]);
@@ -631,13 +631,14 @@ function composite(canvas,source,style){
  }finally{ctx.restore();}
 }
 const radians=d=>d*Math.PI/180;
-function animateDoll(b,shot,time,turn){
+export function animateDoll(b,shot,time,turn){
  const rig=b.doll.userData.rig;
  let m=shot.pose===3?(shot.manual??{}):{};
  if(shot.motion===5&&time>0&&shot.sequence?.length>=2){
-   const frames=shot.sequence,p=Math.min(frames.length-1,(time/2.6)*(frames.length-1)),i=Math.min(frames.length-2,Math.floor(p)),f=p-i;
-   const smooth=f*f*(3-2*f);m=Object.fromEntries(Object.keys(frames[i]).map(k=>[k,Number(frames[i][k]||0)*(1-smooth)+Number(frames[i+1][k]||0)*smooth]));
+   m=sequencePose(shot.sequence,time/2.6,shot.easing,shot.loop===true);
  }
+ if(shot.motion>=6&&time>0){const delta=fashionMotion(shot.motion,time);m={...m};for(const [key,value] of Object.entries(delta))m[key]=Number(m[key]||0)+value;}
+ if(shot.motion>=6&&time>0){const delta=fashionMotion(shot.motion,time);m={...m};for(const [key,value] of Object.entries(delta))m[key]=Number(m[key]||0)+value;}
  const v=k=>Number(m[k]||0);
  const wave=shot.motion&&time>0?Math.sin(time/2.6*Math.PI):0, beat=Math.sin(time*7),slow=Math.sin(time*2.25);
  let left=v('leftArm'),right=v('rightArm'),le=v('leftElbow'),re=v('rightElbow'),ll=v('leftLeg'),rl=v('rightLeg'),lk=v('leftKnee'),rk=v('rightKnee'),tilt=v('headTilt'),head=v('headTurn'),waist=v('waist'),spin=0;

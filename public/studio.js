@@ -113,7 +113,40 @@ export const poseControls=Object.freeze({
 });
 export const legacyPoseKeys=Object.freeze(['leftArm','rightArm','leftElbow','rightElbow','leftLeg','rightLeg','leftKnee','rightKnee','headTilt','headTurn','waist']);
 export const neutralPose=()=>Object.fromEntries(Object.keys(poseControls).map(key=>[key,0]));
-export const motions=Object.freeze(['Still','Wave','Runway turn','Peace pose','Fashion sway','Custom sequence']);
+export const motions=Object.freeze(['Still','Wave','Runway turn','Peace pose','Fashion sway','Custom sequence','Runway stroll','Editorial glance']);
+// Presets are ordinary manual recipes: old numeric pose IDs and saved posts remain unchanged.
+export const fashionPoses=Object.freeze([
+ {name:'Sitting', joints:{leftLegForward:50,rightLegForward:50,leftKnee:55,rightKnee:55,waistLean:5}},
+ {name:'Looking back', joints:{waistTurn:-25,headTurn:45,headTilt:5}},
+ {name:'Over shoulder', joints:{waistTurn:25,headTurn:-40,headTilt:-6}},
+ {name:'Walking', joints:{leftLegForward:25,rightLegForward:-20,leftKnee:12,rightKnee:8,leftArmForward:-12,rightArmForward:15}},
+ {name:'Handbag', joints:{leftArm:12,leftElbowBend:25,leftWrist:10,waist:5}},
+ {name:'Phone', joints:{rightArm:35,rightArmForward:40,rightElbowBend:75,rightWrist:-10,headTilt:6}},
+ {name:'Hand on hip', joints:{rightArm:35,rightElbow:55,waist:-5}}
+]);
+// The added loops are periodic and begin at neutral, so a clip joins smoothly.
+export function fashionMotion(motion,time){
+ const phase=2*Math.PI*((Number.isFinite(time)?time:0)/2.6);
+ const s=Math.sin(phase), shift=(1-Math.cos(phase))/2;
+ if(motion===6)return {waist:4*s,headTurn:5*s,leftLegForward:14*s,rightLegForward:-14*s,leftArmForward:-8*s,rightArmForward:8*s,leftWrist:5*s,rightWrist:-5*s};
+ if(motion===7)return {waist:5*s,waistTurn:8*s,headTurn:-12*s,headTilt:5*shift,leftArm:7*shift,rightArm:9*shift,leftWrist:8*s,rightWrist:-8*s};
+ return {};
+}
+export const timelineEasings=Object.freeze(['smooth','linear']);
+// Legacy sequences use smooth interpolation and do not interpolate last-to-first.
+export function sequencePose(frames, time, easing='smooth', loop=false){
+ if(!Array.isArray(frames)||frames.length<2||frames.length>3)return neutralPose();
+ const progress=Math.max(0,Math.min(1,Number.isFinite(time)?time:0));
+ const segments=loop?frames.length:frames.length-1, position=progress*segments;
+ const index=Math.min(segments-1,Math.floor(position)), fraction=position-index;
+ const f=easing==='linear'?fraction:fraction*fraction*(3-2*fraction);
+ const a=frames[index],b=frames[(index+1)%frames.length];
+ return Object.fromEntries(Object.keys(poseControls).map(key=>{
+   const x=Number(a?.[key]),y=Number(b?.[key]);
+   return [key,(Number.isFinite(x)?x:0)*(1-f)+(Number.isFinite(y)?y:0)*f];
+ }));
+}
+
 export function clampPose(key,value){const p=poseControls[key];return p?Math.min(p.max,Math.max(p.min,Math.round(Number(value)||0))):0;}
 
 

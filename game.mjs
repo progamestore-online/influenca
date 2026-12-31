@@ -415,6 +415,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
       if(data.kind==='clip'&&data.shot?.motion!==undefined){
         choose(motions,data.shot.motion);shot.motion=data.shot.motion;
         if(shot.motion===5){
+          if(data.shot.easing!==undefined){if(!['smooth','linear'].includes(data.shot.easing))fail(400,'Choose an approved option.');shot.easing=data.shot.easing;}
+          if(data.shot.loop!==undefined){if(typeof data.shot.loop!=='boolean')fail(400,'Choose an approved option.');shot.loop=data.shot.loop;}
           const frames=data.shot.sequence;
           if(!Array.isArray(frames)||frames.length<2||frames.length>3)fail(400,'Capture at least two poses.');
           shot.sequence=frames.map(frame=>{

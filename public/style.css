@@ -437,3 +437,7 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 
 /* Status toasts must not swallow the user’s next colour tap. */
 #toast{pointer-events:none}
+
+.sequence-tools > label { display:block; margin:8px 0; }
+.sequence-tools input[type=range], .sequence-tools select, .manual-pose select { max-width:100%; }
+.sequence-tools input[type=range] { display:block; width:100%; min-height:36px; }
