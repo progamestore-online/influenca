@@ -133,6 +133,9 @@ function cherryPin(parent,x,y,z,scale=1){
  line(g,stem,[[-.046,-.01,.015],[-.02,.07,.007],[.01,.10,.01]],.007);line(g,stem,[[.054,-.01,.025],[.036,.065,.02],[.01,.10,.01]],.007);
  ell(g,leaf,[.032,.096,.009],[.043,.014,.008],[0,0,-.32]);
 }
+function heartShape(){
+ const s=new THREE.Shape();s.moveTo(0,-.108);s.bezierCurveTo(-.058,-.060,-.159,.012,-.146,.071);s.bezierCurveTo(-.133,.145,-.042,.144,0,.073);s.bezierCurveTo(.042,.144,.133,.145,.146,.071);s.bezierCurveTo(.159,.012,.058,-.060,0,-.108);return s;
+}
 function hairStyle(root,look,faceCenter,proportions){
  const hair=surface(selected('hair',look),.42,0,.27);
  const reflected=new THREE.Color(selected('hair',look)).lerp(new THREE.Color('#a28c79'),.09);
