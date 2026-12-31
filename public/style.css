@@ -377,3 +377,12 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
  #main .profile-actions .language-control{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:8px}
  #main .profile-actions .language-control select{width:70%;max-width:100%;min-width:0}
 }
+
+/* Lashes and brows are detail work: show both presets and every slider together. */
+.look-control-panel.detail-controls{grid-template-rows:auto minmax(0,1fr);max-height:min(48dvh,405px);gap:8px}
+.detail-presets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px}.detail-presets label{display:grid;gap:3px;min-width:0;font-size:12px;font-weight:650;color:#6e5265}
+.detail-controls .shape-sliders{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;margin:0}
+.detail-controls .shape-sliders label{font-size:12px;line-height:1.2;min-height:49px;gap:2px 4px}
+.detail-controls .shape-sliders label span{overflow-wrap:anywhere}.detail-controls .shape-sliders input{height:34px;min-height:34px;margin:0;padding:0;touch-action:none}
+@media(min-width:760px){.look-control-panel.detail-controls{max-height:none;align-content:start;grid-template-rows:auto minmax(0,1fr)}.detail-presets{grid-template-columns:1fr}.detail-controls .shape-sliders{grid-template-columns:1fr}}
+@media(max-height:640px) and (max-width:759px){.look-control-panel.detail-controls{max-height:48dvh;gap:5px}.detail-presets{margin-bottom:4px}.detail-controls .shape-sliders{gap:3px 10px}}
