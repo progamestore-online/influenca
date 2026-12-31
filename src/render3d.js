@@ -11,6 +11,7 @@ import {authoredVenue,renderCreatorInterior,interiorSharedGeometries} from './cr
 import {venueOptions,normalizeVenue} from '../public/creations.js';
 import { renderMagazine } from './photo-finish.js';
 import { renderFinish } from './render-finish.js';
+import { createPet } from './render-pet.js';
 import { lightSettings } from './render-lighting.js';
 import { smoothPhotoMesh } from './photo-mesh.js';
 import { dollProportions } from './doll-proportions.js';
@@ -558,15 +559,17 @@ function getRenderer(){
 function makeScene(look,shot,style){
  const scene=new THREE.Scene();scene.background=new THREE.Color('#f6dce8');scene.environment=environment.texture;scene.environmentIntensity=.50;
  const ownerScene=style.venueScene??authoredVenue(style.venueAsset),venue=normalizeVenue(style.venue);if(ownerScene)renderCreatorInterior(scene,ownerScene);else if(venue)createVenueSet(scene,venue);else createSet(scene,look);const doll=createCharacter(scene,look,shot);if(style.emptyVenue)doll.visible=false;
+ const pet=style.pet?createPet(style.pet):null;if(pet){pet.position.set(.65,0,.25);scene.add(pet);}
  const hemi=new THREE.HemisphereLight('#fff1e4','#9c8284',.43);scene.add(hemi);
  const [keyColor,rimColor,intensity]=lightSettings[style.light]??lightSettings.Editorial;
  const key=new THREE.DirectionalLight(keyColor,intensity);key.position.set(-3,6,5);key.castShadow=true;key.shadow.mapSize.set(1024,1024);key.shadow.camera.left=-4;key.shadow.camera.right=4;key.shadow.camera.top=4;key.shadow.camera.bottom=-3;key.shadow.bias=-.00025;key.shadow.normalBias=.018;key.shadow.radius=4;scene.add(key);
  const fill=new THREE.DirectionalLight('#f5f0ee',.65);fill.position.set(3.5,2.5,5);scene.add(fill);
  const rim=new THREE.DirectionalLight(rimColor,1.15);rim.position.set(2,4,-3);scene.add(rim);
- const cam=new THREE.PerspectiveCamera(style.emptyVenue?39:shot.frame===2?45:shot.frame===1?28:32,450/560,.1,45);const h=style.emptyVenue?1:doll.userData.heightRatio;
+ const frame=pet?1:shot.frame;
+ const cam=new THREE.PerspectiveCamera(style.emptyVenue?39:frame===2?45:frame===1?28:32,450/560,.1,45);const h=style.emptyVenue?1:doll.userData.heightRatio;
  if(style.emptyVenue){cam.position.set(0,2.1,6.8);cam.lookAt(0,1.5,-.6);}
- else if(shot.frame===2){cam.position.set(.15,2.32*h,2.75*h);cam.lookAt(0,2.23*h,0);}
- else if(shot.frame===1){cam.position.set(.18,2.1*h,6.5*h);cam.lookAt(0,1.7*h,-.1);}
+ else if(frame===2){cam.position.set(.15,2.32*h,2.75*h);cam.lookAt(0,2.23*h,0);}
+ else if(frame===1){cam.position.set(.18,2.1*h,6.5*h);cam.lookAt(0,1.7*h,-.1);}
  else {cam.position.set(.16,1.94*h,5.18*h);cam.lookAt(0,1.68*h,.01);}
  if(style.finish==='Magazine finish'&&!style.profileFocus){
   // Model a soft studio key and separation/rim light instead of
@@ -595,7 +598,7 @@ function makeScene(look,shot,style){
    }
   });
  }
- return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue),Boolean(style.profileFocus),style.finish??null]),base:doll.rotation.y};
+ return {scene,doll,cam,pet,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue),Boolean(style.profileFocus),style.finish??null,style.pet??null]),base:doll.rotation.y};
 }
 function disposeScene(scene){
  const materials=new Set(),geos=new Set([...Object.values(geometry),...interiorSharedGeometries]);
@@ -703,11 +706,12 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
    const c=canvas.getContext('2d');c.fillStyle='#e9dce8';c.fillRect(0,0,canvas.width,canvas.height);c.fillStyle='#6d526d';c.font='20px sans-serif';c.textAlign='center';c.fillText('Venue unavailable',canvas.width/2,canvas.height/2);return false;
  }
  try {
-  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,cleanStyle.venueAsset??null,cleanStyle.venueScene??null,Boolean(cleanStyle.emptyVenue),Boolean(cleanStyle.profileFocus),cleanStyle.finish??null]);
+  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,cleanStyle.venueAsset??null,cleanStyle.venueScene??null,Boolean(cleanStyle.emptyVenue),Boolean(cleanStyle.profileFocus),cleanStyle.finish??null,cleanStyle.pet??null]);
   if(!bundle||bundle.key!==key){disposeBundle();bundle=makeScene(look,shot,cleanStyle);}
   if(r.domElement.width!==canvas.width||r.domElement.height!==canvas.height){r.setSize(canvas.width,canvas.height,false);}
   bundle.cam.aspect=canvas.width/canvas.height;bundle.cam.updateProjectionMatrix();
   animateDoll(bundle,shot,time,(cleanStyle.previewTurn||0)+radians(shot.turn??0));
+  if(bundle.pet?.userData.tail)bundle.pet.userData.tail.rotation.z=Math.sin(time*3)*.15;
   if(cleanStyle.profileFocus)frameProfile(bundle,cleanStyle.profileFocus,cleanStyle.profileZoom,cleanStyle.profilePan);
   const finished=cleanStyle.finish==='Magazine finish'&&!cleanStyle.profileFocus&&time===0&&renderMagazine(r,bundle,canvas.width,canvas.height);
   if(!finished)r.render(bundle.scene,bundle.cam);

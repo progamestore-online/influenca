@@ -11,6 +11,7 @@ import {createProfileEdits} from './profile-edits.js';
 import {createProductThumbnails} from './product-thumbs.js';
 import {directControl,lookChoiceButtons,updateLookChoices} from './profile-palette.js';
 import {installPageZoomGuard} from './app-gestures.js';
+import {petChoices} from './pets.js';
 installPageZoomGuard(document);
 
 const main = document.querySelector('#main');
@@ -96,7 +97,8 @@ let discoverTab='Brands',selectedVenue,venueDraft,venueDraftId,designSlot='top',
 let brandPage=1,brandSort='newest',showRetired=false,brandPageData={items:[],total:0,page:1,totalPages:0};
 const catalog=()=>state.creations??{brands:[],venues:[],worn:[]};
 const currentVenue=()=>catalog().venues.find(venue=>venue.id===selectedVenue);
-const venueStyle=()=>currentVenue()?.asset?{...photoStyle,venueAsset:currentVenue().asset}:currentVenue()?{...photoStyle,venue:currentVenue().design}:photoStyle;
+let petProfile={pet:null,revision:0},includePet=false;
+const venueStyle=()=>({...photoStyle,...(currentVenue()?.asset?{venueAsset:currentVenue().asset}:currentVenue()?{venue:currentVenue().design}:{}),...(includePet&&petProfile.pet?{pet:petProfile.pet}:{})});
 const brandById=id=>catalog().brands.find(b=>b.id===id);
 const itemById=id=>catalog().brands.flatMap(b=>b.items).find(i=>i.id===id)??catalog().collection?.find(i=>i.id===id);
 const productThumbs=createProductThumbnails({lookup:itemById,render:drawBrandProduct});
@@ -199,6 +201,7 @@ async function refresh() {
   const next = await api('state?' + params);
   if (version !== refreshVersion) return;
   state = next;
+  if(page==='studio'){petProfile=await api('pet');if(version!==refreshVersion)return;}
   if(outfitOwner&&outfitOwner!==state.me.id){outfitLibrary=[];outfitsLoaded=false;outfitsOnline=false;outfitOwner=undefined;}
   if(page==='brand'){
     const brand=profileId?brandById(profileId):ownBrand();
@@ -211,6 +214,7 @@ window.addEventListener('online',()=>{if(editorActive()&&wardrobeGroup==='My loo
 
 async function navigate(target, profile) {
   if (recording) return;
+  if(target==='studio')includePet=false;
   if(target!=='profile'){tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
   else if(!profile||profile===state?.me?.id){profileEditing=true;profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};profileControlsVisible=true;}
   if(target==='brand'){brandPanel='collection';brandFilter='All';brandPage=1;brandSort='newest';showRetired=false;}
@@ -549,7 +553,7 @@ function profileStyling(){
  const panel=wardrobeGroup==='Shop'?shopPanel():wardrobeGroup==='My looks'?savedLooksPanel():common?controlFor(common)+fineTuning:'';
  const subgroups=Object.keys(editorModes[editorMode]);
  return `<section class="look-editor-shell${profileControlsVisible?'':' controls-hidden'}" aria-label="Personal style">
- <header class="look-editor-header"><button class="editor-pill" data-action="profile-done" aria-busy="${lookWriting}">Done</button><span class="sr-only">Personal style</span><button class="editor-pill ${profileMcpInfo?.linked?'connected':''}" data-action="mcp-panel">${profileMcpInfo?.linked?'MCP connected':'Connect MCP'}</button></header>
+ <header class="look-editor-header"><button class="editor-pill" data-action="profile-done" aria-busy="${lookWriting}">Done</button><span class="sr-only">Personal style</span><button class="editor-pill" data-action="edit-pet">Pet</button><button class="editor-pill ${profileMcpInfo?.linked?'connected':''}" data-action="mcp-panel">${profileMcpInfo?.linked?'MCP connected':'Connect MCP'}</button></header>
  <div class="look-stage"><canvas id="profile-avatar" data-orbit="profile" width="540" height="720" aria-label="Your 3D fashion character"></canvas>
  <div class="look-stage-tools"><button class="editor-pill" data-action="rotate">Rotate</button><label class="view-picker"><select data-profile-framing aria-label="Character view">${[['auto','Auto zoom'],['full','Full body'],['face','Close-up'],['hair','Hair'],['upper','Upper body'],['shoes','Shoes'],['bag','Bag'],['hands','Hands']].map(([value,label])=>`<option value="${value}" ${profileFraming===value?'selected':''}>${t(label)}</option>`).join('')}</select></label><button class="editor-pill" data-action="profile-toggle-controls" aria-pressed="${!profileControlsVisible}">${profileControlsVisible?'Hide controls':'Show controls'}</button></div></div>
  <div class="look-control-panel" ${profileControlsVisible?'':'hidden'}>
@@ -599,6 +603,7 @@ function renderStudio() {
     <div class="studio-grid">
       <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
+      ${petProfile.pet?`<label><input type="checkbox" data-include-pet ${includePet?'checked':''}> Include ${esc(petProfile.pet.name)} in this capture</label>`:''}
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
       <label>Venue<select data-venue-select><option value="">${t('No venue')}</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${selectedVenue===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
       <button type="button" class="secondary browse-venues" data-action="browse-venues">${t('Browse locations')}</button>
@@ -641,6 +646,7 @@ main.addEventListener('previewrestored',event=>{
 function queuePreview(callback){if(previewFrame)cancelAnimationFrame(previewFrame);previewFrame=requestAnimationFrame(()=>{previewFrame=0;callback();});}
 main.addEventListener('input',event=>{
  const input=event.target;
+ if(page==='studio'&&input.matches('[data-include-pet]')){includePet=input.checked;queuePreview(updateStage);return;}
  if(page==='brand'&&Object.hasOwn(shapeControls,input.dataset.designRange)){const key=input.dataset.designRange,value=clampShape(input.value);designDraft[key]=value;input.parentElement.querySelector('output').value=value-10;queuePreview(drawDesign);return;}
  if(editorActive()&&!recording&&(!lookWriting||profileEdits.busy)&&Object.hasOwn(shapeControls,input.dataset.shapeKey)){
    profileEdits.preview(input.dataset.shapeKey,clampShape(input.value));return;
@@ -755,9 +761,21 @@ function modal(title, contents) {
   queueMicrotask(paintAvatars);
 }
 
+function showPetEditor(){
+ const pet=petProfile.pet??{species:'Dog',breed:'Shiba',name:'Mochi',coat:'Cream',pattern:'Solid',size:'Small',accessory:'None'};
+ const options=(values,selected)=>values.map(value=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(value)}</option>`).join('');
+ modal('Your pet',`<form data-submit="pet"><label>Species<select name="species" data-pet-species>${options(petChoices.species,pet.species)}</select></label><label>Breed<select name="breed" data-pet-breed>${options(petChoices.breed[pet.species],pet.breed)}</select></label>${['name','coat','pattern','size','accessory'].map(key=>`<label>${esc(key[0].toUpperCase()+key.slice(1))}<select name="${key}">${options(petChoices[key],pet[key])}</select></label>`).join('')}<p class="muted">Your pet appears only when you include it in a photo or clip.</p><button class="primary" type="submit">Save pet</button>${petProfile.pet?'<button class="secondary" type="submit" name="remove" value="yes">Remove pet</button>':''}</form>`);
+}
+dialog.addEventListener('change',event=>{
+ if(!event.target.matches('[data-pet-species]'))return;
+ const breed=dialog.querySelector('[data-pet-breed]');
+ breed.innerHTML=petChoices.breed[event.target.value].map(value=>`<option value="${esc(value)}">${esc(value)}</option>`).join('');
+});
+
 function composer(kind) {
   const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot,Boolean(currentVenue()),photoStyle)>0 ? state.brief.id : undefined;
-  draft={kind,brief,requestId:crypto.randomUUID(),venue:currentVenue()?.id,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual},...(shot.sequence?{sequence:shot.sequence.map(p=>({...p}))}:{})},style:{...venueStyle(),...(kind==='photo'?{finish:photoFinishes[1]}:{})}};
+  draft={kind,brief,requestId:crypto.randomUUID(),venue:currentVenue()?.id,...(includePet&&petProfile.pet?{petRevision:petProfile.revision}:{}),look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual},...(shot.sequence?{sequence:shot.sequence.map(p=>({...p}))}:{})},style:{...venueStyle(),...(kind==='photo'?{finish:photoFinishes[1]}:{})}};includePet=false;
+  const petToggle=main.querySelector('[data-include-pet]');if(petToggle)petToggle.checked=false;
   modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="${kind==='photo'?720:900}" height="${kind==='photo'?896:1120}" aria-label="Your in-game photo"></canvas>
     <form data-submit="publish">${kind==='photo'?`<label>Photo finish<select data-photo-finish>${photoFinishes.map(v=>`<option value="${esc(v)}" ${v===draft.style.finish?'selected':''}>${esc(v)}</option>`).join('')}</select></label><p id="photo-finish-note" class="muted"></p>`:''}<label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
     ${catalog().worn.length?`<label class="tag-choice"><input type="checkbox" name="tagItems" checked> ${t('Tag worn brand items')}</label>`:''}<p class="muted">${esc(currentVenue()?.name??t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
@@ -794,6 +812,7 @@ dialog.addEventListener('cancel',event=>{if(submitting)event.preventDefault();})
 dialog.addEventListener('close', () => {
   if(dialog.querySelector('[data-venue-picker]'))venueThumbs.stop();
   draft = undefined;
+  if(page==='studio')updateStage();
 });
 
 main.addEventListener('toggle', event => {
@@ -893,6 +912,12 @@ document.addEventListener('click', async event => {
       case 'mcp-code': if(editorActive()){pairingCode=await write('character-connect',{action:'pair-code'});showMcpPanel();}break;
       case 'mcp-copy': if(pairingCode?.expires>Date.now()){const text='Connect my Influenca character @'+state.me.handle+' with code '+pairingCode.code;try{await navigator.clipboard.writeText(text);announce('Connection code copied.');}catch{const field=dialog.querySelector('#mcp-code');field?.focus();field?.select();announce('Copy the selected code.');}}break;
       case 'mcp-disconnect': if(editorActive()){await write('character-connect',{action:'unlink'});pairingCode=null;profileMcpInfo=await api('character-connect');renderProfile();showMcpPanel();}break;
+      case 'edit-pet': {
+        if(!editorActive())break;
+        petProfile=await api('pet');
+        showPetEditor();
+        break;
+      }
       case 'edit': {
         const [first,last]=state.me.name.split(' ');
         const options=(list,chosen)=>list.map((v,i)=>`<option value="${i}" ${v===chosen?'selected':''}>${esc(v)}</option>`).join('');
@@ -1025,12 +1050,16 @@ dialog.addEventListener('submit', async event => {
   try {
     if (form.dataset.submit === 'publish') {
       if(!draft)throw new Error('Take another picture.');
-      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
+      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.petRevision?{petRevision:draft.petRevision}:{}),...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       const result = await write('post', payload);
       dialog.close();
       shootBrief=false;
       await navigate(result.score === undefined ? 'home' : 'star');
       announce(result.score === undefined ? 'Post published.' : 'Editorial submitted · ' + result.score + '/100');
+    } else if (form.dataset.submit === 'pet') {
+      const pet=button.value==='yes'?null:Object.fromEntries(['species','breed','name','coat','pattern','size','accessory'].map(key=>[key,data[key]]));
+      petProfile=await write('pet',{pet,revision:petProfile.revision});
+      dialog.close();announce(pet?'Pet saved.':'Pet removed.');
     } else if (form.dataset.submit === 'comment') {
       await write('comment', { post: form.dataset.id, choice:Number(data.choice) });
       await refresh();

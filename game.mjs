@@ -6,6 +6,7 @@ import { clothes, defaultLook, shots, advancedLookKeys, shapeControls, expressio
 import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
 import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit,savedCollectionLimit,designSlots } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
+import { validPet } from './public/pets.js';
 
 const demoCreators = [
   ['mila', 'milavoss', 'Mila Voss', 'Color theory, city walks and a good coat.', 'Paris', 'The cherry coat made its first appearance in Paris today.', 'cherry.jpg', 128],
@@ -79,6 +80,9 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       id TEXT PRIMARY KEY, owner TEXT NOT NULL UNIQUE REFERENCES profiles(id), first INTEGER NOT NULL, last INTEGER NOT NULL, design TEXT NOT NULL, created INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player TEXT NOT NULL REFERENCES profiles(id));
+    CREATE TABLE IF NOT EXISTS player_pets (
+      player TEXT PRIMARY KEY REFERENCES profiles(id), pet TEXT NOT NULL, revision INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS outfit_library (
       player TEXT NOT NULL REFERENCES profiles(id), id TEXT NOT NULL, name TEXT NOT NULL,
       look TEXT NOT NULL, preview TEXT, created INTEGER NOT NULL, revision INTEGER NOT NULL,
@@ -286,6 +290,19 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     if (req.method !== 'GET' && (!req.headers.origin || req.headers.origin !== url.origin)) fail(403, 'Open the game directly to make changes.');
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
+    if (req.method === 'GET' && action === 'pet') {
+      const row=db.prepare('SELECT pet,revision FROM player_pets WHERE player=?').get(player);
+      return json(res,{pet:row?JSON.parse(row.pet):null,revision:row?.revision??0});
+    }
+    if (req.method === 'POST' && action === 'pet') {
+      const data=await jsonBody(req);
+      if(Object.keys(data).length!==2||!Object.hasOwn(data,'pet')||!Number.isInteger(data.revision)||data.revision<0||(data.pet!==null&&!validPet(data.pet)))fail(400,'Choose an approved pet.');
+      const row=db.prepare('SELECT revision FROM player_pets WHERE player=?').get(player);
+      if(data.revision!==(row?.revision??0))fail(409,'Your pet changed on another device. Refresh and try again.');
+      const revision=data.revision+1;
+      db.prepare('INSERT INTO player_pets(player,pet,revision) VALUES (?,?,?) ON CONFLICT(player) DO UPDATE SET pet=excluded.pet,revision=excluded.revision').run(player,JSON.stringify(data.pet),revision);
+      return json(res,{pet:data.pet,revision});
+    }
     if (req.method === 'GET' && action === 'outfits') {
       const outfits=db.prepare('SELECT id,name,look,preview,created,revision FROM outfit_library WHERE player=? ORDER BY created DESC,id').all(player)
         .map(row=>({...row,look:JSON.parse(row.look),preview:row.preview?JSON.parse(row.preview):null}));
@@ -458,6 +475,13 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         style.venue=snapshot.design;
       }
       const tags=data.tagItems===true?wornItems(player,look).map(({id,brand,name,brandName})=>({id,brand,name,brandName})):[];
+      if(data.petRevision!==undefined){
+        if(!Number.isInteger(data.petRevision)||data.petRevision<1)fail(400,'Choose an approved pet.');
+        const savedPet=db.prepare('SELECT pet,revision FROM player_pets WHERE player=?').get(player);
+        if(!savedPet||savedPet.revision!==data.petRevision)fail(409,'Your pet changed; take another picture.');
+        const pet=JSON.parse(savedPet.pet);if(!validPet(pet))fail(400,'Choose an approved pet.');
+        style.pet=pet;
+      }
       const recipe={look,shot,style,kind:data.kind,...(creatorVenue?{venue:{id:creatorVenue.id,name:sceneName(creatorVenue)}}:venue?{venue:{id:venue.id,name:venueName(venue.first,venue.last)}}:{}),...(tags.length?{tags}:{})};
       const id=randomUUID();
       const brief=currentBrief(now());

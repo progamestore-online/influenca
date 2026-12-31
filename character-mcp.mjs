@@ -3,6 +3,7 @@ import {clothes,defaultLook,shapeControls,shopItems,itemKey} from './public/stud
 import {normalizeDesign} from './public/creations.js';
 import {brandItemMcp} from './brand-item-mcp.mjs';
 import {safeName,fallbackName,handleFor} from './public/safe-content.js';
+import {validPet,petChoices} from './public/pets.js';
 const error=(status,message)=>({status,error:message});
 const validOwner=owner=>typeof owner==='string'&&owner.length>0&&owner.length<=128;
 const validHandle=id=>typeof id==='string'&&/^[a-z0-9_]{3,64}$/.test(id);
@@ -25,8 +26,18 @@ export function characterMcp(db){
  function action(owner,input){
   if(!validOwner(owner))return error(401,'Authentication required');
   if(input?.category==='brand-item')return brandItems(owner,input);
-  if(!input||!['character','character-link'].includes(input.category))return error(400,'Unsupported character category');
+  if(!input||!['character','character-link','pet'].includes(input.category))return error(400,'Unsupported character category');
   const {category,action,id,asset,expected_revision}=input;
+  if(category==='pet'){
+   if(action==='schema')return {category,version:1,options:petChoices,description:'Manage the pet of your linked character; pet revisions are separate from character look revisions.'};
+   const row=linked(owner);if(!row||!validHandle(id)||id!==row.handle)return error(404,'No matching linked character.');
+   const current=db.prepare('SELECT pet,revision FROM player_pets WHERE player=?').get(row.player),revision=current?.revision??0;
+   if(action==='get')return {pet:current?JSON.parse(current.pet):null,revision};
+   if(action!=='set_pet'||!Number.isInteger(expected_revision)||expected_revision!==revision)return error(409,'Pet changed; retrieve the latest revision.');
+   if(asset!==null&&!validPet(asset))return error(400,'Invalid pet.');
+   db.prepare('INSERT INTO player_pets(player,pet,revision) VALUES (?,?,?) ON CONFLICT(player) DO UPDATE SET pet=excluded.pet,revision=excluded.revision').run(row.player,JSON.stringify(asset),revision+1);
+   return {pet:asset,revision:revision+1};
+  }
   if(category==='character-link'){
    if(action==='schema')return {category,version:1,description:'Connect your own existing Influenca character. Either request the private link and confirm it in your game browser, or use a one-time code copied from Profile → Connect MCP (include code in asset). A public handle alone is never sufficient.',example:{schema:1,id:'zara_snow_12345678',revision:1},code_example:{schema:1,id:'zara_snow_12345678',revision:1,code:'32 hexadecimal characters copied from the game'},expires_in_seconds:600};
    if(action==='list'){const row=sync(linked(owner));return {linked:row?{id:row.handle,revision:row.revision}:null};}
