@@ -18,7 +18,7 @@ export function brandItemMcp(db,linked){
   if(!uuid(id))return error(400,'Use a UUID for the item ID.');
   const current=db.prepare('SELECT * FROM brand_items WHERE brand=? AND id=?').get(brand.id,id);
   if(action==='get')return current?view(current):error(404,'Item not found in your linked brand.');
-  if(!['validate','save'].includes(action)||expected_revision!==0||!exact(asset,['schema','id','revision','brand','slot','design'])||asset.schema!==1||asset.id!==id||asset.revision!==1||asset.brand!==brand.id||!slots.includes(asset.slot)||!exact(asset.design,designSlots[asset.slot]))return error(400,'Invalid fashion design, brand or new item revision.');
+  if(!['validate','save'].includes(action)||expected_revision!==0||!exact(asset,['schema','id','revision','brand','slot','design'])||asset.schema!==1||asset.id!==id||asset.revision!==1||asset.brand!==brand.id||!slots.includes(asset.slot)||!(exact(asset.design,designSlots[asset.slot])||(asset.slot==='shoes'&&exact(asset.design,designSlots.shoes.filter(key=>key!=='shoeArchMorph')))))return error(400,'Invalid fashion design, brand or new item revision.');
   const design=normalizeDesign(asset.slot,asset.design);if(!design)return error(400,'Choose valid design options and morphs.');
   const serialized=JSON.stringify(design);
   if(current){if(current.slot!==asset.slot||JSON.stringify(normalizeDesign(current.slot,JSON.parse(current.design)))!==serialized)return error(409,'This item is immutable. Use a new UUID.');return action==='validate'?{valid:true,revision:1,existing:true}:view(current);}

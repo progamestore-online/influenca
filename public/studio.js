@@ -1,7 +1,7 @@
 export const clothes = {
   top: [['Cherry jacket', '#bd2937'], ['Ink blazer', '#272831'], ['Lime knit', '#acbb56'], ['Cream tee', '#efe1ca'], ['Blue jacket', '#345eb6'], ['Cherry couture coat', '#df76a7'], ['Cropped hoodie','#c8a4ea'], ['Puff blouse','#f7d6e8'], ['Denim jacket','#6687ab'], ['Ruffle blouse','#f5e0ba']],
   bottom: [['Black trousers', '#34303a'], ['Indigo jeans', '#525877'], ['Ivory trousers', '#e2d5b9'], ['Lilac skirt', '#ad91ba'], ['Rose satin skirt', '#db76a6'], ['Pleated mini','#bda9e0'], ['Tulle midi','#edb8dd'], ['Wide trousers','#9b88af'], ['Denim shorts','#6691b3']],
-  shoes: [['Black boots', '#28242a'], ['White sneakers', '#f0ebe0'], ['Red flats', '#a62c3e'], ['Pink platform boots', '#da71ac'], ['Mary Janes','#ad5f85'], ['Silver heels','#c5bcd7'], ['Pastel trainers','#d4b0e5']],
+  shoes: [['Black boots', '#28242a'], ['White sneakers', '#f0ebe0'], ['Red flats', '#a62c3e'], ['Pink platform boots', '#da71ac'], ['Mary Janes','#ad5f85'], ['Silver heels','#c5bcd7'], ['Pastel trainers','#d4b0e5'], ['Ankle-strap pumps','#9b3151'], ['Platform buckle boots','#59456b'], ['Contrast high-top trainers','#e9ddd3']],
   accessory: [['None', '#0000'], ['Black shades', '#242126'], ['Gold hoops', '#ecad49'], ['Silk scarf', '#92708c'], ['Tennis necklace', '#e5d6b9'], ['Gold watch', '#daa94f'], ['Heart shades', '#bd3673']],
   nails: [['Natural', '#d79483'], ['Cherry gloss', '#a6193c'], ['Chrome', '#c8dce8'], ['Black lacquer', '#241c2c'], ['French tips', '#f7e4dd']],
   phone: [['None', '#0000'], ['Onyx Pro', '#302c36'], ['Pearl Flip', '#e7d8ca'], ['Violet Max', '#9d7cb2']],
@@ -72,7 +72,7 @@ export const shapeGroups=Object.freeze({
  Nails:{nailLengthMorph:'Nail length',nailWidthMorph:'Nail width'},
  Lips:{lipGlossMorph:'Lip gloss',lipOpacityMorph:'Lip opacity',lipLinerStrengthMorph:'Lip liner intensity'},
  Expression:{smileMorph:'Smile',mouthOpenMorph:'Mouth opening',squintMorph:'Eye expression',browLiftMorph:'Brow expression'},
- Shoes:{shoeWidthMorph:'Shoe width',shoeLengthMorph:'Shoe length',heelHeightMorph:'Heel height',soleHeightMorph:'Sole thickness',bootHeightMorph:'Boot height',strapWidthMorph:'Strap width'},
+ Shoes:{shoeWidthMorph:'Shoe width',shoeLengthMorph:'Shoe length',heelHeightMorph:'Heel height',shoeArchMorph:'Shoe arch',soleHeightMorph:'Sole thickness',bootHeightMorph:'Boot height',strapWidthMorph:'Strap width'},
  Bags:{bagWidthMorph:'Bag width',bagHeightMorph:'Bag height',bagDepthMorph:'Bag depth',bagHandleMorph:'Handle length',bagShapeMorph:'Bag roundness'},
  Jewelry:{earringSizeMorph:'Earring size',earringDropMorph:'Earring drop',necklaceLengthMorph:'Necklace length',pendantSizeMorph:'Pendant size'},
  Glasses:{frameSizeMorph:'Frame size',frameWidthMorph:'Frame width',frameThicknessMorph:'Frame thickness',templeLengthMorph:'Temple length'},

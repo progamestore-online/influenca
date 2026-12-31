@@ -35,10 +35,10 @@ function loftUpper(g,material,profiles,tip,warp){
 export function makeFootwear(parent,ankle,side,look,limb={}){
  const g=new THREE.Group();g.position.set(...ankle);parent.add(g);
  const color=lookColor('shoes',look),leather=mat(color,look.shoeMaterial||(look.shoes===3?2:1)),trim=mat(new THREE.Color(color).lerp(new THREE.Color('#3d283c'),.23)),hardware=metal(look.shoes===3?'#ebd4b9':'#cfac76'),soleMat=mat(look.shoes===3?new THREE.Color(color).multiplyScalar(.83):look.shoes===1||look.shoes===6?'#ded9cd':'#412c30',look.shoes===3?2:0);
- const boot=[0,3].includes(look.shoes),heel=[4,5].includes(look.shoes),sneaker=[1,6].includes(look.shoes),w=.20*(1+v(look,'shoeWidthMorph')*.30),len=.34*(1+v(look,'shoeLengthMorph')*.30),sole=.045+(v(look,'soleHeightMorph')+1)*.028+(look.shoes===3?.065:0),h=Math.max(.014,(heel?.095:.025)+v(look,'heelHeightMorph')*.065),back=-.07,front=len-.07;
+ const boot=[0,3,8].includes(look.shoes),heel=[4,5,7].includes(look.shoes),sneaker=[1,6,9].includes(look.shoes),w=.20*(1+v(look,'shoeWidthMorph')*.30),len=.34*(1+v(look,'shoeLengthMorph')*.30),sole=.045+(v(look,'soleHeightMorph')+1)*.028+(look.shoes===3||look.shoes===8?.065:0),h=Math.max(.014,(heel?.095:.025)+v(look,'heelHeightMorph')*.065),back=-.07,front=len-.07;
  const tip=look.shoeToe===2?.20:look.shoeToe===1?.48:look.shoeToe===3?.58:.40;
  if(sneaker&&addDonorSneaker(g,{style:look.shoes,w,len,sole,h,toe:look.shoeToe,hardware:look.shoeHardware,strap:v(look,'strapWidthMorph'),leather,trim,soleMat}))return g;
- if(addDonorDressShoe(g,{style:look.shoes,w,len,sole,h,toe:look.shoeToe,hardware:look.shoeHardware,strap:v(look,'strapWidthMorph'),leather,trim,soleMat,side,metal:hardware,skin:limb.skin}))return g;
+ if(addDonorDressShoe(g,{style:look.shoes,w,len,sole,h,toe:look.shoeToe,hardware:look.shoeHardware,strap:v(look,'strapWidthMorph'),arch:v(look,'shoeArchMorph'),leather,trim,soleMat,side,metal:hardware,skin:limb.skin}))return g;
  // Foot-shaped sole follows an actual outlined extrusion rather than a sphere.
  const outline=new THREE.Shape();outline.moveTo(-w*.40,back);outline.bezierCurveTo(-w*.65,back+.10,-w*.57,front-.08,-w*tip,front-.025);outline.quadraticCurveTo(0,front+.025,w*tip,front-.025);outline.bezierCurveTo(w*.57,front-.08,w*.65,back+.10,w*.40,back);outline.quadraticCurveTo(0,back-.018,-w*.40,back);
  const geo=new THREE.ExtrudeGeometry(outline,{depth:sole,bevelEnabled:true,bevelSegments:3,bevelSize:.008,bevelThickness:.008,curveSegments:16});geo.rotateX(Math.PI/2);
@@ -55,7 +55,7 @@ export function makeFootwear(parent,ankle,side,look,limb={}){
  if(boot){addDonorBoot(g,{w,len,sole,h,toe:look.shoeToe,leather,trim,soleMat,shaft:lowerShaft,centerAt,radiusAt:bootRadius});g.remove(defaultSole);defaultSole.geometry.dispose();const start=Math.min(.073,lowerShaft*.45),range=lowerShaft-start;loftUpper(g,leather,[row(start),...([.25,.50,.76,1].map(t=>row(start+range*t)))],.42);}
  else loftUpper(g,leather,profile,tip,heel?(y,z)=>y+Math.max(0,h-.028)*Math.max(0,Math.min(1,(front-z)/len))**2*Math.max(0,Math.min(1,(.02-y)/(.02-baseY))):null);
  if(!boot){finishSole(g,{outline,sole,soleMat,trim,leather,w,len,boot,heel,front,back,h});addSculptedHeel(g,{w,h,back,heel,sole,trim,look});}
- if(boot){const n=look.shoes===3?4:2;
+ if(boot){const n=look.shoes===3?4:look.shoes===8?3:2;
   const strap=(target,y,radius,where)=>{const stripe=.023*(1+v(look,'strapWidthMorph')*.5),q=[[y-stripe,.99],[y-stripe*.7,1.10],[y+stripe*.7,1.10],[y+stripe,.99]].map(([h,s])=>row(h,radius,s,where));loftUpper(target,leather,q,.42);const [x,z]=where(y);if(look.shoeHardware!==1){const ring=roundedRect(.057,.047,.009).getPoints(24).map(p=>[x+side*radius*.32+p.x,y+p.y,z+radius*1.10]);shoePath(target,hardware,[...ring,ring[0]],.005);shoePath(target,hardware,[[x+side*radius*.32-.025,y,z+radius*1.14],[x+side*radius*.32+.026,y,z+radius*1.14]],.004);}};
   const cuff=(target,y,radius,where)=>{const [x,z]=where(y),rim=[];for(let j=0;j<=64;j++){const a=j/64*Math.PI*2;rim.push([x+Math.sin(a)*radius,y,z+Math.cos(a)*radius*.96]);}shoePath(target,trim,rim,.005);};
   for(let i=0;i<n;i++){const y=shaft*(i+1)/(n+1);if(!high||y<=kneeGap)strap(g,y,bootRadius(y),centerAt);}

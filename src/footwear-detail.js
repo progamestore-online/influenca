@@ -15,8 +15,8 @@ function donorRegions(g,d,points,materials,label){
 // The two shapes use actual sculpted CC0 geometry. Vertex clustering and
 // material-region splitting keep the source small and the existing palette live.
 export function addDonorSneaker(g,{style,w,len,sole,h,toe,hardware,strap,leather,trim,soleMat}){
- if(hardware!==0&&hardware!==3)return false; // other hardware is genuinely different geometry
- const d=DONORS[style===6?1:0],points=[],floor=-.235,back=-.07,top=style===6?.075:.027;
+ if(style!==9&&hardware!==0&&hardware!==3)return false; // other hardware is genuinely different geometry
+ const d=DONORS[[6,9].includes(style)?1:0],points=[],floor=-.235,back=-.07,top=[6,9].includes(style)?.075:.027;
  const thickness=Math.min(.126,Math.max(.028,sole)),rise=Math.max(0,h-.025);
  const world=(x,y,z)=>{
   const atToe=smooth(.55,1,z),taper=toe===2?1-.42*atToe:toe===1?1-.10*atToe:toe===3?1+.22*atToe:1;
@@ -30,7 +30,7 @@ export function addDonorSneaker(g,{style,w,len,sole,h,toe,hardware,strap,leather
  donorRegions(g,d,points,[leather,rubber,tread],'licensed-sneaker');
  // The donor is an open shoe. A soft, padded lined collar surrounds the
  // doll's ankle, avoiding a floating leg as width/sole controls change.
- const collarR=Math.max(.061,w*.30),collarZ=Math.max(.056,len*.18),cy=style===6?.034:-.008;
+ const collarR=Math.max(.061,w*.30),collarZ=Math.max(.056,len*.18),cy=[6,9].includes(style)?.034:-.008;
  const rim=[];for(let j=0;j<=32;j++){const a=j/32*Math.PI*2;rim.push([Math.sin(a)*collarR,cy-Math.cos(a)*.005,Math.cos(a)*collarZ]);}
  curve(g,trim,rim,.008,'padded-ankle-collar');
  // Add independent soft laces and a stitched tongue above the sculpted upper.
@@ -43,8 +43,12 @@ export function addDonorSneaker(g,{style,w,len,sole,h,toe,hardware,strap,leather
  }
  const lace=soleMat.clone();lace.color.lerp(new THREE.Color('#f9f2e8'),.5);lace.roughness=.77;lace.clearcoat=.05;
  const rl=.0033*(1+strap*.40);
- for(let j=0;j<5;j++){const z=back+len*(.43+j*.065),z2=z+len*.035,x=w*(.23-j*.012);
+ if(hardware!==1)for(let j=0;j<5;j++){const z=back+len*(.43+j*.065),z2=z+len*.035,x=w*(.23-j*.012);
   for(const sign of [-1,1])curve(g,lace,[[sign*x,topAt(sign*x,z),z],[0,topAt(0,z2-.006)+.002,z2-.006],[-sign*x,topAt(-sign*x,z2),z2]],rl,'crossed-laces');
+ }
+ if(style===9){
+  const accent=trim.clone();accent.color.lerp(soleMat.color,.45);
+  for(const sign of [-1,1])curve(g,accent,[[sign*w*.43,topAt(sign*w*.43,back+len*.34),back+len*.34],[sign*w*.46,topAt(sign*w*.46,back+len*.48),back+len*.48],[sign*w*.39,topAt(sign*w*.39,back+len*.66),back+len*.66]],.007,'trainer-side-stripe');
  }
  return true;
 }
@@ -71,9 +75,9 @@ export function addSculptedHeel(g,{w,h,back,heel,sole,trim,look}){
 // Actual low ballet pump and classic pointed high heel with independent
 // changes to sole height, toe shape and heel pitch. The original sculpted
 // outsole, toe box and heel cup are kept rather than approximating with blocks.
-export function addDonorDressShoe(g,{style,w,len,sole,h,toe,hardware,strap,leather,trim,soleMat,side,metal,skin}){
- if(![2,4,5].includes(style)||hardware===3)return false;
- const high=style===5,d=DONORS[high?2:3],floor=-.235,back=-.07,top=.023;
+export function addDonorDressShoe(g,{style,w,len,sole,h,toe,hardware,strap,arch=0,leather,trim,soleMat,side,metal,skin}){
+ if(![2,4,5,7].includes(style)||(hardware===3&&style!==7))return false;
+ const high=[5,7].includes(style),d=DONORS[high?2:3],floor=-.235,back=-.07,top=.023;
  const thickness=Math.max(.012,Math.min(high?.045:.053,sole*(high?.33:.52)));
  const actualRise=high?Math.max(.045,h):Math.max(.012,h*.41);
  const points=[];
@@ -85,6 +89,7 @@ export function addDonorDressShoe(g,{style,w,len,sole,h,toe,hardware,strap,leath
    const upper=top-floor,heelBias=(1-smooth(.3,.78,z)),fore=(smooth(.25,.80,z));
    yy=floor+y*upper+(actualRise-.095)*heelBias*y*.82;
    yy+=Math.max(0,thickness-.022)*fore*smooth(.0,.14,y);
+   yy+=arch*.018*Math.sin(Math.PI*Math.max(0,Math.min(1,(z-.22)/.60)))*smooth(.0,.14,y);
   }else{
    yy=y<d.sole?floor+y/d.sole*thickness:mix(floor+thickness,floor+.088+(style===4?.014:0),(y-d.sole)/(1-d.sole));
    yy+=actualRise*(1-smooth(.10,.6,z))*Math.sin(Math.PI*y);
@@ -101,12 +106,12 @@ export function addDonorDressShoe(g,{style,w,len,sole,h,toe,hardware,strap,leath
  if(skin){
   const rings=high?[[.11,-.033,.043,.055],[.25,-.022,.059,.055],[.41,-.057,.061,.041],[.56,-.114,.065,.033],[.73,-.159,.056,.020],[.89,-.18,.023,.011]]:[[.09,-.172,.042,.027],[.24,-.139,.055,.048],[.41,-.151,.060,.039],[.59,-.169,.058,.021],[.75,-.181,.049,.013],[.88,-.18,.022,.010]];
   const p=[],indices=[],n=20;
-  for(let r=0;r<rings.length;r++)for(let j=0;j<=n;j++){const [z,y,rx,ry]=rings[r],a=j/n*Math.PI*2;const shift=high?(actualRise-.095)*(1-smooth(.3,.78,z))*.65:0;p.push(Math.sin(a)*rx*w/.20,y+Math.cos(a)*ry+shift,back+len*z);if(r<rings.length-1&&j<n){const a0=r*(n+1)+j,b=a0+n+1;indices.push(a0,a0+1,b,a0+1,b+1,b);}}
+  for(let r=0;r<rings.length;r++)for(let j=0;j<=n;j++){const [z,y,rx,ry]=rings[r],a=j/n*Math.PI*2;const shift=high?(actualRise-.095)*(1-smooth(.3,.78,z))*.65+arch*.018*Math.sin(Math.PI*Math.max(0,Math.min(1,(z-.22)/.60))):0;p.push(Math.sin(a)*rx*w/.20,y+Math.cos(a)*ry+shift,back+len*z);if(r<rings.length-1&&j<n){const a0=r*(n+1)+j,b=a0+n+1;indices.push(a0,a0+1,b,a0+1,b+1,b);}}
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));geo.setIndex(indices);geo.computeVertexNormals();const o=component(g,geo,skin,'fitted-foot');o.castShadow=false;
   const depth=high?Math.max(.055,.075-(actualRise-.095)):.16;const bridge=component(g,new THREE.CylinderGeometry(.049,.047,depth,24,5),skin,'fitted-ankle');bridge.position.set(0,.012-depth*.5,0);bridge.castShadow=false;
  }
- if((style===4&&hardware!==1)||hardware===2||hardware===4){
-  const width=w*.43,cy=hardware===4?.025:-.098,z=back+len*.39,st=.009*(1+strap*.4);
+ if(((style===4||style===7)&&hardware!==1)||hardware===2||hardware===4){
+  const width=w*.43,cy=hardware===4||style===7?.025:-.098,z=back+len*.39,st=.009*(1+strap*.4);
   curve(g,leather,[[-width,cy-.060,z],[-width*.7,cy+.004,z],[0,cy+.023,z],[width*.7,cy+.004,z],[width,cy-.060,z]],st,'mary-jane-strap');
   const ring=new THREE.TorusGeometry(.014,.0028,6,16);const mark=component(g,ring,metal,'ankle-strap-buckle');mark.position.set(side*width*.72,cy+.013,z+.005);mark.rotation.y=side*.76;
  }

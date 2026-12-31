@@ -9,7 +9,7 @@ export const venueEndings=['Café','Coffee Bar','Tea Room','Garden Café','Fashi
 export const designSlots=Object.freeze({
  top:['top','topColor','topFabric','topPrint','sleeveCut','neckline','trimColor','topFitMorph','topLengthMorph','sleeveWidthMorph','sleeveLengthMorph','topFoldMorph'],
  bottom:['bottom','bottomColor','bottomFabric','bottomPrint','skirtLength','legFit','skirtFlareMorph','skirtHemMorph','bottomFoldMorph','pantWidthMorph'],
- shoes:['shoes','shoeColor','shoeMaterial','shoeToe','shoeHardware','shoeWidthMorph','shoeLengthMorph','heelHeightMorph','soleHeightMorph','bootHeightMorph','strapWidthMorph'],bag:['bag','bagColor','bagMaterial','bagPrint','bagLock','bagWidthMorph','bagHeightMorph','bagDepthMorph','bagHandleMorph','bagShapeMorph'],
+ shoes:['shoes','shoeColor','shoeMaterial','shoeToe','shoeHardware','shoeWidthMorph','shoeLengthMorph','heelHeightMorph','shoeArchMorph','soleHeightMorph','bootHeightMorph','strapWidthMorph'],bag:['bag','bagColor','bagMaterial','bagPrint','bagLock','bagWidthMorph','bagHeightMorph','bagDepthMorph','bagHandleMorph','bagShapeMorph'],
  glasses:['glasses','glassesColor','glassesLens','frameSizeMorph','frameWidthMorph','frameThicknessMorph','templeLengthMorph'],
  earrings:['earrings','earringColor','earringSizeMorph','earringDropMorph'],necklace:['necklace','necklaceColor','necklaceLengthMorph','pendantSizeMorph'],
 });

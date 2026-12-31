@@ -3,7 +3,7 @@ import {once} from 'node:events';
 import {test} from 'node:test';
 import {randomUUID} from 'node:crypto';
 import {createGame} from '../server.mjs';
-import {collectionLimit} from '../public/creations.js';
+import {collectionLimit,normalizeDesign} from '../public/creations.js';
 const design={glasses:5,glassesColor:2,glassesLens:1,frameSizeMorph:10,frameWidthMorph:10,frameThicknessMorph:10,templeLengthMorph:10};
 test('linked creator can add distinct glasses to their own visible brand without altering any character; requests validate and remain immutable',async()=>{
  const s=createGame(':memory:').listen(0,'127.0.0.1');await once(s,'listening');const url='http://127.0.0.1:'+s.address().port;
@@ -15,6 +15,7 @@ test('linked creator can add distinct glasses to their own visible brand without
   const brand=await api(a,'save-brand',{first:0,last:0,style:1}),other=await api(b,'save-brand',{first:1,last:1,style:0});
   const link=async(g,who)=>{const {code,handle}=await api(g,'character-connect',{action:'pair-code'});assert.equal(s.characterAction(who,{category:'character-link',action:'save',id:handle,expected_revision:0,asset:{schema:1,id:handle,revision:1,code}}).linked,true);};
   assert.equal(call(owner,'list').status,403);await link(a,owner);await link(b,rival);
+  for(const shoes of [7,8,9]){const shoeId=randomUUID(),shoe={schema:1,id:shoeId,revision:1,brand:brand.id,slot:'shoes',design:normalizeDesign('shoes',{shoes,shoeColor:0,shoeArchMorph:15})};assert.equal(call(owner,'validate',shoeId,shoe).valid,true);assert.equal(call(owner,'validate',shoeId,{...shoe,design:{...shoe.design,shoeArchMorph:21}}).status,400);}
   const before=call(owner,'list');assert.equal(before.brand.id,brand.id);assert.equal(before.remaining,collectionLimit);
   const id=randomUUID(),asset={schema:1,id,revision:1,brand:brand.id,slot:'glasses',design};
   assert.equal(call(rival,'validate',id,asset).status,400);
