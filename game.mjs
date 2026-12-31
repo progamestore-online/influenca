@@ -79,6 +79,11 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
       id TEXT PRIMARY KEY, owner TEXT NOT NULL UNIQUE REFERENCES profiles(id), first INTEGER NOT NULL, last INTEGER NOT NULL, design TEXT NOT NULL, created INTEGER NOT NULL
     );
     CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player TEXT NOT NULL REFERENCES profiles(id));
+    CREATE TABLE IF NOT EXISTS outfit_library (
+      player TEXT NOT NULL REFERENCES profiles(id), id TEXT NOT NULL, name TEXT NOT NULL,
+      look TEXT NOT NULL, preview TEXT, created INTEGER NOT NULL, revision INTEGER NOT NULL,
+      PRIMARY KEY(player,id)
+    );
     CREATE TABLE IF NOT EXISTS posts (
       id TEXT PRIMARY KEY, author TEXT NOT NULL REFERENCES profiles(id), caption TEXT NOT NULL,
       location TEXT NOT NULL, type TEXT NOT NULL, media BLOB, artwork TEXT, created INTEGER NOT NULL,
@@ -275,6 +280,67 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
     if (req.method !== 'GET' && (!req.headers.origin || req.headers.origin !== url.origin)) fail(403, 'Open the game directly to make changes.');
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
+    if (req.method === 'GET' && action === 'outfits') {
+      const outfits=db.prepare('SELECT id,name,look,preview,created,revision FROM outfit_library WHERE player=? ORDER BY created DESC,id').all(player)
+        .map(row=>({...row,look:JSON.parse(row.look),preview:row.preview?JSON.parse(row.preview):null}));
+      return json(res,{outfits});
+    }
+    if (req.method === 'POST' && action === 'outfits/apply') {
+      const data=await jsonBody(req);
+      const row=db.prepare('SELECT * FROM outfit_library WHERE player=? AND id=?').get(player,typeof data.id==='string'?data.id:'');
+      if(!row)fail(404,'Outfit unavailable.');
+      if(!Number.isInteger(data.revision)||data.revision!==row.revision)fail(409,'This outfit changed on another device. Refresh and try again.');
+      const current={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
+      if(!data.expectedLook||Object.keys(defaultLook).some(key=>data.expectedLook[key]!==current[key]))fail(409,'Your character changed on another device. Refresh and try again.');
+      const look=JSON.parse(row.look),tags=JSON.parse(row.preview??'{"tags":[]}').tags??[];
+      verifyOwned(player,look);
+      db.transaction(()=>{
+        db.prepare('UPDATE profiles SET look=? WHERE id=?').run(JSON.stringify(look),player);
+        db.prepare('DELETE FROM worn_brand_items WHERE player=?').run(player);
+        for(const tag of tags){
+          const item=db.prepare('SELECT * FROM brand_items WHERE id=? AND slot=?').get(tag.id,tag.slot);
+          if(item&&Object.entries(normalizeDesign(item.slot,JSON.parse(item.design))??JSON.parse(item.design)).every(([key,value])=>look[key]===value))
+            db.prepare('INSERT INTO worn_brand_items(player,slot,item) VALUES (?,?,?)').run(player,item.slot,item.id);
+        }
+      });
+      return json(res,{ok:true});
+    }
+    if (req.method === 'POST' && action === 'outfits') {
+      const data=await jsonBody(req);
+      if(typeof data.id!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(data.id)) fail(400,'Choose an approved option.');
+      if(!['My look','Everyday','Editorial','Party','Dreamy','Sporty'].includes(data.name)) fail(400,'Choose an approved name.');
+      if(!data.look||typeof data.look!=='object'||Array.isArray(data.look)||Object.keys(data.look).some(k=>!Object.hasOwn(defaultLook,k))) fail(400,'Choose an approved look.');
+      const look={...defaultLook,...data.look};
+      for(const [key,options] of Object.entries(clothes)) if(!Number.isInteger(look[key])||!options[look[key]]) fail(400,'Choose an approved look.');
+      for(const key of Object.keys(shapeControls)) if(!Number.isInteger(look[key])||look[key]<0||look[key]>20) fail(400,'Choose an approved look.');
+      verifyOwned(player,look);
+      const old=db.prepare('SELECT revision FROM outfit_library WHERE player=? AND id=?').get(player,data.id);
+      if(!Number.isInteger(data.revision)||data.revision!==(old?.revision??0)) fail(409,'This outfit changed on another device. Refresh and try again.');
+      const serialized=JSON.stringify(look);
+      if(data.import===true){
+        const existing=db.prepare('SELECT id,revision FROM outfit_library WHERE player=? AND look=? LIMIT 1').get(player,serialized);
+        if(existing)return json(res,{...existing,existing:true});
+      }
+      if(!old&&db.prepare('SELECT COUNT(*) AS n FROM outfit_library WHERE player=?').get(player).n>=60) fail(409,'Your outfit library is full.');
+      // Preview is a game recipe, never an uploaded image. Brand tags come from the server.
+      let preview=JSON.stringify({tags:wornItems(player,look).map(({id,slot})=>({id,slot}))});
+      if(data.source!==undefined){
+        const source=db.prepare('SELECT look,preview,revision FROM outfit_library WHERE player=? AND id=?').get(player,typeof data.source==='string'?data.source:'');
+        if(!source||source.revision!==data.sourceRevision||source.look!==serialized)fail(409,'This outfit changed on another device. Refresh and try again.');
+        preview=source.preview;
+      }
+      const revision=data.revision+1;
+      db.prepare('INSERT INTO outfit_library(player,id,name,look,preview,created,revision) VALUES (?,?,?,?,?,?,?) ON CONFLICT(player,id) DO UPDATE SET name=excluded.name,look=excluded.look,preview=excluded.preview,revision=excluded.revision').run(player,data.id,data.name,serialized,preview,Date.now(),revision);
+      return json(res,{id:data.id,revision});
+    }
+    if (req.method === 'DELETE' && action.startsWith('outfits/')) {
+      const id=action.slice(8),revision=Number(url.searchParams.get('revision'));
+      const old=db.prepare('SELECT revision FROM outfit_library WHERE player=? AND id=?').get(player,id);
+      if(!old)fail(404,'Outfit unavailable.');
+      if(!Number.isInteger(revision)||revision!==old.revision)fail(409,'This outfit changed on another device. Refresh and try again.');
+      db.prepare('DELETE FROM outfit_library WHERE player=? AND id=?').run(player,id);
+      return json(res,{ok:true});
+    }
     if (req.method === 'GET' && action === 'state') return json(res, snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
     if(req.method==='GET'&&action==='brand-items'){
       const id=field(url.searchParams.get('brand'),60,true),brand=db.prepare('SELECT * FROM fashion_brands WHERE id=?').get(id);

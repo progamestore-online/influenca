@@ -17,6 +17,7 @@ const files = new Map([
   ['/connect-character.js', ['connect-character.js', 'text/javascript']],
   ['/creative.css', ['creative.css', 'text/css']],
   ['/app.js', ['app.js', 'text/javascript']],
+  ['/frame-budget.js', ['frame-budget.js', 'text/javascript']],
   ['/select-focus.js', ['select-focus.js', 'text/javascript']],
   ['/profile-edits.js', ['profile-edits.js', 'text/javascript']],
   ['/profile-palette.js', ['profile-palette.js', 'text/javascript']],

@@ -114,6 +114,18 @@ const ownVenue=()=>catalog().venues.find(v=>v.mine);
 const selectOptions=(list,value)=>list.map((label,index)=>`<option value="${index}" ${value===index?'selected':''}>${esc(Array.isArray(label)?t(label[0]):t(label))}</option>`).join('');
 
 let wardrobeGroup = 'Outfit';
+let outfitLibrary=[],outfitsOnline=false,outfitsLoaded=false,outfitOwner;
+const outfitThumbCache=new Map();let outfitThumbGeneration=0,outfitThumbObserver;
+function paintOutfitThumbnails(){
+ const generation=++outfitThumbGeneration;outfitThumbObserver?.disconnect();const queue=[];let scheduled=false;
+ const pump=()=>{scheduled=false;if(generation!==outfitThumbGeneration)return;const canvas=queue.shift(),item=outfitLibrary.find(o=>o.id===canvas?.dataset.outfitThumb);
+  if(canvas?.isConnected&&item){const key=JSON.stringify(item.look),cached=outfitThumbCache.get(key);if(cached){canvas.getContext('2d').drawImage(cached,0,0);outfitThumbCache.delete(key);outfitThumbCache.set(key,cached);}else{drawPhoto(canvas,{...item.look,scene:0,car:0},0,defaultShot,{profileFocus:'full'});const copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;copy.getContext('2d').drawImage(canvas,0,0);outfitThumbCache.set(key,copy);if(outfitThumbCache.size>60)outfitThumbCache.delete(outfitThumbCache.keys().next().value);}canvas.classList.add('ready');}
+  if(queue.length){scheduled=true;requestAnimationFrame(pump);}
+ };
+ const add=canvas=>{queue.push(canvas);if(!scheduled){scheduled=true;requestAnimationFrame(pump);}};
+ const canvases=main.querySelectorAll('[data-outfit-thumb]');
+ if(typeof IntersectionObserver==='function'){outfitThumbObserver=new IntersectionObserver(entries=>{if(generation!==outfitThumbGeneration)return;for(const entry of entries)if(entry.isIntersecting){outfitThumbObserver.unobserve(entry.target);add(entry.target);}},{rootMargin:'100px'});canvases.forEach(canvas=>outfitThumbObserver.observe(canvas));}else canvases.forEach(add);
+}
 let lookCategory = 'top';
 let profileZoom=1,profilePan={x:0,y:0},profilePointers=new Map(),pinchStart,profileEditing=true,profileFraming='auto',profileControlsVisible=true,profileResize,profileMcpInfo=null,pairingCode=null,mcpReading=false,profileWriteEpoch=0;
 const profileOwn=()=>page==='profile'&&state?.me&&(!profileId||profileId===state.me.id);
@@ -172,6 +184,7 @@ async function refresh() {
   const next = await api('state?' + params);
   if (version !== refreshVersion) return;
   state = next;
+  if(outfitOwner&&outfitOwner!==state.me.id){outfitLibrary=[];outfitsLoaded=false;outfitsOnline=false;outfitOwner=undefined;}
   if(page==='brand'){
     const brand=profileId?brandById(profileId):ownBrand();
     if(brand){const params=new URLSearchParams({brand:brand.id,page:String(brandPage),limit:'12',category:brandFilter,sort:brandSort,retired:String(showRetired)});const result=await api('brand-items?'+params);if(version!==refreshVersion)return;brandPageData=result;brand.items=result.items;}
@@ -179,6 +192,7 @@ async function refresh() {
   if (!lookWriting && !recording) look = { ...defaultLook, ...state.me.look };
   render();
 }
+window.addEventListener('online',()=>{if(editorActive()&&wardrobeGroup==='My looks')void loadOutfits().then(()=>{if(editorActive()&&wardrobeGroup==='My looks')renderProfile();});});
 
 async function navigate(target, profile) {
   if (recording) return;
@@ -415,7 +429,7 @@ function renderProfile() {
   if(own&&profileEditing){
     main.innerHTML=profileStyling();localize(main);updateProfileControls();const canvas=main.querySelector('#profile-avatar');
     if(typeof ResizeObserver==='function'){profileResize=new ResizeObserver(()=>queuePreview(drawProfileAvatar));profileResize.observe(canvas);}
-    drawProfileAvatar();void pollProfileMcp();return;
+    drawProfileAvatar();paintOutfitThumbnails();void pollProfileMcp();return;
   }
   main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="page" data-id="studio">Go to Studio</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}`;
   queueMicrotask(paintRecipes);queueMicrotask(paintAvatars);localize(main);
@@ -454,8 +468,20 @@ function showMcpPanel(info=profileMcpInfo){
 function localLooks(){
   try{const parsed=JSON.parse(localStorage.getItem('influenca.looks.'+state.me.id)||'[]');return Array.isArray(parsed)?parsed:[];}catch{return [];}
 }
-function saveLocalLook(slot){
-  const list=localLooks();list[slot]={...look};try{localStorage.setItem('influenca.looks.'+state.me.id,JSON.stringify(list));}catch{}
+async function loadOutfits(){
+ const owner=state.me.id;outfitOwner=owner;
+ try{const result=await api('outfits');if(state.me.id!==owner)return;outfitLibrary=result.outfits;outfitsOnline=true;try{localStorage.setItem('influenca.outfits.cache.'+owner,JSON.stringify(outfitLibrary));}catch{}}
+ catch{if(state.me.id!==owner)return;try{const cached=JSON.parse(localStorage.getItem('influenca.outfits.cache.'+owner)||'[]');outfitLibrary=Array.isArray(cached)?cached:[];}catch{outfitLibrary=[];}outfitsOnline=false;}
+ outfitsLoaded=true;
+}
+async function saveOutfit(saved,extra={}){
+ await write('outfits',{id:crypto.randomUUID(),name:'My look',look:saved,revision:0,...extra});
+ await loadOutfits();
+}
+function showOutfit(id){
+ const item=outfitLibrary.find(o=>o.id===id);if(!item)return;
+ modal('Try outfit',`<canvas class="preview" id="outfit-preview" width="360" height="450" aria-label="Outfit preview"></canvas><p>This is a preview. Your character will change only when you apply it.</p><button class="primary" data-action="apply-outfit" data-id="${esc(id)}" ${outfitsOnline?'':'disabled'}>Apply outfit</button>`);
+ drawPhoto(dialog.querySelector('#outfit-preview'),{...item.look,scene:0,car:0},0,defaultShot,{profileFocus:'full'});
 }
 function tryOnItem(key,index){
   if(owned(key,index))return false;
@@ -468,8 +494,10 @@ function shopPanel(){
  <div class="outfits shop-grid">${shopItems.map(({key,index,price})=>{const [name,color]=clothes[key][index],have=owned(key,index);return `<button data-action="shop-item" data-key="${key}" data-id="${index}" aria-pressed="${tryItem?.key===key&&tryItem?.index===index}"><i style="--swatch:${color}"></i><span>${t(name)}<small>${have?t('Owned'):t('Try on')+' · '+price}</small></span></button>`;}).join('')}</div>`;
 }
 function savedLooksPanel(){
- const list=localLooks();
- return `<div class="save-looks">${[0,1,2,3,4,5].map(i=>`<div><span>${i+1}</span><button class="secondary" data-action="save-look" data-id="${i}">${t('Save look')}</button><button class="secondary" data-action="load-look" data-id="${i}" ${list[i]?'':'disabled'}>${t('Wear look')}</button></div>`).join('')}</div>`;
+ const legacy=localLooks().slice(0,6).filter(Boolean).length;
+ const color=(key,value)=>esc(clothes[key]?.[value]?.[1]??'#ddd');
+ const cards=outfitLibrary.map(item=>`<article class="outfit-card"><button class="outfit-thumb" data-action="preview-outfit" data-id="${esc(item.id)}" aria-label="Preview ${esc(item.name)}"><span class="outfit-top" style="background:${color('top',item.look.top)}"></span><span class="outfit-bottom" style="background:${color('bottom',item.look.bottom)}"></span><canvas data-outfit-thumb="${esc(item.id)}" width="120" height="150" aria-hidden="true"></canvas></button><strong>${esc(item.name)}</strong><div class="outfit-actions"><button data-action="preview-outfit" data-id="${esc(item.id)}">Preview</button><button data-action="duplicate-outfit" data-id="${esc(item.id)}" ${outfitsOnline?'':'disabled'}>Duplicate</button><button data-action="remove-outfit" data-id="${esc(item.id)}" ${outfitsOnline?'':'disabled'}>Remove</button></div></article>`).join('');
+ return `<div class="outfit-library"><p>${outfitsLoaded?(outfitsOnline?'Private to your player.':'Offline: showing the last saved library. Reconnect to make changes.'):'Loading your library…'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${outfitsOnline?'':'disabled'}>Save current look</button>${legacy?`<button class="secondary" data-action="import-outfits" ${outfitsOnline?'':'disabled'}>Import ${legacy} device looks</button>`:''}<button class="secondary" data-action="reload-outfits">Refresh</button></div><div class="outfit-grid">${cards||'<p>No saved outfits yet.</p>'}</div></div>`;
 }
 function shapeSliders(controls,values,attribute){
  return '<div class="shape-sliders">'+Object.entries(controls).map(([key,label])=>`<label><span>${t(label)}</span><output>${(values[key]??10)-10}</output><input type="range" min="0" max="20" step="1" ${attribute}="${key}" aria-label="${esc(t(label))}" value="${values[key]??10}"></label>`).join('')+'</div>';
@@ -620,7 +648,7 @@ main.addEventListener('change', async event => {
   if(editorActive()&&Object.hasOwn(shapeControls,event.target.dataset.shapeKey)){
     void profileEdits.commit(event.target.dataset.shapeKey,clampShape(event.target.value));return;
   }
-  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileEdits.clearPreview();wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile();restoreSelectFocus(main.querySelector('[data-wardrobe-group]'));}return;}
+  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileEdits.clearPreview();wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};if(group==='My looks'){outfitsLoaded=false;renderProfile();await loadOutfits();}if(editorActive()&&wardrobeGroup===group){renderProfile();restoreSelectFocus(main.querySelector('[data-wardrobe-group]'));}}return;}
   if(editorActive()&&event.target.matches('select[data-editor-control]')){if(groupControls(wardrobeGroup).includes(event.target.value)){profileEdits.clearPreview();lookCategory=event.target.value;renderProfile();restoreSelectFocus(main.querySelector('[data-editor-control]'));}return;}
   if(editorActive()&&event.target.matches('select[data-profile-framing]')){profileFraming=event.target.value;profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();return;}
   if(editorActive()&&event.target.matches('select[data-editor-action]')){const action=event.target.value;event.target.value='';if(lookWriting)await profileEdits.wait();if(!editorActive())return;if(action==='studio'){await navigate('studio');return;}if(['editorial-look','random','reset-look','edit','profile-pictures','zoom-in','zoom-out','reset-zoom'].includes(action)){const button=document.createElement('button');button.dataset.action=action;button.hidden=true;main.append(button);button.click();button.remove();}return;}
@@ -792,10 +820,30 @@ document.addEventListener('click', async event => {
       case 'effect': if (page==='studio' && photoEffects.includes(id)) { photoStyle.effect=id; renderStudio(); main.querySelector('[data-action=effect][aria-pressed=true]')?.focus(); } break;
       case 'rotate': profileTurn+=Math.PI/2;drawProfileAvatar();break;
       case 'cancel-try': tryItem=undefined;renderProfile();break;
-      case 'save-look': saveLocalLook(Number(id));renderProfile();break;
+      case 'reload-outfits': if(editorActive()){await loadOutfits();renderProfile();}break;
+      case 'save-outfit': if(editorActive()&&outfitsOnline){await saveOutfit(look);renderProfile();announce('Look saved.');}break;
+      case 'import-outfits': {
+        if(!editorActive()||!outfitsOnline)break;
+        const entries=localLooks().slice(0,6).filter(Boolean);let failed=0;
+        for(const saved of entries){try{await saveOutfit(saved,{import:true});}catch{failed++;}}
+        renderProfile();announce(failed?`${failed} device looks could not be imported. They remain on this device.`:'Device looks imported.');break;
+      }
+      case 'preview-outfit': if(editorActive())showOutfit(id);break;
+      case 'duplicate-outfit': {
+        const item=outfitLibrary.find(o=>o.id===id);if(!editorActive()||!outfitsOnline||!item)break;
+        await saveOutfit(item.look,{name:item.name,source:id,sourceRevision:item.revision});renderProfile();announce('Outfit duplicated.');break;
+      }
+      case 'remove-outfit': if(editorActive()&&outfitLibrary.some(o=>o.id===id))modal('Remove outfit?',`<p>This removes the saved outfit from your library.</p><button class="primary" data-action="confirm-remove-outfit" data-id="${esc(id)}">Remove outfit</button>`);break;
+      case 'confirm-remove-outfit': {
+        const item=outfitLibrary.find(o=>o.id===id);if(!editorActive()||!outfitsOnline||!item)break;
+        await api('outfits/'+encodeURIComponent(id)+'?revision='+item.revision,{method:'DELETE'});dialog.close();await loadOutfits();renderProfile();announce('Outfit removed.');break;
+      }
+      case 'apply-outfit': {
+        const item=outfitLibrary.find(o=>o.id===id);if(!editorActive()||!outfitsOnline||!item)break;
+        await write('outfits/apply',{id,revision:item.revision,expectedLook:look});dialog.close();await refresh();announce('Outfit applied.');break;
+      }
       case 'shop-item':
       case 'buy-wear':
-      case 'load-look':
       case 'random':
       case 'reset-look':
       case 'editorial-look':
@@ -811,8 +859,6 @@ document.addEventListener('click', async event => {
           lookWriting=true;
           try{state.wardrobe=await write('buy',{key,index});nextLook={...look,[key]:index};}
           finally{lookWriting=false;}
-        } else if(action==='load-look'){
-          const saved=localLooks()[Number(id)];if(!saved)break;nextLook={...defaultLook,...saved};
         } else if(action==='random'){
           nextLook={...look};for(const key of Object.keys(shapeControls))nextLook[key]=6+Math.floor(Math.random()*9);for(const key of ['bodyStyle','proportionStyle','faceShape','eyeShape','eyeSize','eyeColor','hairstyle','hair','lipColor','blush','top','bottom','shoes','topColor','bottomColor','topPrint','headwear','earrings','necklace']){
             const options=clothes[key].map((_,index)=>index).filter(index=>owned(key,index));nextLook[key]=options[Math.floor(Math.random()*options.length)];
