@@ -2,7 +2,7 @@ import {editorModes, editorControls} from './editor-groups.js';
 import {createFrameBudget} from './frame-budget.js';
 import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, fashionPoses, clampPose, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
 import { drawPhoto, drawBrandProduct, poseHandles, photoFilters, photoEffects, lightPresets, photoFinishes } from './render3d.js';
-import { scoreBrief } from './briefs.js';
+import {briefBadges, matchedBriefCriteria, scoreBrief} from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
 import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName,collectionLimit,designCategoryLabels,designColors} from './creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
@@ -553,22 +553,30 @@ function rankedEntries() {
 
 function renderBrief() {
   const close = new Date(state.brief.closes).toLocaleTimeString(language==='zh'?'zh-Hans':language, { hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
+  const progress = state.briefProgress;
+  const progressPanel = progress ? `<section class="brief-progress" aria-label="${t('Your brief progress')}">
+    <h2>${t('Your brief progress')}</h2>
+    <p>${t('Briefs entered')} <strong>${progress.entries}</strong> · ${t('Best score')} <strong>${progress.best}/100</strong></p>
+    <ul>${briefBadges.map(badge=>`<li><strong>${t(badge.title)}</strong><small>${t(progress[badge.field] >= badge.target ? 'Earned' : badge.goal)}</small></li>`).join('')}</ul>
+  </section>` : '';
   main.innerHTML = heading('THE COMPETITION', 'Daily briefs') + `<section class="brief-card">
-    <div class="brief-meta"><span>DAILY EDITORIAL</span><time datetime="${new Date(state.brief.closes).toISOString()}">Closes at ${esc(close)}</time></div>
+    <div class="brief-meta"><span>${esc(t(state.brief.category??'Daily editorial'))}</span><time datetime="${new Date(state.brief.closes).toISOString()}">Closes at ${esc(close)}</time></div>
     <h2>${esc(state.brief.title)}</h2><p>${esc(state.brief.description)}</p>
     <ul>${state.brief.criteria.map(([, , label]) => `<li>${esc(label)} <b>25 pts</b></li>`).join('')}</ul>
+    <p>${t('Each match earns 25 points and 25 coins. Enter once per day.')}</p>
     ${state.entered ? `<p class="brief-result">Submitted · ${state.entered.score}/100</p>` : '<button class="primary" data-action="brief-shoot">Shoot this brief ' + icon('arrow') + '</button>'}
-    </section><section class="leaderboard"><div class="section-title"><h2>Today’s leaderboard</h2><span>${esc(state.me.tier)}</span></div>
+    </section>${progressPanel}<section class="leaderboard"><div class="section-title"><h2>Today’s leaderboard</h2><span>${esc(state.me.tier)}</span></div>
     ${state.leaderboard.length ? '<ol>' + rankedEntries() + '</ol>' : '<p class="empty">The first entry takes the lead.</p>'}
     </section>`;
 }
 
 function renderStudio() {
   look ??= { ...defaultLook, ...state.me.look };
-  const briefScore = scoreBrief(state.brief, look, shot, Boolean(currentVenue()));
+  const matched = matchedBriefCriteria(state.brief, look, shot, Boolean(currentVenue()), photoStyle);
+  const briefScore = matched.filter(Boolean).length * 25;
   const shooting = shootBrief && !state.entered;
   main.innerHTML = heading('YOUR CREATOR STUDIO', 'Photo studio', 'Pose, light, filter and share your own character.') + `
-    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([key,value,label]) => `<li class="${(!currentVenue()||!['scene','car'].includes(key))&&(shot[key]??look[key])===value?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
+    ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([, ,label],index) => `<li class="${matched[index]?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
     <div class="studio-grid">
       <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
@@ -728,7 +736,7 @@ function modal(title, contents) {
 }
 
 function composer(kind) {
-  const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot,Boolean(currentVenue()))>0 ? state.brief.id : undefined;
+  const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot,Boolean(currentVenue()),photoStyle)>0 ? state.brief.id : undefined;
   draft={kind,brief,requestId:crypto.randomUUID(),venue:currentVenue()?.id,look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual},...(shot.sequence?{sequence:shot.sequence.map(p=>({...p}))}:{})},style:{...venueStyle(),...(kind==='photo'?{finish:photoFinishes[1]}:{})}};
   modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="${kind==='photo'?720:900}" height="${kind==='photo'?896:1120}" aria-label="Your in-game photo"></canvas>
     <form data-submit="publish">${kind==='photo'?`<label>Photo finish<select data-photo-finish>${photoFinishes.map(v=>`<option value="${esc(v)}" ${v===draft.style.finish?'selected':''}>${esc(v)}</option>`).join('')}</select></label><p id="photo-finish-note" class="muted"></p>`:''}<label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>

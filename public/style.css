@@ -446,3 +446,9 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 @media(max-height:640px) and (max-width:759px) {
  .look-control-panel { max-height:48dvh; }
 }
+
+.brief-progress { margin:16px 0; padding:14px; border:1px solid var(--line); border-radius:13px; background:var(--card); }
+.brief-progress h2 { margin:0; font-size:18px; }
+.brief-progress p { margin:6px 0 10px; }
+.brief-progress ul { display:flex; flex-wrap:wrap; gap:8px; margin:0; padding:0; list-style:none; }
+.brief-progress li { flex:1 1 120px; display:grid; gap:2px; border:1px solid var(--line); border-radius:8px; padding:8px; }

@@ -51,7 +51,7 @@ function field(value, length, required = false) {
 }
 
 
-export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
+export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
   if(!validateVenueManifest(creatorVenues))throw new Error('Invalid creator venue manifest');
   const creatorAssets=latestVenueAssets(creatorVenues),creatorAssetById=new Map(creatorAssets.map(a=>[a.id,a]));
   db.exec(`
@@ -107,6 +107,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
       post TEXT NOT NULL, score INTEGER NOT NULL, submitted INTEGER NOT NULL,
       PRIMARY KEY(day,player)
     );
+    CREATE INDEX IF NOT EXISTS brief_rewards_by_player ON brief_rewards(player);
     INSERT OR IGNORE INTO brief_rewards(day,player,post,score,submitted)
       SELECT day,player,post,score,submitted FROM brief_entries;
     CREATE TABLE IF NOT EXISTS post_requests (
@@ -252,11 +253,16 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
       WHERE posts.author = ? AND comments.author <> ?
       ORDER BY created DESC LIMIT 60
     `).all(player, player, player, player, player);
-    const brief = currentBrief();
+    const brief = currentBrief(now());
     const entered = db.prepare('SELECT score, post FROM brief_rewards WHERE day = ? AND player = ?').get(brief.id, player);
+    const briefProgress = page === 'star' ? db.prepare(`
+      SELECT COUNT(*) AS entries, COALESCE(MAX(score),0) AS best,
+        COUNT(CASE WHEN score=100 THEN 1 END) AS perfect
+      FROM brief_rewards WHERE player=?
+    `).get(player) : undefined;
     const leaderboard = db.prepare('SELECT player, score FROM brief_rewards WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
     return {
-      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard,
+      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard, ...(briefProgress ? {briefProgress} : {}),
       posts: posts.map(post => {
         const author=profiles.find(p=>p.id===post.author);
         const cleanComments=comments.all(post.id).filter(c=>commentChoices.includes(c.text)).map(c=>{
@@ -454,11 +460,11 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
       const tags=data.tagItems===true?wornItems(player,look).map(({id,brand,name,brandName})=>({id,brand,name,brandName})):[];
       const recipe={look,shot,style,kind:data.kind,...(creatorVenue?{venue:{id:creatorVenue.id,name:sceneName(creatorVenue)}}:venue?{venue:{id:venue.id,name:venueName(venue.first,venue.last)}}:{}),...(tags.length?{tags}:{})};
       const id=randomUUID();
-      const brief=currentBrief();
+      const brief=currentBrief(now());
       let score;
       if (data.brief!==undefined) {
         if(data.brief!==brief.id)fail(409,'The brief has closed. Open today’s brief and try again.');
-        score=scoreBrief(brief,look,shot,Boolean(venue||creatorVenue));
+        score=scoreBrief(brief,look,shot,Boolean(venue||creatorVenue),style);
         if(score===0)fail(400,'Match at least one brief requirement to enter.');
       }
       db.transaction(()=>{

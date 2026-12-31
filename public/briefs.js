@@ -16,17 +16,65 @@ export const briefs = [
   ] },
 ];
 
+const dayMs = 86400000;
+// Keep the brief already issued on release day valid through its UTC close.
+const newRotationDay = Date.UTC(2027, 0, 1) / dayMs;
+
+const editorialRotation = [
+  { category: 'Color story', title: 'The Mint Edit', description: 'Put cool greens and silver together in a pale studio light.', criteria: [
+    ['topColor', 5, 'Mint top color'], ['bottomColor', 6, 'Ivory bottom color'], ['bag', 2, 'Silver mini bag'], ['light', 'Soft pink', 'Soft pink lighting'],
+  ] },
+  { category: 'Silhouette', title: 'The Long Line', description: 'Build a crisp silhouette and show it from head to toe.', criteria: [
+    ['top', 1, 'Ink blazer'], ['bottom', 2, 'Ivory trousers'], ['neckline', 4, 'Collared neckline'], ['frame', 1, 'Wide framing'],
+  ] },
+  { category: 'Accessories', title: 'Hearts and Chrome', description: 'Frame a close-up around jewelry, a matching lip and a polished manicure.', criteria: [
+    ['earrings', 3, 'Heart drops'], ['necklace', 2, 'Heart pendant'], ['nails', 2, 'Chrome nails'], ['frame', 2, 'Detail framing'],
+  ] },
+  { category: 'Photography', title: 'A Moody Close-Up', description: 'Use lighting, framing and a filter to shape the mood.', criteria: [
+    ['light', 'Moody', 'Moody lighting'], ['filter', 'Noir', 'Noir filter'], ['effect', 'Vignette', 'Vignette effect'], ['frame', 2, 'Detail framing'],
+  ] },
+  { category: 'Location', title: 'Gallery Opening', description: 'Give a gallery arrival an editorial look.', criteria: [
+    ['scene', 2, 'Gallery location'], ['phone', 2, 'Pearl Flip'], ['top', 1, 'Ink blazer'], ['pose', 1, 'Phone pose'],
+  ] },
+  { category: 'Color story', title: 'Lilac After Hours', description: 'Style a single lilac accent against darker tailoring.', criteria: [
+    ['top', 1, 'Ink blazer'], ['bottomColor', 3, 'Lilac bottom color'], ['nailColor', 3, 'Lilac nail color'], ['light', 'Runway', 'Runway lighting'],
+  ] },
+  { category: 'Silhouette', title: 'Satin and Structure', description: 'Balance a satin skirt with a fitted neckline and clean framing.', criteria: [
+    ['bottom', 4, 'Rose satin skirt'], ['bottomFabric', 2, 'Satin bottom fabric'], ['neckline', 2, 'Square neckline'], ['frame', 1, 'Wide framing'],
+  ] },
+  { category: 'Accessories', title: 'A Pearl Moment', description: 'Style pearls and a small bag for the camera.', criteria: [
+    ['earrings', 1, 'Pearl studs'], ['necklace', 1, 'Pearl collar'], ['bag', 2, 'Silver mini bag'], ['frame', 2, 'Detail framing'],
+  ] },
+  { category: 'Photography', title: 'Soft Focus', description: 'Make a romantic portrait with light and a soft finish.', criteria: [
+    ['light', 'Golden hour', 'Golden hour lighting'], ['filter', 'Dream', 'Dream filter'], ['effect', 'Soft glow', 'Soft glow effect'], ['frame', 2, 'Detail framing'],
+  ] },
+  { category: 'Location', ...briefs[0] },
+];
+
 export function currentBrief(now = Date.now()) {
-  const day = Math.floor(now / 86400000);
-  const brief = briefs[day % briefs.length];
-  return { ...brief, id: String(day), closes: (day + 1) * 86400000 };
+  const day = Math.floor(now / dayMs);
+  const brief = day < newRotationDay
+    ? briefs[day % briefs.length]
+    : editorialRotation[(day - newRotationDay) % editorialRotation.length];
+  return { ...brief, id: String(day), closes: (day + 1) * dayMs };
 }
 
-export function scoreBrief(brief, look, shot, venue = false) {
-  const selections = { ...look, ...shot };
+export function matchedBriefCriteria(brief, look, shot, venue = false, style = {}) {
+  const selections = { ...look, ...shot, ...style };
   if (venue) { delete selections.scene; delete selections.car; }
-  return brief.criteria.reduce((score, [key, value]) => score + (selections[key] === value ? 25 : 0), 0);
+  return brief.criteria.map(([key, value]) => selections[key] === value);
 }
+
+export function scoreBrief(brief, look, shot, venue = false, style = {}) {
+  return matchedBriefCriteria(brief, look, shot, venue, style)
+    .reduce((score, matched) => score + (matched ? 25 : 0), 0);
+}
+
+export const briefBadges = [
+  { title: 'First Editorial', goal: 'Enter a daily brief', field: 'entries', target: 1 },
+  { title: 'Perfect Match', goal: 'Score 100 on a daily brief', field: 'perfect', target: 1 },
+  { title: 'Portfolio Builder', goal: 'Enter 5 daily briefs', field: 'entries', target: 5 },
+];
 
 export function creatorTier(points) {
   if (points >= 900) return 'Cover Star';
