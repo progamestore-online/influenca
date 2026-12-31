@@ -13,7 +13,7 @@ export function sweepHair(positions,indices,path,radius,n=9,taper=t=>.025+.975*M
  * thickness, fan, lower lash length and rim liner are independent controls. */
 export function lashGeometry(base,points,look){
  const pos=[],ix=[],style=look.lashStyle??0;if(style===6)return new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute([],3));
- const length=(.055+(morph(look,'lashLengthMorph')*.035))*([1,.72,1.32,1.13,1.08,1.25][style]??1),density=Math.round(Math.max(5,(18+morph(look,'lashDensityMorph')*10)*([1,.72,1.10,1.0,.86,1.15][style]??1))),thickness=.0027*(1+morph(look,'lashThicknessMorph')*.65),curl=.5+morph(look,'lashCurlMorph')*.40,fan=(.37+morph(look,'lashFanMorph')*.30)*(style===3?1.5:1),lowerFactor=Math.max(0,.23+morph(look,'lowerLashMorph')*.23);
+ const length=(.062+(morph(look,'lashLengthMorph')*.035))*([1,.72,1.32,1.13,1.08,1.25][style]??1),density=Math.round(Math.max(5,(22+morph(look,'lashDensityMorph')*11)*([1,.72,1.10,1.0,.86,1.15][style]??1))),thickness=.0041*(1+morph(look,'lashThicknessMorph')*.65),curl=.5+morph(look,'lashCurlMorph')*.40,fan=(.37+morph(look,'lashFanMorph')*.30)*(style===3?1.5:1),lowerFactor=Math.max(0,.23+morph(look,'lowerLashMorph')*.23);
  for(let side=0;side<2;side++){
   const sign=side===0?-1:1;
   for(const upper of [true,false]){
@@ -23,8 +23,8 @@ export function lashGeometry(base,points,look){
    const rim=curve.getPoints(40).map(v=>v.add(new THREE.Vector3(0,0,.002)));if(upper&&liner>.0012)sweepHair(pos,ix,new THREE.CatmullRomCurve3(rim),liner*(style===3?1.35:1),42,t=>.2+.8*Math.pow(Math.sin(Math.PI*t),.35));
    for(let i=0;i<count;i++){
     const t=.03+.94*i/Math.max(1,count-1),origin=curve.getPoint(t);origin.z+=.0035;
-    const envelope=.53+.47*Math.sin(Math.PI*t),winged=style===3?.82+.42*t:1,doll=style===5?.72+.36*Math.sin(Math.PI*t):1,wispy=style===4?(i%3===0?1.25:.76):.93+.11*Math.sin(i*2.4);
-    const len=Math.max(.008,length*envelope*winged*doll*wispy*(upper?1:lowerFactor)),vertical=upper?1:-1,sweep=sign*(t-.46)*fan*len*1.8;
+    const envelope=.53+.47*Math.sin(Math.PI*t),winged=style===3?.68+.65*t:style===0?.73+.52*t:1,doll=style===5?.72+.36*Math.sin(Math.PI*t):1,wispy=style===4?(i%3===0?1.25:.76):.93+.11*Math.sin(i*2.4);
+    const len=Math.max(.008,length*envelope*winged*doll*wispy*(upper?1:lowerFactor)),vertical=upper?1:-1,sweep=sign*(t-.36)*fan*len*2.05;
     const p1=origin.clone().add(new THREE.Vector3(sweep*.12,vertical*len*(.08+.16*curl),len*.29)),p2=origin.clone().add(new THREE.Vector3(sweep*.42,vertical*len*(.52+.22*curl),len*(.54-.26*curl))),p3=origin.clone().add(new THREE.Vector3(sweep,vertical*len*(.69+.43*curl),len*(.50-.40*curl)));
     strand(pos,ix,origin,p1,p2,p3,thickness*(upper?1:.62)*(style===4&&i%3===0?1.16:1));
     // A softer sister filament at selected roots creates believable volume,

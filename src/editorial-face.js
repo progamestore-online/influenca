@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {smoothSeamNormals} from './mesh-normals.js';
 import {renderEditorialLashes} from './editorial-lashes.js';
+import {renderDollEyes} from './editorial-eyes.js';
 import {browMeshes} from './editorial-brows.js';
 import {morph,expressionFor,lookColor} from '../public/studio.js';
 import headData from './character-data/head-points.js';
@@ -34,13 +35,29 @@ const short=x=>new Int16Array(bytes(x).buffer), index=x=>new Uint16Array(bytes(x
 const bp=Float32Array.from(short(headData.positions),x=>x/10000),ep=Float32Array.from(short(eyeData.positions),x=>x/10000);
 const hc=bytes(headData.colors),ind=index(headIndex),ei=index(eyeData.index);
 const decoded=Object.fromEntries(Object.entries(targets).map(([key,p])=>[key,p.map(q=>q.map(s=>short(s))) ]));
-const centered=(i,values)=>[values[i*3],values[i*3+1],values[i*3+2]];
+const adjacency=Array.from({length:bp.length/3},()=>new Set());
+for(let i=0;i<ind.length;i+=3)for(let j=0;j<3;j++){
+ const a=ind[i+j],b=ind[i+(j+1)%3];adjacency[a].add(b);adjacency[b].add(a);
+}
+function softenCheekDepth(p){
+ const z=new Float32Array(p.length/3);
+ for(let pass=0;pass<5;pass++){
+  for(let i=0;i<z.length;i++){
+   const x=bp[3*i],y=bp[3*i+1],depth=bp[3*i+2],neighbors=adjacency[i];
+   // The ring at the eyelid and exact lips is preserved; soften the cheek
+   // world-space curvature below it, where a scanned face has hard creases.
+   const weight=gaussian(Math.abs(x)-.14,.11)*gaussian(y+.091,.039)*Math.max(0,Math.min(1,(depth+.16)*7))*.70;
+   let avg=0;for(const j of neighbors)avg+=p[3*j+2];z[i]=neighbors.size?p[3*i+2]*(1-weight)+avg/neighbors.size*weight:p[3*i+2];
+  }
+  for(let i=0;i<z.length;i++)p[3*i+2]=z[i];
+ }
+}
 function deformation(look,shot){
  const p=bp.slice(),eyes=ep.slice(),ex=expressionFor(look,shot),values={...look,...ex};
  const gain=key=> {
   const raw=morph(values,key);
   const offsets={eyeWidthMorph:([0,-.35,.28,.6][look.eyeSize]??0),eyeHeightMorph:([0,.3,-.16,.08,-.35][look.eyeShape]??0),eyeSpacingMorph:([0,-.3,.3][look.eyeSpacing]??0),
-   jawMorph:([0,.15,-.22,-.15,.42][look.faceShape]??0),noseWidthMorph:([0,-.23,.15,-.35][look.noseShape]??0),noseLengthMorph:([0,-.28,.08,-.35][look.noseShape]??0),mouthWidthMorph:([0,-.28,.1,-.14,.18][look.mouthShape]??0)};
+   jawMorph:([0,.15,-.22,-.15,.42][look.faceShape]??0),noseWidthMorph:([0,-.23,.15,-.35][look.noseShape]??0),noseLengthMorph:([0,-.28,.08,-.35][look.noseShape]??0),mouthWidthMorph:([0,-.28,.1,-.14,.18][look.mouthShape]??0),upperLipMorph:.26,lowerLipMorph:.30,noseDepthMorph:-.04,noseTipMorph:-.09};
   return Math.max(-1.2,Math.min(1.2,raw+(offsets[key]??0)));
  };
  for(const [key,pair] of Object.entries(decoded)){
@@ -52,21 +69,34 @@ function deformation(look,shot){
  for(const side of [-1,1]){
    let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
    for(let i=0;i<eyes.length;i+=3)if(side*eyes[i]>=0){minX=Math.min(minX,eyes[i]);maxX=Math.max(maxX,eyes[i]);minY=Math.min(minY,eyes[i+1]);maxY=Math.max(maxY,eyes[i+1]);}
-   const cx=(minX+maxX)/2,cy=(minY+maxY)/2,wide=1.40+Math.max(0,morph(look,'eyeWidthMorph'))*.22,high=1.67+Math.max(0,morph(look,'eyeHeightMorph'))*.20;
-   for(let i=0;i<eyes.length;i+=3)if(side*eyes[i]>=0){eyes[i]=cx+(eyes[i]-cx)*wide;eyes[i+1]=cy+(eyes[i+1]-cy)*high;}
-   for(let i=0;i<p.length;i+=3)if(side*p[i]>0&&p[i+2]>-.23){const x=p[i]-cx,y=p[i+1]-cy,blend=gaussian(x,.123)*gaussian(y,.13);p[i]+=x*(wide-1)*blend;p[i+1]+=y*(high-1)*blend;}
+   const cx=(minX+maxX)/2,cy=(minY+maxY)/2,wide=1.56+morph(look,'eyeWidthMorph')*.16,high=2.24+morph(look,'eyeHeightMorph')*.32;
+   for(let i=0;i<eyes.length;i+=3)if(side*eyes[i]>=0){const x=eyes[i]-cx;eyes[i]=cx+x*wide+side*.012;eyes[i+1]=cy+(eyes[i+1]-cy)*high+side*x*.24;}
+   for(let i=0;i<p.length;i+=3)if(side*p[i]>0&&p[i+2]>-.23){const x=p[i]-cx,y=p[i+1]-cy,bridge=Math.min(1,Math.abs(p[i])/.065),blend=gaussian(x,.115)*gaussian(y,.082)*bridge*bridge*(3-2*bridge);p[i]+=(x*(wide-1)+side*.010)*blend;p[i+1]+=(y*(high-1)+side*x*.24)*blend;}
  }
+ // Shift proportions smoothly without opening a seam at the nose bridge
+ // or compressing the anatomical lip rings. Leave the rear head and neck fit.
+ const ease=x=>{const t=Math.max(0,Math.min(1,x));return t*t*(3-2*t);};
+ for(let i=0;i<p.length;i+=3){
+  const x=p[i],y=p[i+1],z=p[i+2],ox=bp[i],oy=bp[i+1],front=ease((z+.23)/.21);
+  p[i]+=x*.065*gaussian(y+.14,.13)*front;
+  p[i+1]+=.041*ease((-y-.035)/.135)*ease((y+.50)/.10)*front;
+  const nose=gaussian(x,.042)*gaussian(y+.087,.058)*front;
+  p[i]-=x*.16*nose;p[i+2]-=Math.max(0,z-.055)*.12*nose;p[i+2]+=.009*gaussian(x,.022)*gaussian(y+.11,.024);
+  const lip=gaussian(ox,.069)*gaussian(oy+.242,.041)*front;
+  p[i+1]+=(oy+.241)*.40*lip;p[i+2]+=.019*lip;
+ }
+ softenCheekDepth(p);
  return {p,eyes};
 }
 const baseColor=(look)=>new THREE.Color(lookColor('skin',look));
 // Clip the licensed head at an exact neck cross-section, then continue that
 // ring as a single narrow sculpted neck into the torso. No shoulder geometry
 // moves with the head, and the skin remains one continuous material.
-export function cleanNeckMesh(pos,indices,colors){
- const cut=-.43,positions=[],col=[],tri=[],boundary=new Map();
- const vertex=i=>({p:[pos[i*3],pos[i*3+1],pos[i*3+2]],c:[colors[i*3],colors[i*3+1],colors[i*3+2]]});
- const add=v=>{const i=positions.length/3;positions.push(...v.p);col.push(...v.c);return i;};
- const cross=(a,b)=>{const t=(cut-a.p[1])/(b.p[1]-a.p[1]),v={p:a.p.map((x,j)=>x+(b.p[j]-x)*t),c:a.c.map((x,j)=>x+(b.c[j]-x)*t)};v.p[1]=cut;const k=[v.p[0],v.p[2]].map(x=>Math.round(x*10000)).join(',');if(!boundary.has(k))boundary.set(k,v);return v;};
+export function cleanNeckMesh(pos,indices,colors,gloss=null){
+ const cut=-.43,positions=[],col=[],lipGloss=[],tri=[],boundary=new Map();
+ const vertex=i=>({p:[pos[i*3],pos[i*3+1],pos[i*3+2]],c:[colors[i*3],colors[i*3+1],colors[i*3+2]],g:gloss?.[i]??0});
+ const add=v=>{const i=positions.length/3;positions.push(...v.p);col.push(...v.c);lipGloss.push(v.g??0);return i;};
+ const cross=(a,b)=>{const t=(cut-a.p[1])/(b.p[1]-a.p[1]),v={p:a.p.map((x,j)=>x+(b.p[j]-x)*t),c:a.c.map((x,j)=>x+(b.c[j]-x)*t),g:a.g+(b.g-a.g)*t};v.p[1]=cut;const k=[v.p[0],v.p[2]].map(x=>Math.round(x*10000)).join(',');if(!boundary.has(k))boundary.set(k,v);return v;};
  // Reuse intact triangles' original vertices; clip only the crossing triangles.
  const kept=new Map();const old=i=>{if(!kept.has(i))kept.set(i,add(vertex(i)));return kept.get(i);};
  for(let i=0;i<indices.length;i+=3){const ids=[indices[i],indices[i+1],indices[i+2]],vs=ids.map(vertex);if(vs.every(v=>v.p[1]>=cut)){tri.push(...ids.map(old));continue;}if(vs.every(v=>v.p[1]<cut))continue;
@@ -83,7 +113,7 @@ export function cleanNeckMesh(pos,indices,colors){
   }
   const center=add({p:[0,-.78,-.31],c:sorted[0].c});for(let j=0;j<prev.length;j++)tri.push(prev[j],prev[(j+1)%prev.length],center);
  }
- return {pos:new Float32Array(positions),indices:new Uint16Array(tri),colors:new Float32Array(col)};
+ return {pos:new Float32Array(positions),indices:new Uint16Array(tri),colors:new Float32Array(col),gloss:new Float32Array(lipGloss)};
 }
 function makeMesh(parent,pos,indices,colors,mat){
  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('color',new THREE.BufferAttribute(colors,3));geo.setIndex(new THREE.BufferAttribute(indices,1));smoothSeamNormals(geo);
@@ -92,33 +122,49 @@ function makeMesh(parent,pos,indices,colors,mat){
 function gaussian(v,scale){return Math.exp(-Math.pow(v/scale,2));}
 const skinBaseline=new THREE.Color().setRGB(219/255,155/255,130/255,THREE.SRGBColorSpace);
 function faceColors(p,look){
- const out=new Float32Array(p.length),base=baseColor(look),sample=new THREE.Color(),tone=new THREE.Color(),lip=new THREE.Color(look.lipColor?lookColor('lipColor',look):'#b76570');
+ const out=new Float32Array(p.length),gloss=new Float32Array(p.length/3),base=baseColor(look),sample=new THREE.Color(),tone=new THREE.Color(),lip=new THREE.Color(look.lipColor?lookColor('lipColor',look):'#c95868'),blushColor=new THREE.Color(['#ed818b','#ed8b9f','#ef9e84','#d75c7a'][look.blush]??'#ed818b'),shadowColor=new THREE.Color(look.eyeShadow===5?'#000000':lookColor('eyeShadow',look)??'#b56a78'),glowColor=new THREE.Color('#ffe2ca'),freckleColor=new THREE.Color('#9f6250');
  for(let i=0;i<p.length/3;i++){
   sample.setRGB(hc[3*i]/255,hc[3*i+1]/255,hc[3*i+2]/255,THREE.SRGBColorSpace);
-  const x=p[3*i],y=p[3*i+1],z=p[3*i+2],front=Math.max(0,Math.min(1,(z+.10)*7));
-  tone.setRGB(base.r*Math.min(1.5,Math.max(.36,sample.r/skinBaseline.r)),base.g*Math.min(1.55,Math.max(.30,sample.g/skinBaseline.g)),base.b*Math.min(1.6,Math.max(.25,sample.b/skinBaseline.b)));
-  const blush=gaussian(Math.abs(x)-.20,.10)*gaussian(y+.095,.08)*front*(look.blush===4?0:.25+(look.blush||0)*.06);tone.lerp(new THREE.Color(['#cc777f','#e288a4','#e2a17d','#c85b86'][look.blush]??'#cc777f'),Math.min(.43,blush));
-  if(look.freckles&&front>.65&&Math.abs(x)<.24&&y>-.13&&y<-.015){let dots=Math.sin(x*207+y*151)*Math.sin(y*191-x*103);if(dots>.75)tone.lerp(new THREE.Color('#9f6250'),.28);}
-  // Tint only the actual lip surface in the lower front face. UV colors keep the mouth seam and eye sockets anatomical.
-  const redness=Math.max(0,(sample.r-sample.g*1.7));const lipmask=gaussian(x,.09)*gaussian(y+.21,.045)*Math.min(1,redness*3+.2)*front;
-  tone.lerp(lip,Math.min(.78,lipmask*.85));tone.toArray(out,i*3);
- }return out;
+  // Paint in undeformed semantic coordinates; makeup follows every morph.
+  const x=bp[3*i],y=bp[3*i+1],z=bp[3*i+2],front=Math.max(0,Math.min(1,(z+.13)*6));
+  tone.setRGB(base.r*Math.min(1.45,Math.max(.40,sample.r/skinBaseline.r)),base.g*Math.min(1.45,Math.max(.36,sample.g/skinBaseline.g)),base.b*Math.min(1.45,Math.max(.32,sample.b/skinBaseline.b)));
+  tone.lerp(base,.73);
+  const blushStrength=(look.blushStrengthMorph??10)/20,blush=gaussian(Math.abs(x)-.19,.112)*gaussian(y+.105,.105)*front*(look.blush===4?0:blushStrength*(look.blush===3?1.40:1.14));
+  tone.lerp(blushColor,Math.min(.70,blush));
+  const eyeshadow=(look.eyeShadowStrengthMorph??10)/20,shadow=look.eyeShadow===5?0:gaussian(Math.abs(x)-.123,.091)*gaussian(y-.035,.029)*front*eyeshadow*.92;
+  tone.lerp(shadowColor,Math.min(.74,shadow));
+  const highlight=(look.highlightMorph??10)/20*.16*front*(gaussian(Math.abs(x)-.205,.052)*gaussian(y+.050,.026)+gaussian(x,.024)*gaussian(y+.109,.018)+.55*gaussian(x,.06)*gaussian(y-.10,.08));
+  tone.lerp(glowColor,Math.min(.38,highlight));
+  if(look.freckles&&front>.65&&Math.abs(x)<.24&&y>-.13&&y<-.015){let dots=Math.sin(x*207+y*151)*Math.sin(y*191-x*103);if(dots>.75)tone.lerp(freckleColor,.28);}
+  const region=gaussian(x,.071)*gaussian(y+.242,.046)*front;
+  const red=Math.max(0,Math.min(1,(sample.r-sample.g*1.50)*9.0+.32));
+  const lipmask=Math.min(1,region*(.4+red*.95)*(z>.042?1:.4)*1.25);
+  tone.lerp(lip,lipmask*.96);
+  const seam=gaussian(y+.234,.006)*gaussian(x,.057)*lipmask; tone.multiplyScalar(1-seam*.17);
+  gloss[i]=lipmask*(look.lipGlossMorph??10)/20;
+  tone.toArray(out,i*3);
+ }return {colors:out,gloss};
 }
 function tube(parent,points,material,r){const geom=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p))),32,r,8,false);const m=new THREE.Mesh(geom,material);parent.add(m);return m;}
 export function makeEditorialHead(parent,look,shot){
- const {p,eyes}=deformation(look,shot),skinmat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.46,clearcoat:.19,clearcoatRoughness:.36,specularIntensity:.62,sheen:.12,sheenRoughness:.7,sheenColor:baseColor(look)});
- const neck=cleanNeckMesh(p,ind,faceColors(p,look));makeMesh(parent,neck.pos,neck.indices,neck.colors,skinmat).userData.photoRetouch='skin';
- // Both eyes use real proxy geometry. A radial color field provides a customizable iris independent of skin tone.
- const bounds=[-1,1].map(s=>{let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity,minZ=Infinity,maxZ=-Infinity;for(let i=0;i<eyes.length;i+=3)if(s*eyes[i]>=0){minX=Math.min(minX,eyes[i]);maxX=Math.max(maxX,eyes[i]);minY=Math.min(minY,eyes[i+1]);maxY=Math.max(maxY,eyes[i+1]);minZ=Math.min(minZ,eyes[i+2]);maxZ=Math.max(maxZ,eyes[i+2]);}return {x:(maxX+minX)/2,y:(minY+maxY)/2,rx:(maxX-minX)/2,ry:(maxY-minY)/2,z:maxZ,minZ};});
- const eyeCols=new Float32Array(eyes.length),iris=new THREE.Color(lookColor('eyeColor',look)),white=new THREE.Color('#fbf1e9'),pupil=new THREE.Color('#1e141d'),limbal=new THREE.Color('#483127');
- for(let i=0;i<eyes.length;i+=3){
-  const x=eyes[i],y=eyes[i+1],z=eyes[i+2],b=bounds[x>0?1:0];const dx=(x-b.x)/b.rx,dy=(y-b.y)/b.ry,r=Math.sqrt(dx*dx+dy*dy),front=z>b.minZ+(b.z-b.minZ)*.55;
-  let c=white.clone();if(front&&r<.83){if(r<.38)c.copy(pupil);else if(r>.72)c.copy(limbal);else c.copy(iris).multiplyScalar(.85+.20*Math.sin(Math.atan2(dy,dx)*25));}
-  if(front&&dx<-.12&&dx>-.37&&dy>.18&&dy<.42&&r<.55)c.lerp(white,.7);
-  c.toArray(eyeCols,i);
- }
- makeMesh(parent,eyes,ei,eyeCols,new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.18,clearcoat:1,clearcoatRoughness:.08}));
+ const {p,eyes}=deformation(look,shot),skinmat=new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.54,clearcoat:.24,clearcoatRoughness:.38,specularIntensity:.38,emissive:baseColor(look),emissiveIntensity:.055,sheen:.09,sheenRoughness:.7,sheenColor:baseColor(look)});
+ const paint=faceColors(p,look),neck=cleanNeckMesh(p,ind,paint.colors,paint.gloss),skin=makeMesh(parent,neck.pos,neck.indices,neck.colors,skinmat);skin.userData.photoRetouch='skin';
+ // Directionally smooth normals on the broad stylized cheek, rather
+ // than giving the scanned under-eye crease hard specular highlights.
+ const normals=skin.geometry.attributes.normal,positions=skin.geometry.attributes.position,N=new THREE.Vector3(),target=new THREE.Vector3();
+ for(let i=0;i<positions.count;i++){
+  const x=positions.getX(i),y=positions.getY(i),z=positions.getZ(i),front=Math.max(0,Math.min(1,(z+.18)*5));
+  const w=gaussian(Math.abs(x)-.155,.108)*gaussian(y+.074,.080)*front*.87;
+  if(w>.008){N.fromBufferAttribute(normals,i);target.set(x*2.05,(y+.045)*2.0,1).normalize();N.lerp(target,w).normalize();normals.setXYZ(i,N.x,N.y,N.z);}
+ }normals.needsUpdate=true;
+ skin.geometry.setAttribute('lipGloss',new THREE.BufferAttribute(neck.gloss,1));
+ // Apply specular lip gloss only to the painted lip vertices, not waxy skin.
+ skinmat.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nattribute float lipGloss; varying float vLipGloss;').replace('#include <begin_vertex>','#include <begin_vertex>\nvLipGloss = lipGloss;');
+  shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying float vLipGloss;').replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,0.14,clamp(vLipGloss*1.6,0.,1.));').replace('#include <lights_physical_fragment>','#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat = mix(material.clearcoat,0.88,clamp(vLipGloss*1.5,0.,1.)); material.clearcoatRoughness=mix(material.clearcoatRoughness,0.12,clamp(vLipGloss*1.5,0.,1.));\n#endif');
+ };
+ renderDollEyes(parent,bp,p,ind,look);
  browMeshes(parent,bp,p,ind,look);
  renderEditorialLashes(parent,bp,p,look);
- return {p,eyes,bounds};
+ return {p,eyes};
 }

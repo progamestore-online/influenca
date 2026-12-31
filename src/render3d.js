@@ -175,7 +175,7 @@ function createCharacter(scene,look,shot,productSlot=null){
  const lowerBody=new THREE.Group();root.add(lowerBody);lowerBody.scale.set(hipFactor,legFactor,1);const rig={};root.userData.rig=rig;const trunk=pivot(root,[0,1.6,0]);rig.waist=trunk.joint;const body=new THREE.Group();trunk.content.add(body);body.scale.x=shoulderFactor;trunk.joint.position.y+=1.6*(legFactor-1);const headPivot=pivot(trunk.content,[0,2.42,0]);rig.headTilt=headPivot.joint;rig.headTurn=headPivot.joint;const neckRoot=headPivot.content;
  // Keep the neck and articulated pivot full size, while the head and all its
  // accessories share a proportional transform. This avoids oversized toy heads.
- const headRoot=new THREE.Group(),headX=.78*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28),headY=.78*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
+ const headRoot=new THREE.Group(),headX=.84*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28),headY=.75*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
  headRoot.scale.set(headX,headY,.77);
  headRoot.position.set(0,2.48*(1-headY)+.035,0);neckRoot.add(headRoot);root.userData.profileHead=headRoot;
  const skin=surface(selected('skin',look),.73,0,.035), skinWarm=surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#c48776'),.18),.78,0,.015);
