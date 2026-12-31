@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import {smoothSeamNormals} from './mesh-normals.js';
+import {smoothPhotoMesh} from './photo-mesh.js';
 import {lookColor} from '../public/studio.js';
 import encodedPos from './character-data/longhair-points.js';
 import encodedUV from './character-data/longhair-uv.js';
@@ -45,9 +46,11 @@ export function renderAuthoredLongHair(root,look,headScale=1,bodyWidth=1){
    p[i+1]=-.31+(p[i+1]+.31)*(1+(bodyWidth/headScale-1)*w);
   }
  }
- const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.BufferAttribute(p,3));geom.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geom.setIndex(new THREE.BufferAttribute(indices,1));smoothSeamNormals(geom);
+ let geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.BufferAttribute(p,3));geom.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geom.setIndex(new THREE.BufferAttribute(indices,1));smoothSeamNormals(geom);
+ // A bounded single subdivision removes polygonal hair ridges on mobile profile close-ups.
+ const refined=smoothPhotoMesh(geom,5300);if(refined){geom.dispose();geom=refined;}
  const rgba=new Uint8Array(dimensions.width*dimensions.height*4);for(let i=0,j=0;i<data.length;i+=2,j+=4){rgba[j]=rgba[j+1]=rgba[j+2]=data[i];rgba[j+3]=data[i+1];}
  const tex=new THREE.DataTexture(rgba,dimensions.width,dimensions.height,THREE.RGBAFormat);tex.flipY=true;tex.colorSpace=THREE.SRGBColorSpace;tex.magFilter=THREE.LinearFilter;tex.minFilter=THREE.LinearFilter;tex.needsUpdate=true;
- const hair=new THREE.MeshPhysicalMaterial({map:tex,color:lookColor('hair',look),roughness:.40,metalness:0,anisotropy:.60,anisotropyRotation:Math.PI/2,bumpMap:tex,bumpScale:.005,clearcoat:.10,clearcoatRoughness:.48,alphaTest:.40,side:THREE.DoubleSide});
- const m=new THREE.Mesh(geom,hair);m.userData.photoRetouch='hair';m.position.set(0,2.80,.325);m.castShadow=true;m.receiveShadow=true;root.add(m);return m;
+ const hair=new THREE.MeshPhysicalMaterial({map:tex,color:lookColor('hair',look),roughness:.48,metalness:0,anisotropy:.54,anisotropyRotation:Math.PI/2,bumpMap:tex,bumpScale:.002,clearcoat:.14,clearcoatRoughness:.48,alphaTest:.40,side:THREE.DoubleSide});
+ const m=new THREE.Mesh(geom,hair);m.userData.photoRetouch='hair';m.userData.liveHairSubdivided=Boolean(refined);m.position.set(0,2.80,.325);m.castShadow=true;m.receiveShadow=true;root.add(m);return m;
 }

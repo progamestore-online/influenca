@@ -3,6 +3,8 @@ import {makeTop,makeSleeve,makeSkirt,makeTrouserYoke,editorialCoat,editorialBodi
 import {makeFootwear,makeHandbag,makeEyewear} from './accessories.js';
 import {legCoverage} from './clothing-coverage.js';
 import {makeEditorialHead} from './editorial-face.js';
+import {makeVroidHead} from './vroid-face.js';
+import {fittedSkinLeg} from './leg-mesh.js';
 import {renderAuthoredLongHair} from './editorial-hair.js';
 import {authoredVenue,renderCreatorInterior,interiorSharedGeometries} from './creator-interiors.js';
 import {venueOptions,normalizeVenue} from '../public/creations.js';
@@ -178,7 +180,7 @@ function createCharacter(scene,look,shot,productSlot=null){
  // accessories share a proportional transform. This avoids oversized toy heads.
  const headRoot=new THREE.Group(),headX=.84*proportions.head*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28),headY=.75*proportions.head/proportions.torso*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
  headRoot.scale.set(headX,headY,.77*proportions.head);
- headRoot.position.set(0,2.48*(1-headY)+.012-(proportions.head-1)*.13,0);neckRoot.add(headRoot);root.userData.profileHead=headRoot;
+ headRoot.position.set(0,2.48*(1-headY)+.012-(proportions.head-1)*.13-(look.faceModel===2?.065:0),0);neckRoot.add(headRoot);root.userData.profileHead=headRoot;
  const skin=surface(selected('skin',look),.73,0,.035), skinWarm=surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#c48776'),.18),.78,0,.015);
  const white=surface('#eee5dd',.42,0,.14), black=surface('#302520',.65,0,.03), iris=surface(selected('eyeColor',look),.35,0,.28), pupil=surface('#201b18',.26,0,.30);
  const lipstick=surface(look.lipColor?selected('lipColor',look):look.nails===3?'#804654':'#ad746c',.55,0,.12), gold=surface('#ffd18a',.20,.94,.5), silver=surface('#dbdcef',.18,.9,.55), pearl=surface('#fff0dd',.20,.25,.75);
@@ -196,7 +198,7 @@ function createCharacter(scene,look,shot,productSlot=null){
 
  // The sculpted CC0 mesh and real shape targets are separate from the outfit renderer.
  const head=[0,2.78,.025];
- if(!productSlot){makeEditorialHead(headRoot,look,shot,proportions.neckFit);hairStyle(headRoot,look,head,proportions);}
+ if(!productSlot){(look.faceModel===2?makeVroidHead:makeEditorialHead)(headRoot,look,shot,proportions.neckFit);hairStyle(headRoot,look,head,proportions);}
  // Head rotates slightly as a single pose; model clothes are layered silhouettes.
  const waistFactor=1+v('waistMorph')*.31;if(couture)editorialBodice(body,top,trim,skin,{fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});else makeTop(body,top,trim,{kind:look.top,fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});
  if(look.neckline===2){box(body,trim,[0,2.24,.162],[.26,.022,.021]);for(let side of [-1,1])box(body,trim,[side*.13,2.28,.15],[.025,.10,.023]);}
@@ -237,8 +239,9 @@ function createCharacter(scene,look,shot,productSlot=null){
    if(shorts||skirt){
      const start=shorts?hip.map((x,i)=>x*.55+knee[i]*.45):hip;
      if(shorts){const end=coverage.part(hip,start,.125,.10);if(end)makeSleeve(upper,bottom,trim,hip,end.point,{start:.125,end:end.radius,fold:v('bottomFoldMorph'),cuff:true});}
-     const exposed=coverage.part(start,knee,shorts?.095:.125,.084);if(exposed)sculptLimb(upper,skin,start,exposed.point,shorts?.095:.125,exposed.radius);
-     if(coverage.kneeVisible)ell(lower,skin,knee,[.091,.096,.08]);const calf=coverage.lower(.083,.055);if(calf)sculptLimb(lower,skin,knee,calf.point,.083,calf.radius,'calf');
+     const exposed=coverage.part(start,knee,shorts?.095:.125,.084),calf=coverage.lower(.083,.055);
+     if(exposed&&calf&&coverage.kneeVisible)fittedSkinLeg(lowerBody,skin,root,leg.joint,shin.joint,start,knee,calf.point,shorts?.095:.125,calf.radius);
+     else {if(exposed)sculptLimb(upper,skin,start,exposed.point,shorts?.095:.125,exposed.radius);if(calf)sculptLimb(lower,skin,knee,calf.point,.083,calf.radius,'calf');}
    }else{
      const thigh=coverage.upper(.126*wide,.09*wide),calf=coverage.lower(.09*wide,.069*flare);
      if(thigh){makeSleeve(upper,pant,trim,hip,thigh.point,{start:.126*wide,end:thigh.radius,fold:v('bottomFoldMorph'),phase:side});if(thigh.point[1]<1.5)line(upper,trim,[[hip[0]+side*.07,1.5,.07],[thigh.point[0]+side*.055,thigh.point[1]+.018,.07]],.006);}
@@ -246,7 +249,7 @@ function createCharacter(scene,look,shot,productSlot=null){
      if(calf){makeSleeve(lower,pant,trim,knee,calf.point,{start:.09*wide,end:calf.radius,fold:v('bottomFoldMorph'),phase:side+.7,cuff:!coverage.shaft});if(calf.point[1]<.89)line(lower,trim,[[knee[0]+side*.055,.90,.07],[calf.point[0]+side*.025,calf.point[1]+.018,.06]],.006);}
    }
    markProduct(upper,0,'bottom',productSlot,[skin]);
-   const lowerStart=lower.children.length,upperStart=upper.children.length;makeFootwear(lower,ankle,side,look,{knee,hip,upper});
+   const lowerStart=lower.children.length,upperStart=upper.children.length;makeFootwear(lower,ankle,side,look,{knee,hip,upper,skin:productSlot?null:skin});
    markProduct(lower,lowerStart,'shoes',productSlot);markProduct(upper,upperStart,'shoes',productSlot);
  }
  // Bent arms built from posed joints, glossy cuffs and fingers instead of flat limbs.
@@ -563,7 +566,7 @@ function makeScene(look,shot,style){
   // texture but use smoother, broader anisotropic hair highlights.
   doll.traverse(o=>{
    if(o.userData.photoRetouch==='hair'){
-    const refined=smoothPhotoMesh(o.geometry);if(refined){o.geometry.dispose();o.geometry=refined;}
+    const refined=o.userData.liveHairSubdivided?null:smoothPhotoMesh(o.geometry);if(refined){o.geometry.dispose();o.geometry=refined;}
     o.material.bumpScale=.00035;o.material.roughness=.58;o.material.clearcoat=.03;o.material.anisotropy=.48;
    }
    if(o.userData.photoRetouch==='skin'){
@@ -580,7 +583,7 @@ function makeScene(look,shot,style){
 }
 function disposeScene(scene){
  const materials=new Set(),geos=new Set([...Object.values(geometry),...interiorSharedGeometries]);
- scene.traverse(o=>{if(o.isLight&&o.shadow)o.shadow.dispose();if(o.isInstancedMesh)o.dispose();if(o.isMesh){if(!geos.has(o.geometry))o.geometry.dispose();materials.add(o.material);}});
+ scene.traverse(o=>{if(o.isLight&&o.shadow)o.shadow.dispose();if(o.isInstancedMesh)o.dispose();if(o.isSkinnedMesh)o.skeleton.dispose();if(o.isMesh){if(!geos.has(o.geometry))o.geometry.dispose();materials.add(o.material);}});
  materials.forEach(m=>{if(m.map&&m.map!==plushTexture)m.map.dispose();m.dispose();});if(scene.background?.isTexture)scene.background.dispose();
 }
 function disposeBundle(){if(bundle){disposeScene(bundle.scene);bundle=null;}
@@ -712,8 +715,8 @@ export function drawBrandProduct(canvas,slot,input){
   const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
   const span=Math.max(size.x,size.y,size.z,.001)*1.30,aspect=canvas.width/canvas.height;
   const cam=new THREE.OrthographicCamera(-span*.5*Math.max(1,aspect),span*.5*Math.max(1,aspect),span*.5*Math.max(1,1/aspect),-span*.5*Math.max(1,1/aspect),.001,20);
-  const angle=['glasses','earrings','necklace'].includes(slot)?.08:.27;
-  cam.position.copy(center).add(new THREE.Vector3(angle*span,.12*span,2*span));cam.lookAt(center);
+  const angle=slot==='shoes'?2.05:['glasses','earrings','necklace'].includes(slot)?.08:.27;
+  cam.position.copy(center).add(new THREE.Vector3(angle*span,(slot==='shoes'?.28:.12)*span,2*span));cam.lookAt(center);
   scene.add(new THREE.HemisphereLight('#ffffff','#b8a6a1',1.5));
   const key=new THREE.DirectionalLight('#fff9f4',3.4);key.position.set(-3,5,5);scene.add(key);
   const fill=new THREE.DirectionalLight('#ffffff',1.5);fill.position.set(3,0,4);scene.add(fill);

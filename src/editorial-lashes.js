@@ -11,7 +11,7 @@ export function sweepHair(positions,indices,path,radius,n=9,taper=t=>.025+.975*M
 }
 /** Upper and lower lash sections share the fitted lid rim, but each has
  * independent style, strand geometry and material. Existing slider IDs remain. */
-export function lashGeometry(base,points,look,section='all'){
+export function lashGeometry(base,points,look,section='all',fittedRoots=roots){
  const pos=[],ix=[];
  for(const upper of [true,false]){
   if(section==='upper'&&!upper||section==='lower'&&upper)continue;
@@ -28,7 +28,7 @@ export function lashGeometry(base,points,look,section='all'){
   curl=.5+morph(look,prefix+'CurlMorph')*.40,fan=(.37+morph(look,prefix+'FanMorph')*.30)*(upper&&style===3?1.5:1),
   line=upper?.0012+Math.max(0,morph(look,'lashLineMorph')+1)*.0010:.0032*((look.lowerLashLineMorph??10)/20);
   for(let side=0;side<2;side++){
-   const sign=side===0?-1:1,curve=new THREE.CatmullRomCurve3(roots[side][upper?'upper':'lower'].map(r=>fittedEyeAnchor(r,base,points)));
+   const sign=side===0?-1:1,curve=new THREE.CatmullRomCurve3(fittedRoots[side][upper?'upper':'lower'].map(r=>fittedEyeAnchor(r,base,points)));
    if(line>.00005){const rim=curve.getPoints(40).map(v=>v.add(new THREE.Vector3(0,0,.004)));sweepHair(pos,ix,new THREE.CatmullRomCurve3(rim),line*(upper&&style===3?1.35:1),42,t=>.2+.8*Math.pow(Math.sin(Math.PI*t),.35));}
    if(length<.001)continue;
    for(let i=0;i<count;i++){
@@ -49,10 +49,10 @@ export function lashGeometry(base,points,look,section='all'){
  }
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(ix);if(pos.length){g.computeVertexNormals();g.computeBoundingSphere();}return g;
 }
-export function renderEditorialLashes(parent,base,points,look){
+export function renderEditorialLashes(parent,base,points,look,fittedRoots=roots){
  const meshes=[];
  for(const section of ['upper','lower']){
-  const geometry=lashGeometry(base,points,look,section);if(!geometry.attributes.position.count){geometry.dispose();continue;}
+  const geometry=lashGeometry(base,points,look,section,fittedRoots);if(!geometry.attributes.position.count){geometry.dispose();continue;}
   const color=section==='lower'&&look.lowerLashColor>0?lookColor('lowerLashColor',look):lookColor('lashColor',look);
   const material=new THREE.MeshStandardMaterial({color:color??'#231822',roughness:.63,side:THREE.DoubleSide});
   const mesh=new THREE.Mesh(geometry,material);mesh.name=section==='upper'?'editorial-eyelashes':'editorial-lower-lashes';parent.add(mesh);meshes.push(mesh);

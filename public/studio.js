@@ -21,7 +21,7 @@ const prints=choices('Original','Stripes','Polka dots','Hearts','Stars','Gingham
 export const advancedChoices={
  bodyStyle:choices('Regular frame','Petite frame','Tall frame','Fuller frame'),
  proportionStyle:choices('Fashion doll','Classic model','Cute doll','Anime figure'),
- faceModel:choices('Anime sculpt','Editorial sculpt'),
+ faceModel:choices('Anime sculpt','Editorial sculpt','Anime rig'),
  faceShape:choices('Classic','Round','Oval','Heart shape','Soft square'),
  eyeSize:choices('Classic','Small','Big','Extra big'),eyeShape:choices('Classic','Round','Almond','Upturned','Sleepy'),
  eyeSpacing:choices('Classic','Close','Wide'),
