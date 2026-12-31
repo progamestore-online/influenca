@@ -9,6 +9,56 @@ import {DatabaseSync} from 'node:sqlite';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
+import {defaultGrade} from '../public/photo-grade.js';
+
+test('posting a saved outfit checks its owner, revision and exact snapshot without wearing it',async()=>{
+ const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');
+ const base='http://127.0.0.1:'+server.address().port;
+ const guest=async()=>{const r=await fetch(base+'/api/state');return {cookie:r.headers.get('set-cookie').split(';')[0],state:await r.json()};};
+ const call=async(cookie,path,data)=>{const r=await fetch(base+'/api/'+path,{method:data?'POST':'GET',headers:{cookie,...(data?{origin:base,'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});return {status:r.status,data:await r.json()};};
+ try{
+  const a=await guest(),b=await guest(),id=randomUUID(),look={...defaultLook,top:2,bottom:2};
+  assert.equal((await call(a.cookie,'outfits',{id,name:'My look',look,revision:0})).status,200);
+  const post={kind:'photo',look,shot:{pose:0,frame:0},filter:0,effect:0,light:0,caption:0,outfitId:id,outfitRevision:1,requestId:randomUUID()};
+  assert.equal((await call(b.cookie,'post',post)).status,404);
+  assert.equal((await call(a.cookie,'post',{...post,outfitRevision:2})).status,409);
+  assert.equal((await call(a.cookie,'post',{...post,look:defaultLook})).status,409);
+  assert.equal((await call(a.cookie,'post',{...post,grade:{version:1,...defaultGrade,brightness:101}})).status,400);
+  assert.equal((await call(a.cookie,'post',{...post,grade:{version:1,...defaultGrade,unknown:1}})).status,400);
+  const grade={version:1,...defaultGrade,brightness:20};
+  const result=await call(a.cookie,'post',{...post,grade});assert.equal(result.status,201);
+  assert.equal((await call(a.cookie,'post',post)).data.id,result.data.id);
+  const after=(await call(a.cookie,'state')).data;
+  assert.deepEqual(after.me.look,a.state.me.look);
+  assert.deepEqual(after.posts.find(item=>item.id===result.data.id).recipe.look,look);
+  assert.deepEqual(after.posts.find(item=>item.id===result.data.id).recipe.style.grade,grade);
+ }finally{await new Promise(done=>server.close(done));}
+});
+
+test('fashion-only wear protects the character, ownership and outfit revisions',async()=>{
+ const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');
+ const base='http://127.0.0.1:'+server.address().port;
+ const guest=async()=>{const r=await fetch(base+'/api/state');return {cookie:r.headers.get('set-cookie').split(';')[0],state:await r.json()};};
+ const call=async(cookie,path,data)=>{const r=await fetch(base+'/api/'+path,{method:data?'POST':'GET',headers:{cookie,...(data?{origin:base,'content-type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})});return {status:r.status,data:await r.json()};};
+ try{
+  const a=await guest(),b=await guest(),id=randomUUID(),other=randomUUID();
+  const outfit={...defaultLook,top:2,bottom:2,shoes:2,bag:1};
+  assert.equal((await call(a.cookie,'outfits',{id,name:'My look',look:outfit,revision:0})).status,200);
+  assert.equal((await call(a.cookie,'outfits',{id:other,name:'Party',look:defaultLook,revision:0})).status,200);
+  const current={...defaultLook,skin:2,hairstyle:2,eyeShadow:1};
+  assert.equal((await call(a.cookie,'look',current)).status,200);
+  assert.equal((await call(b.cookie,'outfits/wear',{id,revision:1,expectedLook:defaultLook})).status,404);
+  assert.equal((await call(a.cookie,'outfits/wear',{id,revision:0,expectedLook:current})).status,409);
+  assert.equal((await call(a.cookie,'outfits/wear',{id,revision:1,expectedLook:defaultLook})).status,409);
+  assert.equal((await call(a.cookie,'outfits/wear',{id,revision:1,expectedLook:current})).status,200);
+  const after=(await call(a.cookie,'state')).data;
+  for(const key of ['skin','hairstyle','eyeShadow'])assert.equal(after.me.look[key],current[key]);
+  for(const key of ['top','bottom','shoes','bag'])assert.equal(after.me.look[key],outfit[key]);
+  assert.deepEqual((await call(a.cookie,'outfits')).data.outfits.find(item=>item.id===other).look,defaultLook);
+  assert.equal((await call(a.cookie,'outfits',{id,name:'My look',look:{...outfit,top:6},revision:1,retainMatchingTags:true})).status,403);
+  assert.equal((await call(a.cookie,'outfits',{id,name:'My look',look:outfit,revision:1,tags:[{id:'invented',slot:'top'}]})).status,403);
+ }finally{await new Promise(done=>server.close(done));}
+});
 
 test('outfits are private, validated and protected from stale writes',async()=>{
  const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');
@@ -61,6 +111,10 @@ test('import is repeatable and applying a saved look restores its brand tags wit
   assert.equal(original.creations.worn[0].id,item);
   assert.equal((await call('outfits',{id,name:'My look',look,revision:0})).status,200);
   const list=(await call('outfits')).data.outfits;assert.deepEqual(list[0].preview.tags,[{id:item,slot:'top'}]);
+  const taggedCopy=randomUUID();
+  assert.equal((await call('outfits',{id:taggedCopy,name:'My look',look,revision:0,tags:[{id:item,slot:'top'}],baseId:id,baseRevision:0})).status,409);
+  assert.equal((await call('outfits',{id:taggedCopy,name:'My look',look,revision:0,tags:[{id:item,slot:'top'}],baseId:id,baseRevision:1})).status,200);
+  assert.deepEqual((await call('outfits')).data.outfits.find(o=>o.id===taggedCopy).preview.tags,[{id:item,slot:'top'}]);
   const imported=await call('outfits',{id:randomUUID(),name:'My look',look,revision:0,import:true});assert.equal(imported.data.id,id);
   const copy=randomUUID();assert.equal((await call('outfits',{id:copy,name:'My look',look,revision:0,source:id,sourceRevision:1})).status,200);
   assert.equal((await call('outfits',{id:randomUUID(),name:'My look',look,revision:0,source:id,sourceRevision:0})).status,409);

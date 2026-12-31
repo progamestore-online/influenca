@@ -19,6 +19,7 @@ import { dollProportions } from './doll-proportions.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, sequencePose, fashionMotion, draw as drawFlat } from '../public/studio.js';
 export { photoFilters, photoEffects, lightPresets, photoFinishes } from '../public/safe-content.js';
+import {gradePixels,validGrade} from '../public/photo-grade.js';
 
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
 const geometry={ sphere:new THREE.SphereGeometry(1,48,32), box:new THREE.BoxGeometry(1,1,1), cylinder:new THREE.CylinderGeometry(1,1,1,40), torus:new THREE.TorusGeometry(1,.055,12,48), tuft:new THREE.SphereGeometry(1,7,5) };
@@ -616,16 +617,16 @@ function disposeScene(scene){
 }
 function disposeBundle(){if(bundle){disposeScene(bundle.scene);bundle=null;}
 }
-const filterCSS={ Original:'none',Gloss:'saturate(1.25) contrast(1.07) brightness(1.04)',Dream:'saturate(.88) brightness(1.12) contrast(.90)',Editorial:'contrast(1.18) saturate(.83)',Sunset:'sepia(.21) saturate(1.24) brightness(1.08)',Noir:'grayscale(1) contrast(1.18)',Vintage:'sepia(.38) saturate(.88) contrast(.92)' };
+const filterCSS={ Original:'none',Gloss:'saturate(1.25) contrast(1.07) brightness(1.04)',Dream:'saturate(.88) brightness(1.12) contrast(.90)',Editorial:'contrast(1.18) saturate(.83)',Sunset:'sepia(.21) saturate(1.24) brightness(1.08)',Noir:'grayscale(1) contrast(1.18)',Vintage:'sepia(.38) saturate(.88) contrast(.92)',Silk:'saturate(.96) contrast(1.02)', 'Rose haze':'saturate(.90) brightness(1.05)', 'Golden hour':'sepia(.12) saturate(1.1)', 'Soft film':'contrast(.94) saturate(.90)',Frost:'saturate(.88) contrast(1.06)',Runway:'saturate(1.15) contrast(1.08)',Ink:'grayscale(1) contrast(1.12)' };
 function composite(canvas,source,style){
  const ctx=canvas.getContext('2d'),w=canvas.width,h=canvas.height;
  ctx.save();
  try{
   ctx.clearRect(0,0,w,h);ctx.filter=filterCSS[style.filter]??'none';ctx.drawImage(source,0,0,w,h);ctx.filter='none';
   // Blend a controlled pigment overlay so the effect works even where canvas.filter is unsupported.
-  const overlays={Gloss:['#ed83b9',.11],Dream:['#e6cbff',.15],Editorial:['#5780b0',.05],Sunset:['#ef9864',.13],Vintage:['#c99a70',.17]};
+  const overlays={Gloss:['#ed83b9',.11],Dream:['#e6cbff',.15],Editorial:['#5780b0',.05],Sunset:['#ef9864',.13],Vintage:['#c99a70',.17],'Rose haze':['#efb7c9',.10],'Golden hour':['#eab97f',.09],'Soft film':['#ddd0c3',.08],Frost:['#9fbad0',.07]};
   if(overlays[style.filter]){const [hex,a]=overlays[style.filter];ctx.fillStyle=hex;ctx.globalAlpha=a;ctx.fillRect(0,0,w,h);ctx.globalAlpha=1;}
-  if(style.filter==='Noir' && !('filter' in ctx)){const d=ctx.getImageData(0,0,w,h);for(let i=0;i<d.data.length;i+=4){const y=.2126*d.data[i]+.7152*d.data[i+1]+.0722*d.data[i+2];d.data[i]=d.data[i+1]=d.data[i+2]=y;}ctx.putImageData(d,0,0);}
+  if((style.filter==='Noir'||style.filter==='Ink') && !('filter' in ctx)){const d=ctx.getImageData(0,0,w,h);for(let i=0;i<d.data.length;i+=4){const y=.2126*d.data[i]+.7152*d.data[i+1]+.0722*d.data[i+2];d.data[i]=d.data[i+1]=d.data[i+2]=y;}ctx.putImageData(d,0,0);}
   if(style.effect==='Vignette'||style.effect==='Soft glow'){
    const g=ctx.createRadialGradient(w*.5,h*.43,Math.min(w,h)*.11,w*.5,h*.43,h*.65);
    g.addColorStop(0,style.effect==='Soft glow'?'#fff9ed32':'#0000');g.addColorStop(1,style.effect==='Soft glow'?'#ffb4d647':'#2a10388c');ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
@@ -642,6 +643,10 @@ function composite(canvas,source,style){
   }
   if(style.effect==='Film grain'){
     ctx.globalAlpha=.16;for(let i=0;i<950;i++){const x=((Math.sin(i*91.5)*3311)%1+1)%1*w,y=((Math.sin(i*57.9)*6679)%1+1)%1*h;ctx.fillStyle=i%2?'#fff':'#30232c';ctx.fillRect(x,y,Math.max(1,w/450),Math.max(1,w/450));}ctx.globalAlpha=1;
+  }
+  if(validGrade(style.grade)){
+    const base=document.createElement('canvas');base.width=w;base.height=h;const original=base.getContext('2d',{willReadFrequently:true});original.drawImage(source,0,0,w,h);
+    const image=ctx.getImageData(0,0,w,h);gradePixels(image.data,original.getImageData(0,0,w,h).data,w,h,style.grade);ctx.putImageData(image,0,0);
   }
  }finally{ctx.restore();}
 }

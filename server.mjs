@@ -28,6 +28,7 @@ const files = new Map([
   ['/creations.js', ['creations.js', 'text/javascript']],
   ['/briefs.js', ['briefs.js', 'text/javascript']],
   ['/studio.js', ['studio.js', 'text/javascript']],
+  ['/photo-grade.js', ['photo-grade.js', 'text/javascript']],
   ['/pets.js', ['pets.js', 'text/javascript']],
   ['/safe-content.js', ['safe-content.js', 'text/javascript']],
   ['/render3d.js', ['render3d.js', 'text/javascript']],

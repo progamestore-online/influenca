@@ -12,6 +12,7 @@ import {createProductThumbnails} from './product-thumbs.js';
 import {directControl,lookChoiceButtons,updateLookChoices} from './profile-palette.js';
 import {installPageZoomGuard} from './app-gestures.js';
 import {defaultPetCapture,petCanSitOnLap,petChoices,petPoses,petPositions} from './pets.js';
+import {defaultGrade,gradeKeys} from './photo-grade.js';
 installPageZoomGuard(document);
 
 const main = document.querySelector('#main');
@@ -80,7 +81,7 @@ const icons = {
 };
 const icon = name => '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
-const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['outfits', 'Outfits'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
+const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['outfits', 'Wardrobe'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
 const lookLabels = { bodyStyle:'Body style',proportionStyle:'Proportions',faceModel:'Face model',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',lowerLashStyle:'Lower lash style',lowerLashColor:'Lower lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',eyeShadow:'Eyeshadow',eyeLiner:'Eyeliner style',eyeLinerColor:'Eyeliner color',lowerLiner:'Lower liner',lowerLinerColor:'Lower liner color',lipFinish:'Lip finish',lipLiner:'Lip outline',lipLinerColor:'Lip outline color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails',nailColor:'Nail color',nailShape:'Nail shape',nailFinish:'Nail finish', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint',earringColor:'Earring color',necklaceColor:'Necklace color', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
@@ -113,11 +114,12 @@ const venueThumbs=createProductThumbnails({
 const ownVenue=()=>catalog().venues.find(v=>v.mine);
 const selectOptions=(list,value)=>list.map((label,index)=>`<option value="${index}" ${value===index?'selected':''}>${esc(Array.isArray(label)?t(label[0]):t(label))}</option>`).join('');
 
-let editorMode = 'Wardrobe', wardrobeGroup = 'Outfit';
+let editorMode = 'Character', wardrobeGroup = 'Body';
 const lastEditorGroup = {Character:'Body', Beauty:'Hair', Wardrobe:'Outfit'};
 const advancedControls = new Map(), openFineTuning = new Set();
 
 async function selectEditorGroup(group) {
+  if(group==='My looks'){await navigate('outfits');return;}
   const library = group === 'My looks';
   const shop = group === 'Shop';
   if (library || shop) editorMode = 'Wardrobe';
@@ -136,6 +138,9 @@ async function selectEditorGroup(group) {
 }
 let outfitLibrary=[],outfitsOnline=false,outfitsLoaded=false,outfitOwner;
 let outfitSelectMode=false,outfitSelected=new Set(),outfitBusy=false,outfitLoadVersion=0;
+let wardrobeDraft,wardrobeView='My outfits',wardrobeCategory='Outfit',wardrobeZoom=1,wardrobeSearch='';
+const wardrobeBrandItems=()=>catalog().wardrobeItems??[];
+function retainDraftTags(){if(wardrobeDraft){const before=wardrobeDraft.tags.length;wardrobeDraft.tags=wardrobeDraft.tags.filter(tag=>{const item=wardrobeBrandItems().find(i=>i.id===tag.id&&i.slot===tag.slot);return item&&Object.entries(item.design).every(([key,value])=>wardrobeDraft.look[key]===value);});if(wardrobeDraft.tags.length<before){wardrobeDraft.removedTags=true;const notice=main.querySelector('[data-draft-tag-notice]');if(notice)notice.hidden=false;}}}
 const outfitThumbCache=new Map();let outfitThumbGeneration=0,outfitThumbObserver;
 function paintOutfitThumbnails(){
  const generation=++outfitThumbGeneration;outfitThumbObserver?.disconnect();const queue=[];let scheduled=false;
@@ -204,7 +209,7 @@ async function refresh() {
   if (version !== refreshVersion) return;
   state = next;
   if(page==='studio')petProfile=next.petProfile??{pet:null,revision:0};
-  if(outfitOwner&&outfitOwner!==state.me.id){outfitLoadVersion++;outfitLibrary=[];outfitSelected.clear();outfitsLoaded=false;outfitsOnline=false;outfitOwner=undefined;}
+  if(outfitOwner&&outfitOwner!==state.me.id){outfitLoadVersion++;outfitLibrary=[];outfitSelected.clear();outfitsLoaded=false;outfitsOnline=false;outfitOwner=undefined;wardrobeDraft=undefined;}
   if(page==='brand'){
     const brand=profileId?brandById(profileId):ownBrand();
     if(brand){const params=new URLSearchParams({brand:brand.id,page:String(brandPage),limit:'12',category:brandFilter,sort:brandSort,retired:String(showRetired)});const result=await api('brand-items?'+params);if(version!==refreshVersion)return;brandPageData=result;brand.items=result.items;}
@@ -216,6 +221,7 @@ window.addEventListener('online',()=>{if(page==='outfits')void loadOutfits().the
 
 async function navigate(target, profile) {
   if (recording) return;
+  if(page==='outfits'&&target!=='outfits'&&wardrobeDraft){if(!confirm('Discard your unsaved outfit draft?'))return;wardrobeDraft=undefined;}
   if(target==='studio'){includePet=false;petCapture={...defaultPetCapture};}
   if(target!=='profile'){tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
   else if(!profile||profile===state?.me?.id){profileEditing=true;profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};profileControlsVisible=true;}
@@ -569,10 +575,25 @@ function showOutfit(id){
 }
 function renderOutfits(){
  const disabled=outfitsOnline?'':'disabled';
- const cards=outfitLibrary.map(item=>`<article class="outfit-card">${outfitSelectMode?`<label class="outfit-select"><input type="checkbox" data-outfit-select="${esc(item.id)}" ${outfitSelected.has(item.id)?'checked':''}> Select ${esc(item.name)}</label>`:''}<button class="outfit-thumb" data-action="preview-outfit" data-id="${esc(item.id)}" aria-label="Preview ${esc(item.name)}"><canvas data-outfit-thumb="${esc(item.id)}" width="120" height="150" aria-hidden="true"></canvas></button><strong>${esc(item.name)}</strong><small>${(item.preview?.tags??[]).map(tag=>esc(tag.slot)).join(', ')}</small><div class="outfit-actions"><button data-action="edit-outfit-name" data-id="${esc(item.id)}" ${disabled}>Edit name</button><button data-action="duplicate-outfit" data-id="${esc(item.id)}" ${disabled}>Duplicate</button><button data-action="preview-outfit" data-id="${esc(item.id)}">Apply</button><button data-action="remove-outfit" data-id="${esc(item.id)}" ${disabled}>Remove</button></div></article>`).join('');
- main.innerHTML=`<section class="outfit-library"><h1>Outfits</h1><p>${outfitsLoaded?(outfitsOnline?`${outfitLibrary.length} outfits saved`:"Offline. Reconnect to make changes."):'Loading your looks...'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${disabled}>Save current look</button><button class="secondary" data-action="reload-outfits">Refresh</button><button class="secondary" data-action="select-outfits" aria-pressed="${outfitSelectMode}">${outfitSelectMode?'Done selecting':'Select'}</button>${outfitSelectMode?`<button class="secondary" data-action="remove-selected-outfits" ${outfitSelected.size&&outfitsOnline?'':'disabled'}>Delete selected (${outfitSelected.size})</button>`:''}</div><div class="outfit-grid">${cards|| (outfitsLoaded?'<p>No saved looks yet.</p>':'')}</div></section>`;
+ if(wardrobeDraft){renderWardrobeDraft();return;}
+ const cards=outfitLibrary.map(item=>`<article class="outfit-card">${outfitSelectMode?`<label class="outfit-select"><input type="checkbox" data-outfit-select="${esc(item.id)}" ${outfitSelected.has(item.id)?'checked':''}> Select ${esc(item.name)}</label>`:''}<button class="outfit-thumb" data-action="preview-outfit" data-id="${esc(item.id)}" aria-label="Preview ${esc(item.name)}"><canvas data-outfit-thumb="${esc(item.id)}" width="120" height="150" aria-hidden="true"></canvas></button><strong>${esc(item.name)}</strong><small>${(item.preview?.tags??[]).map(tag=>esc(tag.slot)).join(', ')}</small><div class="outfit-actions"><button data-action="edit-outfit-name" data-id="${esc(item.id)}" ${disabled}>Edit name</button><button data-action="duplicate-outfit" data-id="${esc(item.id)}" ${disabled}>Duplicate</button><button data-action="preview-outfit" data-id="${esc(item.id)}">Full look…</button><button data-action="remove-outfit" data-id="${esc(item.id)}" ${disabled}>Remove</button></div></article>`).join('');
+ const items=Object.keys(editorModes.Wardrobe).flatMap(group=>editorControls('Wardrobe',group)).filter((key,index,all)=>clothes[key]&&all.indexOf(key)===index&&['top','bottom','shoes','bag','glasses','earrings','necklace','accessory','phone','extra'].includes(key)).map(key=>{const matches=clothes[key].map(([name,color],index)=>owned(key,index)&&t(name).toLowerCase().includes(wardrobeSearch.toLowerCase())?`<span><i style="--swatch:${esc(color)}"></i>${esc(t(name))}</span>`:'').join('');const brands=wardrobeBrandItems().filter(item=>item.slot===key&&item.name.toLowerCase().includes(wardrobeSearch.toLowerCase())).map(item=>`<span>${esc(item.name)} · ${esc(item.brandName)}</span>`).join('');return matches||brands?`<details open><summary>${esc(t(controlLabel(key)))}</summary><div class="outfits shop-grid">${matches}${brands}</div></details>`:'';}).join('');
+ main.innerHTML=`<section class="outfit-library"><h1>Wardrobe</h1><div class="outfit-toolbar"><button data-action="wardrobe-view" data-id="My items" aria-pressed="${wardrobeView==='My items'}">My items</button><button data-action="wardrobe-view" data-id="My outfits" aria-pressed="${wardrobeView==='My outfits'}">My outfits</button><button class="primary" data-action="create-wardrobe-draft" ${disabled}>Create outfit</button><button data-action="wardrobe-shop">Shop</button></div>${wardrobeView==='My items'?`<label>Search items <input type="search" data-wardrobe-search value="${esc(wardrobeSearch)}"></label>${items||'<p>No matching items.</p>'}`:`<p>${outfitsLoaded?(outfitsOnline?`${outfitLibrary.length} outfits saved`:"Offline. Reconnect to make changes."):'Loading your looks...'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${disabled}>Save current look</button><button class="secondary" data-action="reload-outfits">Refresh</button><button class="secondary" data-action="select-outfits" aria-pressed="${outfitSelectMode}">${outfitSelectMode?'Done selecting':'Select'}</button>${outfitSelectMode?`<button class="secondary" data-action="remove-selected-outfits" ${outfitSelected.size&&outfitsOnline?'':'disabled'}>Delete selected (${outfitSelected.size})</button>`:''}</div><div class="outfit-grid">${cards|| (outfitsLoaded?'<p>No saved looks yet.</p>':'')}</div>`}</section>`;
+ const legacy=localLooks().slice(0,6).filter(Boolean).length;
+ if(wardrobeView==='My outfits'&&legacy)main.querySelector('[data-action=reload-outfits]').insertAdjacentHTML('beforebegin',`<button data-action="import-outfits" ${disabled}>Import ${legacy} device looks</button>`);
+ for(const card of main.querySelectorAll('.outfit-card')){const id=card.querySelector('[data-id]').dataset.id;const actions=card.querySelector('.outfit-actions');actions.insertAdjacentHTML('afterbegin',`<button data-action="edit-wardrobe-draft" data-id="${esc(id)}" ${disabled}>Edit outfit</button><button data-action="wear-outfit" data-id="${esc(id)}" ${disabled}>Wear outfit</button><button data-action="post-outfit" data-id="${esc(id)}" ${disabled}>Post this outfit</button>`);}
  localize(main);paintOutfitThumbnails();
 }
+function renderWardrobeDraft(){
+ const keys=editorControls('Wardrobe',wardrobeCategory);
+ main.innerHTML=`<section class="outfit-library"><h1>${wardrobeDraft.id?'Edit outfit':'Create outfit'}</h1><p>Changes stay private until saved. Your current look is unchanged.</p><canvas id="wardrobe-draft-preview" class="preview" width="360" height="450" aria-label="Outfit draft preview"></canvas><div class="outfit-toolbar"><button data-action="wardrobe-zoom-out">Zoom out</button><button data-action="wardrobe-zoom-in">Zoom in</button></div><label>Category <select data-draft-category>${Object.keys(editorModes.Wardrobe).map(group=>`<option ${group===wardrobeCategory?'selected':''}>${esc(group)}</option>`).join('')}</select></label><div class="shape-sliders">${keys.map(key=>Object.hasOwn(shapeControls,key)?`<label>${esc(t(controlLabel(key)))} <input type="range" min="0" max="20" step="1" data-draft-key="${key}" value="${wardrobeDraft.look[key]}"></label>`:clothes[key]?`<label>${esc(t(controlLabel(key)))} <select data-draft-key="${key}">${clothes[key].map(([name],index)=>owned(key,index)?`<option value="${index}" ${wardrobeDraft.look[key]===index?'selected':''}>${esc(t(name))}</option>`:'').join('')}</select></label>`:'').join('')}</div><label>Name <select data-draft-name>${['My look','Everyday','Editorial','Party','Dreamy','Sporty'].map(name=>`<option ${name===wardrobeDraft.name?'selected':''}>${esc(name)}</option>`).join('')}</select></label><div class="outfit-toolbar"><button class="primary" data-action="save-wardrobe-draft">Save</button><button data-action="cancel-wardrobe-draft">Cancel</button></div></section>`;
+ const options=wardrobeBrandItems().filter(item=>keys.includes(item.slot));
+ main.querySelector('.shape-sliders').insertAdjacentHTML('beforebegin',`<p data-draft-tag-notice ${wardrobeDraft.removedTags?'':'hidden'}>A brand tag was removed because its item no longer matches this draft or is no longer owned.</p>`);
+ if(options.length)main.querySelector('.shape-sliders').insertAdjacentHTML('beforeend',`<label>Owned brand item <select data-draft-brand><option value="">Choose an item</option>${options.map(item=>`<option value="${esc(item.id)}">${esc(item.name)} · ${esc(item.brandName)}</option>`).join('')}</select></label>`);
+ if(wardrobeDraft.id)main.querySelector('.outfit-toolbar:last-child').insertAdjacentHTML('beforeend','<button data-action="save-wardrobe-copy">Save as new</button>');
+ drawWardrobeDraft();localize(main);
+}
+function drawWardrobeDraft(){const canvas=main.querySelector('#wardrobe-draft-preview');if(canvas&&wardrobeDraft)drawPhoto(canvas,{...wardrobeDraft.look,scene:0,car:0},0,defaultShot,{profileFocus:'full',profileZoom:wardrobeZoom});}
 function tryOnItem(key,index){
   if(owned(key,index))return false;
   tryItem={key,index};editorMode='Wardrobe';wardrobeGroup='Shop';renderProfile();return true;
@@ -615,11 +636,11 @@ function profileStyling(){
  <div class="look-stage-tools"><button class="editor-pill" data-action="rotate">Rotate</button><label class="view-picker"><select data-profile-framing aria-label="Character view">${[['auto','Auto zoom'],['full','Full body'],['face','Close-up'],['hair','Hair'],['upper','Upper body'],['shoes','Shoes'],['bag','Bag'],['hands','Hands']].map(([value,label])=>`<option value="${value}" ${profileFraming===value?'selected':''}>${t(label)}</option>`).join('')}</select></label><button class="editor-pill" data-action="profile-toggle-controls" aria-pressed="${!profileControlsVisible}">${profileControlsVisible?'Hide controls':'Show controls'}</button></div></div>
  <div class="look-control-panel" ${profileControlsVisible?'':'hidden'}>
  <div class="look-control-heading">
-  <div class="editor-modes" role="group" aria-label="${t('Editing mode')}">${Object.keys(editorModes).map(mode=>`<button type="button" class="editor-pill" data-action="editor-mode" data-id="${mode}" aria-pressed="${editorMode===mode}">${t(mode)}</button>`).join('')}</div>
+  <div class="editor-modes" role="group" aria-label="${t('Editing mode')}">${['Character','Beauty'].map(mode=>`<button type="button" class="editor-pill" data-action="editor-mode" data-id="${mode}" aria-pressed="${editorMode===mode}">${t(mode)}</button>`).join('')}</div>
   <label class="editor-subgroup"><span class="sr-only">${t('Editing category')}</span><select data-wardrobe-group>${subgroups.includes(wardrobeGroup)?'':`<option value="" selected disabled>${esc(t(wardrobeGroup))}</option>`}${subgroups.map(group=>`<option value="${esc(group)}" ${wardrobeGroup===group?'selected':''}>${esc(t(group))}</option>`).join('')}</select></label>
  </div>
  <div class="look-control-content">${panel}</div>
- <div class="look-quick-actions">${more}${editorMode==='Wardrobe'?`<button class="editor-pill" data-action="group" data-id="Shop">${t('Shop')}</button><button class="editor-pill" data-action="group" data-id="My looks">${t('My looks')}</button>`:''}</div></div></section>`;
+ <div class="look-quick-actions">${more}<button class="editor-pill" data-action="group" data-id="Shop">${t('Shop')}</button><button class="editor-pill" data-action="group" data-id="My looks">${t('Wardrobe')}</button></div></div></section>`;
 
 }
 function rankedEntries() {
@@ -817,7 +838,17 @@ main.addEventListener('click',event=>{
  const button=event.target.closest('button[data-look-choice]');if(!button||!main.contains(button))return;
  void applyProfileChoice(button.dataset.lookChoice,Number(button.dataset.lookIndex));
 });
+main.addEventListener('input',event=>{
+ if(page!=='outfits'||!wardrobeDraft||!event.target.matches('input[type=range][data-draft-key]'))return;
+ const key=event.target.dataset.draftKey,value=Number(event.target.value);
+ if(Object.hasOwn(shapeControls,key)&&Number.isInteger(value)&&value>=0&&value<=20){wardrobeDraft.look[key]=value;retainDraftTags();drawWardrobeDraft();}
+});
 main.addEventListener('change', async event => {
+  if(page==='outfits'&&event.target.matches('[data-wardrobe-search]')){wardrobeSearch=event.target.value;renderOutfits();return;}
+  if(page==='outfits'&&wardrobeDraft&&event.target.matches('[data-draft-category]')){wardrobeCategory=event.target.value;renderWardrobeDraft();return;}
+  if(page==='outfits'&&wardrobeDraft&&event.target.matches('[data-draft-name]')){wardrobeDraft.name=event.target.value;return;}
+  if(page==='outfits'&&wardrobeDraft&&event.target.matches('[data-draft-brand]')){const item=wardrobeBrandItems().find(i=>i.id===event.target.value);if(item){Object.assign(wardrobeDraft.look,item.design);retainDraftTags();wardrobeDraft.tags=wardrobeDraft.tags.filter(tag=>tag.slot!==item.slot);wardrobeDraft.tags.push({id:item.id,slot:item.slot});renderWardrobeDraft();}return;}
+  if(page==='outfits'&&wardrobeDraft&&event.target.matches('[data-draft-key]')){const key=event.target.dataset.draftKey,value=Number(event.target.value);if((clothes[key]?.[value]&&owned(key,value))||(Object.hasOwn(shapeControls,key)&&Number.isInteger(value)&&value>=0&&value<=20)){wardrobeDraft.look[key]=value;retainDraftTags();drawWardrobeDraft();}return;}
   if(page==='outfits'&&event.target.matches('[data-outfit-select]')){if(event.target.checked)outfitSelected.add(event.target.dataset.outfitSelect);else outfitSelected.delete(event.target.dataset.outfitSelect);const remove=main.querySelector('[data-action=remove-selected-outfits]');if(remove){remove.textContent=`Delete selected (${outfitSelected.size})`;remove.disabled=!outfitSelected.size||!outfitsOnline;}return;}
   if(event.target.matches('[data-brand-sort]')){brandSort=event.target.value;brandPage=1;await refresh();return;}
   if(event.target.matches('select'))releaseTouchSelect(event.target);
@@ -888,6 +919,36 @@ function modal(title, contents) {
   if (!dialog.open) dialog.showModal();
   queueMicrotask(paintAvatars);
 }
+
+let outfitWizardStage='Shoot',outfitWizardTab='Filter',outfitWizardAdjustment='brightness';
+function renderOutfitWizard(){
+ if(!draft?.outfitId)return;
+ const stage=outfitWizardStage,grade=draft.style.grade;
+ const options=(list,value)=>list.map((label,index)=>`<option value="${index}" ${index===value?'selected':''}>${esc(label)}</option>`).join('');
+ const controls=stage==='Shoot'?`<div class="wizard-controls"><label>Type <select data-wizard-kind><option value="photo" ${draft.kind==='photo'?'selected':''}>Photo</option><option value="clip" ${draft.kind==='clip'?'selected':''}>Clip</option></select></label><label>Pose <select data-wizard-shot="pose">${options(shots.pose,draft.shot.pose)}</select></label><label>Framing <select data-wizard-shot="frame">${options(shots.frame,draft.shot.frame)}</select></label><label>Venue <select data-wizard-venue><option value="">No venue</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${v.id===draft.venue?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>${draft.petProfile?.pet?`<label><input type="checkbox" data-wizard-pet ${draft.petRevision?'checked':''}> Include pet</label>`:''}</div>`:
+ stage==='Edit'?`<div class="outfit-toolbar"><button data-action="wizard-tab" data-id="Filter" aria-pressed="${outfitWizardTab==='Filter'}">Filter</button><button data-action="wizard-tab" data-id="Adjust" aria-pressed="${outfitWizardTab==='Adjust'}">Adjust</button><button data-action="wizard-reset">Reset</button><button type="button" data-wizard-before>Hold for original</button></div>${outfitWizardTab==='Filter'?`<div class="filter-strip wizard-filters">${photoFilters.map((name,index)=>`<button data-action="wizard-filter" data-id="${esc(name)}" aria-pressed="${name===draft.style.filter}"><canvas data-wizard-thumb="${index}" width="90" height="112" aria-hidden="true"></canvas><span>${esc(name)}</span></button>`).join('')}</div><label>Intensity <input type="range" min="0" max="100" step="1" data-wizard-grade="intensity" value="${grade.intensity}"></label>`:`<label>Adjustment <select data-wizard-adjustment>${gradeKeys.filter(k=>k!=='intensity').map(key=>`<option value="${key}" ${outfitWizardAdjustment===key?'selected':''}>${esc(key)}${grade[key]?' •':''}</option>`).join('')}</select></label><label>${esc(outfitWizardAdjustment)} <input type="range" min="-100" max="100" step="1" data-wizard-grade="${outfitWizardAdjustment}" value="${grade[outfitWizardAdjustment]}"></label>`}`:
+ `<form data-submit="publish"><label>Caption <select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>${draft.outfitTags?.length?'<label><input type="checkbox" name="tagItems" checked> Tag brand items</label>':''}<p class="muted">${esc(draft.venue?venueById(draft.venue)?.name??'Venue':clothes.scene[draft.look.scene][0])}</p><button class="primary" type="submit" value="post">Post</button>${draft.brief?'<button class="secondary" type="submit" value="brief">Enter brief</button>':''}</form>`;
+ modal(`${stage} · ${draft.outfitName}`,`<p class="muted">Shoot / Edit / Share</p><canvas id="wizard-preview" class="preview recipe-preview" width="720" height="896" aria-label="Post preview"></canvas>${controls}<div class="outfit-toolbar">${stage!=='Shoot'?'<button data-action="wizard-back">Back</button>':''}${stage!=='Share'?`<button class="primary" data-action="wizard-next">${stage==='Shoot'?'Capture':'Next'}</button>`:''}</div>`);
+ drawWizardPreview();
+ if(stage==='Edit'&&outfitWizardTab==='Filter')for(const canvas of dialog.querySelectorAll('[data-wizard-thumb]')){const style={...draft.style,filter:photoFilters[Number(canvas.dataset.wizardThumb)]};drawPhoto(canvas,draft.look,0,draft.shot,style);}
+}
+function drawWizardPreview(before=false){if(!draft?.outfitId)return;const canvas=dialog.querySelector('#wizard-preview');if(canvas)drawPhoto(canvas,draft.look,0,draft.shot,before?{...draft.style,filter:'Original',grade:{version:1,...defaultGrade}}:draft.style);}
+dialog.addEventListener('input',event=>{
+ if(!draft?.outfitId)return;
+ const key=event.target.dataset.wizardGrade;
+ if(gradeKeys.includes(key)){draft.style.grade[key]=Number(event.target.value);drawWizardPreview();}
+});
+dialog.addEventListener('change',event=>{
+ if(!draft?.outfitId)return;
+ const el=event.target;
+ if(el.matches('[data-wizard-adjustment]')){outfitWizardAdjustment=el.value;renderOutfitWizard();return;}
+ if(el.matches('[data-wizard-kind]')){draft.kind=el.value;renderOutfitWizard();return;}
+ if(el.matches('[data-wizard-shot]')){draft.shot[el.dataset.wizardShot]=Number(el.value);drawWizardPreview();return;}
+ if(el.matches('[data-wizard-venue]')){const venue=venueById(el.value);draft.venue=venue?.id;delete draft.style.venue;delete draft.style.venueAsset;if(venue?.asset)draft.style.venueAsset=venue.asset;else if(venue)draft.style.venue=venue.design;drawWizardPreview();return;}
+ if(el.matches('[data-wizard-pet]')){if(el.checked&&draft.petProfile?.pet){draft.petRevision=draft.petProfile.revision;draft.style.pet=draft.petProfile.pet;draft.style.petCapture={...defaultPetCapture};}else{delete draft.petRevision;delete draft.style.pet;delete draft.style.petCapture;}drawWizardPreview();}
+});
+dialog.addEventListener('pointerdown',event=>{if(event.target.matches('[data-wizard-before]'))drawWizardPreview(true);});
+for(const type of ['pointerup','pointercancel','pointerleave'])dialog.addEventListener(type,event=>{if(event.target.matches('[data-wizard-before]'))drawWizardPreview();},true);
 
 function showPetEditor(){
  const pet=petProfile.pet??{species:'Dog',breed:'Shiba',name:'Mochi',coat:'Cream',pattern:'Solid',size:'Small',accessory:'None'};
@@ -1087,6 +1148,22 @@ document.addEventListener('click', async event => {
       case 'effect': if (page==='studio' && photoEffects.includes(id)) { photoStyle.effect=id; renderStudio(); main.querySelector('[data-action=effect][aria-pressed=true]')?.focus(); } break;
       case 'rotate': profileTurn+=Math.PI/2;drawProfileAvatar();break;
       case 'cancel-try': tryItem=undefined;renderProfile();break;
+      case 'wardrobe-view': wardrobeView=id;renderOutfits();break;
+      case 'post-outfit': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const owner=state.me.id;outfitBusy=true;try{const petState=await api('state?page=studio');if(page!=='outfits'||state.me.id!==owner)break;draft={outfitId:item.id,outfitRevision:item.revision,outfitName:item.name,outfitTags:item.preview?.tags??[],kind:'photo',requestId:crypto.randomUUID(),look:{...item.look},shot:{...defaultShot,manual:neutralPose(),turn:0},style:{filter:'Original',effect:'None',light:'Editorial',grade:{version:1,...defaultGrade}},petProfile:petState.petProfile};outfitWizardStage='Shoot';outfitWizardTab='Filter';renderOutfitWizard();}finally{outfitBusy=false;}break;}
+      case 'wizard-next': if(draft?.outfitId){if(outfitWizardStage==='Shoot'){draft.brief=!state.entered&&scoreBrief(state.brief,draft.look,draft.shot,Boolean(draft.venue),draft.style)>0?state.brief.id:undefined;outfitWizardStage=draft.kind==='clip'?'Share':'Edit';}else outfitWizardStage='Share';renderOutfitWizard();}break;
+      case 'wizard-back': if(draft?.outfitId){outfitWizardStage=outfitWizardStage==='Share'?(draft.kind==='clip'?'Shoot':'Edit'):'Shoot';renderOutfitWizard();}break;
+      case 'wizard-tab': outfitWizardTab=id;renderOutfitWizard();break;
+      case 'wizard-filter': if(draft?.outfitId&&photoFilters.includes(id)){draft.style.filter=id;renderOutfitWizard();}break;
+      case 'wizard-reset': if(draft?.outfitId){draft.style.filter='Original';draft.style.grade={version:1,...defaultGrade};renderOutfitWizard();}break;
+      case 'wardrobe-shop': await navigate('profile');await selectEditorGroup('Shop');break;
+      case 'create-wardrobe-draft': wardrobeDraft={owner:state.me.id,name:'My look',look:{...look},revision:0,tags:catalog().worn.filter(item=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===item.id)).map(({id,slot})=>({id,slot}))};wardrobeZoom=1;renderOutfits();break;
+      case 'edit-wardrobe-draft': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const fashion=new Set([...Object.values(designSlots).flat(),'accessory','phone','extra','headwear']);const next={...look};for(const key of fashion)if(Object.hasOwn(next,key))next[key]=item.look[key]??defaultLook[key];wardrobeDraft={owner:state.me.id,id:item.id,name:item.name,look:next,revision:item.revision,tags:(item.preview?.tags??[]).map(tag=>({...tag}))};retainDraftTags();wardrobeZoom=1;renderOutfits();break;}
+      case 'wardrobe-zoom-in': wardrobeZoom=Math.min(2.6,wardrobeZoom+.2);drawWardrobeDraft();break;
+      case 'wardrobe-zoom-out': wardrobeZoom=Math.max(.65,wardrobeZoom-.2);drawWardrobeDraft();break;
+      case 'cancel-wardrobe-draft': wardrobeDraft=undefined;renderOutfits();break;
+      case 'save-wardrobe-copy':
+      case 'save-wardrobe-draft': {if(!wardrobeDraft||wardrobeDraft.owner!==state.me.id||!outfitsOnline)break;const saved=wardrobeDraft,copy=action==='save-wardrobe-copy';outfitBusy=true;try{await write('outfits',{id:copy?crypto.randomUUID():(saved.id??crypto.randomUUID()),name:saved.name,look:saved.look,revision:copy?0:saved.revision,tags:saved.tags,...(copy&&saved.id?{baseId:saved.id,baseRevision:saved.revision}:{})});wardrobeDraft=undefined;await loadOutfits();if(page==='outfits')renderOutfits();announce('Outfit saved.');}finally{outfitBusy=false;}break;}
+      case 'wear-outfit': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;outfitBusy=true;try{await write('outfits/wear',{id,revision:item.revision,expectedLook:look});await refresh();announce('Outfit worn.');}finally{outfitBusy=false;}break;}
       case 'select-outfits': outfitSelectMode=!outfitSelectMode;outfitSelected.clear();renderOutfits();break;
       case 'edit-outfit-name': {const item=outfitLibrary.find(o=>o.id===id);if(page!=='outfits'||!item||!outfitsOnline)break;modal('Edit outfit name',`<label>Name <select id="outfit-name">${['My look','Everyday','Editorial','Party','Dreamy','Sporty'].map(name=>`<option ${name===item.name?'selected':''}>${esc(name)}</option>`).join('')}</select></label><button class="primary" data-action="save-outfit-name" data-id="${esc(id)}" data-revision="${item.revision}">Save</button><button class="secondary" data-action="close">Discard</button>`);break;}
       case 'save-outfit-name': {const item=outfitLibrary.find(o=>o.id===id);if(page!=='outfits'||!item||!outfitsOnline||outfitBusy)break;outfitBusy=true;try{await write('outfits',{id:item.id,name:dialog.querySelector('#outfit-name').value,look:item.look,revision:Number(button.dataset.revision)});dialog.close();await loadOutfits();renderOutfits();announce('Look saved.');}finally{outfitBusy=false;}break;}
@@ -1095,10 +1172,10 @@ document.addEventListener('click', async event => {
       case 'reload-outfits': if(editorActive()||page==='outfits'){await loadOutfits();if(page==='outfits')renderOutfits();else renderProfile();}break;
       case 'save-outfit': if((editorActive()||page==='outfits')&&outfitsOnline&&!outfitBusy){outfitBusy=true;try{await saveOutfit(look);if(page==='outfits')renderOutfits();else renderProfile();announce('Look saved.');}finally{outfitBusy=false;}}break;
       case 'import-outfits': {
-        if(!editorActive()||!outfitsOnline)break;
+        if((!editorActive()&&page!=='outfits')||!outfitsOnline)break;
         const entries=localLooks().slice(0,6).filter(Boolean);let failed=0;
-        for(const saved of entries){try{await saveOutfit(saved,{import:true});}catch{failed++;}}
-        renderProfile();announce(failed?`${failed} device looks could not be imported. They remain on this device.`:'Device looks imported.');break;
+        outfitBusy=true;try{for(const saved of entries){try{await saveOutfit(saved,{import:true});}catch{failed++;}}}finally{outfitBusy=false;}
+        if(page==='outfits')renderOutfits();else renderProfile();announce(failed?`${failed} device looks could not be imported. They remain on this device.`:'Device looks imported.');break;
       }
       case 'preview-outfit': if(editorActive()||page==='outfits')showOutfit(id);break;
       case 'duplicate-outfit': {
@@ -1202,7 +1279,7 @@ dialog.addEventListener('submit', async event => {
   try {
     if (form.dataset.submit === 'publish') {
       if(!draft)throw new Error('Take another picture.');
-      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.petRevision?{petRevision:draft.petRevision,petCapture:draft.style.petCapture}:{}),...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
+      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.outfitId?{outfitId:draft.outfitId,outfitRevision:draft.outfitRevision}:{}),...(draft.petRevision?{petRevision:draft.petRevision,petCapture:draft.style.petCapture}:{}),...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'&&draft.style.grade?{grade:draft.style.grade}:{}),...(draft.kind==='photo'&&draft.style.finish?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       const result = await write('post', payload);
       dialog.close();
       shootBrief=false;

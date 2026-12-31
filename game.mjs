@@ -7,6 +7,7 @@ import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
 import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit,savedCollectionLimit,designSlots } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
 import {defaultPetCapture,validPet,validPetCapture} from './public/pets.js';
+import {validGrade} from './public/photo-grade.js';
 
 const demoCreators = [
   ['mila', 'milavoss', 'Mila Voss', 'Color theory, city walks and a good coat.', 'Paris', 'The cherry coat made its first appearance in Paris today.', 'cherry.jpg', 128],
@@ -218,11 +219,30 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       .map(row=>({...publicItem(row),brandName:brandName(row.first,row.last)}))
       .filter(item=>Object.entries(item.design).every(([key,value])=>look[key]===value));
   }
+  // Fashion changes must never overwrite a character's anatomy or makeup.
+  const fashionKeys=new Set([...Object.values(designSlots).flat(),'accessory','phone','extra','headwear']);
+  function checkedOutfitTags(player,look,tags){
+    if(!Array.isArray(tags)||tags.length>Object.keys(designSlots).length)fail(400,'Choose owned brand items.');
+    const slots=new Set();
+    return tags.map(tag=>{
+      if(!tag||typeof tag.id!=='string'||typeof tag.slot!=='string'||slots.has(tag.slot))fail(400,'Choose owned brand items.');
+      slots.add(tag.slot);
+      const row=db.prepare(`SELECT i.*,b.first,b.last FROM brand_items i JOIN fashion_brands b ON b.id=i.brand
+        WHERE i.id=? AND i.slot=? AND (b.owner=? OR EXISTS(SELECT 1 FROM collected_brand_items c WHERE c.player=? AND c.item=i.id))`).get(tag.id,tag.slot,player,player);
+      if(!row)fail(403,'This brand item is not in your wardrobe.');
+      const item=publicItem(row);
+      if(Object.entries(item.design).some(([key,value])=>look[key]!==value))fail(400,'A brand item does not match this outfit.');
+      return {...item,brandName:brandName(row.first,row.last)};
+    });
+  }
   function catalogue(player,target,look,selectedVenue){
     const brands=db.prepare('SELECT * FROM fashion_brands ORDER BY (owner=? OR id=?) DESC,created DESC LIMIT 60').all(player,target??'');
     const venues=db.prepare('SELECT * FROM photo_venues ORDER BY (id=?) DESC,(owner=? OR id=?) DESC,created DESC LIMIT 60').all(selectedVenue??'',player,target??'');
     const collected=db.prepare('SELECT i.*,b.first,b.last FROM collected_brand_items c JOIN brand_items i ON i.id=c.item JOIN fashion_brands b ON i.brand=b.id WHERE c.player=? ORDER BY c.created DESC LIMIT ?').all(player,savedCollectionLimit).map(row=>({...publicItem(row),brandName:brandName(row.first,row.last),collected:true}));
-    return {brands:brands.map(row=>({...publicBrand(row,player),items:[],count:db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=? AND retired=0').get(row.id).n})),venues:[...creatorAssets.map(publicCreatorVenue),...venues.map(row=>publicVenue(row,player))].sort((a,b)=>Number(b.id===selectedVenue)-Number(a.id===selectedVenue)),worn:wornItems(player,look),collection:collected};
+    const wardrobeItems=db.prepare(`SELECT DISTINCT i.*,b.first,b.last FROM brand_items i JOIN fashion_brands b ON b.id=i.brand
+      LEFT JOIN collected_brand_items c ON c.item=i.id AND c.player=? WHERE b.owner=? OR c.item IS NOT NULL ORDER BY i.created DESC`).all(player,player)
+      .map(row=>({...publicItem(row),brandName:brandName(row.first,row.last)}));
+    return {brands:brands.map(row=>({...publicBrand(row,player),items:[],count:db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=? AND retired=0').get(row.id).n})),venues:[...creatorAssets.map(publicCreatorVenue),...venues.map(row=>publicVenue(row,player))].sort((a,b)=>Number(b.id===selectedVenue)-Number(a.id===selectedVenue)),worn:wornItems(player,look),collection:collected,wardrobeItems};
   }
   function petProfile(player) {
     const row=db.prepare('SELECT pet,revision FROM player_pets WHERE player=?').get(player);
@@ -340,6 +360,24 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         .map(row=>({...row,look:JSON.parse(row.look),preview:row.preview?JSON.parse(row.preview):null}));
       return json(res,{outfits});
     }
+    if (req.method === 'POST' && action === 'outfits/wear') {
+      const data=await jsonBody(req);
+      const row=db.prepare('SELECT * FROM outfit_library WHERE player=? AND id=?').get(player,typeof data.id==='string'?data.id:'');
+      if(!row)fail(404,'Outfit unavailable.');
+      if(!Number.isInteger(data.revision)||data.revision!==row.revision)fail(409,'This outfit changed on another device. Refresh and try again.');
+      const current={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
+      if(!data.expectedLook||Object.keys(defaultLook).some(key=>data.expectedLook[key]!==current[key]))fail(409,'Your character changed on another device. Refresh and try again.');
+      const saved={...defaultLook,...JSON.parse(row.look)}, next={...current};
+      for(const key of fashionKeys)if(Object.hasOwn(defaultLook,key))next[key]=saved[key];
+      verifyOwned(player,next);
+      const tags=checkedOutfitTags(player,next,JSON.parse(row.preview??'{"tags":[]}').tags??[]);
+      db.transaction(()=>{
+        db.prepare('UPDATE profiles SET look=? WHERE id=?').run(JSON.stringify(next),player);
+        db.prepare('DELETE FROM worn_brand_items WHERE player=?').run(player);
+        for(const item of tags)db.prepare('INSERT INTO worn_brand_items(player,slot,item) VALUES (?,?,?)').run(player,item.slot,item.id);
+      });
+      return json(res,{ok:true});
+    }
     if (req.method === 'POST' && action === 'outfits/apply') {
       const data=await jsonBody(req);
       const row=db.prepare('SELECT * FROM outfit_library WHERE player=? AND id=?').get(player,typeof data.id==='string'?data.id:'');
@@ -349,14 +387,11 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       if(!data.expectedLook||Object.keys(defaultLook).some(key=>data.expectedLook[key]!==current[key]))fail(409,'Your character changed on another device. Refresh and try again.');
       const look=JSON.parse(row.look),tags=JSON.parse(row.preview??'{"tags":[]}').tags??[];
       verifyOwned(player,look);
+      const ownedTags=checkedOutfitTags(player,look,tags);
       db.transaction(()=>{
         db.prepare('UPDATE profiles SET look=? WHERE id=?').run(JSON.stringify(look),player);
         db.prepare('DELETE FROM worn_brand_items WHERE player=?').run(player);
-        for(const tag of tags){
-          const item=db.prepare('SELECT * FROM brand_items WHERE id=? AND slot=?').get(tag.id,tag.slot);
-          if(item&&Object.entries(normalizeDesign(item.slot,JSON.parse(item.design))??JSON.parse(item.design)).every(([key,value])=>look[key]===value))
-            db.prepare('INSERT INTO worn_brand_items(player,slot,item) VALUES (?,?,?)').run(player,item.slot,item.id);
-        }
+        for(const item of ownedTags)db.prepare('INSERT INTO worn_brand_items(player,slot,item) VALUES (?,?,?)').run(player,item.slot,item.id);
       });
       return json(res,{ok:true});
     }
@@ -371,6 +406,10 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       verifyOwned(player,look);
       const old=db.prepare('SELECT revision,preview FROM outfit_library WHERE player=? AND id=?').get(player,data.id);
       if(!Number.isInteger(data.revision)||data.revision!==(old?.revision??0)) fail(409,'This outfit changed on another device. Refresh and try again.');
+      if(data.baseId!==undefined||data.baseRevision!==undefined){
+        const base=db.prepare('SELECT revision FROM outfit_library WHERE player=? AND id=?').get(player,typeof data.baseId==='string'?data.baseId:'');
+        if(!base||!Number.isInteger(data.baseRevision)||base.revision!==data.baseRevision)fail(409,'This outfit changed on another device. Refresh and try again.');
+      }
       const serialized=JSON.stringify(look);
       if(data.import===true){
         const existing=db.prepare('SELECT id,revision FROM outfit_library WHERE player=? AND look=? LIMIT 1').get(player,serialized);
@@ -379,6 +418,18 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       if(!old&&db.prepare('SELECT COUNT(*) AS n FROM outfit_library WHERE player=?').get(player).n>=60) fail(409,'Your outfit library is full.');
       // Preview is a game recipe, never an uploaded image. Brand tags come from the server.
       let preview=old ? old.preview : JSON.stringify({tags:wornItems(player,look).map(({id,slot})=>({id,slot}))});
+      if(data.retainMatchingTags===true){
+        const candidates=old ? JSON.parse(old.preview??'{"tags":[]}').tags??[] : [];
+        const tags=[];
+        for(const candidate of candidates){
+          try{tags.push(...checkedOutfitTags(player,look,[candidate]));}catch(error){if(![400,403].includes(error.status))throw error;}
+        }
+        preview=JSON.stringify({tags:tags.map(({id,slot})=>({id,slot}))});
+      }
+      if(data.tags!==undefined){
+        const tags=checkedOutfitTags(player,look,data.tags);
+        preview=JSON.stringify({tags:tags.map(({id,slot})=>({id,slot}))});
+      }
       if(data.source!==undefined){
         const source=db.prepare('SELECT look,preview,revision FROM outfit_library WHERE player=? AND id=?').get(player,typeof data.source==='string'?data.source:'');
         if(!source||source.revision!==data.sourceRevision||source.look!==serialized)fail(409,'This outfit changed on another device. Refresh and try again.');
@@ -452,7 +503,16 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         look[key]=value;
       }
       verifyOwned(player,look);
-      const saved = {...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
+      let outfitTags;
+      let saved;
+      if(data.outfitId!==undefined||data.outfitRevision!==undefined){
+        if(typeof data.outfitId!=='string'||!Number.isInteger(data.outfitRevision)||data.outfitRevision<1)fail(400,'Choose a saved outfit.');
+        const outfit=db.prepare('SELECT look,preview,revision FROM outfit_library WHERE player=? AND id=?').get(player,data.outfitId);
+        if(!outfit)fail(404,'Outfit unavailable.');
+        if(outfit.revision!==data.outfitRevision)fail(409,'This outfit changed on another device. Refresh and try again.');
+        saved={...defaultLook,...JSON.parse(outfit.look)};
+        outfitTags=checkedOutfitTags(player,saved,JSON.parse(outfit.preview??'{"tags":[]}').tags??[]);
+      }else saved = {...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
       if (Object.keys(defaultLook).some(key=>saved[key]!==look[key])) fail(409,'Your look changed; take another picture.');
       const shot = Object.fromEntries(Object.entries(shots).map(([key,options])=>{
         choose(options,data.shot?.[key]);return [key,data.shot[key]];
@@ -490,6 +550,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       }
       const style = {filter:choose(photoFilters,data.filter),effect:choose(photoEffects,data.effect),light:choose(lightPresets,data.light)};
       if (data.kind!=='photo' && data.kind!=='clip') fail(400,'Choose a photo or clip.');
+      if(data.grade!==undefined){if(data.kind!=='photo'||!validGrade(data.grade))fail(400,'Choose valid photo adjustments.');style.grade={...data.grade};}
       if(data.finish!==undefined){
         if(data.kind!=='photo')fail(400,'Choose a photo for this finish.');
         style.finish=choose(photoFinishes,data.finish);
@@ -512,7 +573,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         }
         style.venue=snapshot.design;
       }
-      const tags=data.tagItems===true?wornItems(player,look).map(({id,brand,name,brandName})=>({id,brand,name,brandName})):[];
+      const tags=data.tagItems===true?(outfitTags??wornItems(player,look)).map(({id,brand,name,brandName})=>({id,brand,name,brandName})):[];
       if(data.petCapture!==undefined&&data.petRevision===undefined)fail(400,'Include a pet to place it in a capture.');
       if(data.petRevision!==undefined){
         const capture=data.petCapture===undefined?defaultPetCapture:data.petCapture;
