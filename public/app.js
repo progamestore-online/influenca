@@ -11,7 +11,7 @@ import {createProfileEdits} from './profile-edits.js';
 import {createProductThumbnails} from './product-thumbs.js';
 import {directControl,lookChoiceButtons,updateLookChoices} from './profile-palette.js';
 import {installPageZoomGuard} from './app-gestures.js';
-import {petChoices} from './pets.js';
+import {defaultPetCapture,petCanSitOnLap,petChoices,petPoses,petPositions} from './pets.js';
 installPageZoomGuard(document);
 
 const main = document.querySelector('#main');
@@ -97,8 +97,8 @@ let discoverTab='Brands',selectedVenue,venueDraft,venueDraftId,designSlot='top',
 let brandPage=1,brandSort='newest',showRetired=false,brandPageData={items:[],total:0,page:1,totalPages:0};
 const catalog=()=>state.creations??{brands:[],venues:[],worn:[]};
 const currentVenue=()=>catalog().venues.find(venue=>venue.id===selectedVenue);
-let petProfile={pet:null,revision:0},includePet=false;
-const venueStyle=()=>({...photoStyle,...(currentVenue()?.asset?{venueAsset:currentVenue().asset}:currentVenue()?{venue:currentVenue().design}:{}),...(includePet&&petProfile.pet?{pet:petProfile.pet}:{})});
+let petProfile={pet:null,revision:0},includePet=false,petCapture={...defaultPetCapture};
+const venueStyle=()=>({...photoStyle,...(currentVenue()?.asset?{venueAsset:currentVenue().asset}:currentVenue()?{venue:currentVenue().design}:{}),...(includePet&&petProfile.pet?{pet:petProfile.pet,petCapture:{...petCapture}}:{})});
 const brandById=id=>catalog().brands.find(b=>b.id===id);
 const itemById=id=>catalog().brands.flatMap(b=>b.items).find(i=>i.id===id)??catalog().collection?.find(i=>i.id===id);
 const productThumbs=createProductThumbnails({lookup:itemById,render:drawBrandProduct});
@@ -201,7 +201,7 @@ async function refresh() {
   const next = await api('state?' + params);
   if (version !== refreshVersion) return;
   state = next;
-  if(page==='studio'){petProfile=await api('pet');if(version!==refreshVersion)return;}
+  if(page==='studio')petProfile=next.petProfile??{pet:null,revision:0};
   if(outfitOwner&&outfitOwner!==state.me.id){outfitLibrary=[];outfitsLoaded=false;outfitsOnline=false;outfitOwner=undefined;}
   if(page==='brand'){
     const brand=profileId?brandById(profileId):ownBrand();
@@ -214,7 +214,7 @@ window.addEventListener('online',()=>{if(editorActive()&&wardrobeGroup==='My loo
 
 async function navigate(target, profile) {
   if (recording) return;
-  if(target==='studio')includePet=false;
+  if(target==='studio'){includePet=false;petCapture={...defaultPetCapture};}
   if(target!=='profile'){tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
   else if(!profile||profile===state?.me?.id){profileEditing=true;profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};profileControlsVisible=true;}
   if(target==='brand'){brandPanel='collection';brandFilter='All';brandPage=1;brandSort='newest';showRetired=false;}
@@ -593,6 +593,20 @@ function renderBrief() {
     </section>`;
 }
 
+function studioPetControls(){
+  if(!petProfile.pet)return '';
+  const lapAllowed=petCanSitOnLap(shot);
+  if(petCapture.position==='lap'&&!lapAllowed)petCapture={...defaultPetCapture};
+  const options=(options,current,include=()=>true)=>Object.entries(options).filter(([value])=>include(value))
+    .map(([value,label])=>`<option value="${value}" ${value===current?'selected':''}>${esc(t(label))}</option>`).join('');
+  return `<label class="studio-pet-toggle"><input type="checkbox" data-include-pet ${includePet?'checked':''}> ${t('Include pet')} · ${esc(petProfile.pet.name)}</label>
+    <fieldset class="studio-pet-settings" data-pet-settings ${includePet?'':'hidden'}>
+      <legend class="sr-only">${t('Pet capture settings')}</legend>
+      <label>${t('Pet position')}<select data-pet-position>${options(petPositions,petCapture.position,value=>value!=='lap'||lapAllowed)}</select></label>
+      <label>${t('Pet pose')}<select data-pet-pose>${options(petPoses,petCapture.pose,value=>petCapture.position!=='lap'||value==='sitting')}</select></label>
+      <small>${t('Framing widens to fit both of you.')}</small>
+    </fieldset>`;
+}
 function renderStudio() {
   look ??= { ...defaultLook, ...state.me.look };
   const matched = matchedBriefCriteria(state.brief, look, shot, Boolean(currentVenue()), photoStyle);
@@ -603,7 +617,7 @@ function renderStudio() {
     <div class="studio-grid">
       <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
-      ${petProfile.pet?`<label><input type="checkbox" data-include-pet ${includePet?'checked':''}> Include ${esc(petProfile.pet.name)} in this capture</label>`:''}
+      ${studioPetControls()}
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
       <label>Venue<select data-venue-select><option value="">${t('No venue')}</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${selectedVenue===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
       <button type="button" class="secondary browse-venues" data-action="browse-venues">${t('Browse locations')}</button>
@@ -646,7 +660,12 @@ main.addEventListener('previewrestored',event=>{
 function queuePreview(callback){if(previewFrame)cancelAnimationFrame(previewFrame);previewFrame=requestAnimationFrame(()=>{previewFrame=0;callback();});}
 main.addEventListener('input',event=>{
  const input=event.target;
- if(page==='studio'&&input.matches('[data-include-pet]')){includePet=input.checked;queuePreview(updateStage);return;}
+ if(page==='studio'&&input.matches('[data-include-pet]')){
+   includePet=input.checked;
+   main.querySelector('[data-pet-settings]').hidden=!includePet;
+   queuePreview(updateStage);
+   return;
+ }
  if(page==='brand'&&Object.hasOwn(shapeControls,input.dataset.designRange)){const key=input.dataset.designRange,value=clampShape(input.value);designDraft[key]=value;input.parentElement.querySelector('output').value=value-10;queuePreview(drawDesign);return;}
  if(editorActive()&&!recording&&(!lookWriting||profileEdits.busy)&&Object.hasOwn(shapeControls,input.dataset.shapeKey)){
    profileEdits.preview(input.dataset.shapeKey,clampShape(input.value));return;
@@ -731,6 +750,18 @@ main.addEventListener('change', async event => {
   if(event.target.matches('select[data-design-slot]')){initDesign(event.target.value);renderBrand();localize(main);return;}
   if(event.target.matches('select[data-design-key]')){designDraft[event.target.dataset.designKey]=Number(event.target.value);drawDesign();return;}
   if(event.target.matches('select[data-venue-key]')){venueDraft[event.target.dataset.venueKey]=Number(event.target.value);drawVenuePreview();return;}
+  if(page==='studio'&&event.target.matches('select[data-pet-position]')){
+    petCapture.position=event.target.value;
+    if(petCapture.position==='lap')petCapture.pose='sitting';
+    renderStudio();
+    restoreSelectFocus(main.querySelector('[data-pet-position]'));
+    return;
+  }
+  if(page==='studio'&&event.target.matches('select[data-pet-pose]')){
+    petCapture.pose=event.target.value;
+    updateStage();
+    return;
+  }
   if(event.target.matches('select[data-venue-select]')){selectedVenue=event.target.value||undefined;renderStudio();return;}
   if(event.target.matches('select[data-language]')){selectLanguage(event.target.value);return;}
   if(event.target.matches('[data-fashion-pose]')){const value=event.target.value,index=Number(value);if(value!==''&&fashionPoses[index]){shot.manual={...neutralPose(),...fashionPoses[index].joints};renderStudio();}return;}
@@ -773,9 +804,18 @@ dialog.addEventListener('change',event=>{
 });
 
 function composer(kind) {
+  if(includePet&&petCapture.position==='lap'&&!petCanSitOnLap(shot,kind)){
+    announce(t('Use a still sitting pose or move the pet beside you.'));
+    return;
+  }
   const brief=shootBrief && !state.entered && scoreBrief(state.brief,look,shot,Boolean(currentVenue()),photoStyle)>0 ? state.brief.id : undefined;
   draft={kind,brief,requestId:crypto.randomUUID(),venue:currentVenue()?.id,...(includePet&&petProfile.pet?{petRevision:petProfile.revision}:{}),look:{...look},shot:{...shot,manual:{...neutralPose(),...shot.manual},...(shot.sequence?{sequence:shot.sequence.map(p=>({...p}))}:{})},style:{...venueStyle(),...(kind==='photo'?{finish:photoFinishes[1]}:{})}};includePet=false;
-  const petToggle=main.querySelector('[data-include-pet]');if(petToggle)petToggle.checked=false;
+  const petToggle=main.querySelector('[data-include-pet]');
+  if(petToggle){
+    petToggle.checked=false;
+    main.querySelector('[data-pet-settings]').hidden=true;
+    queuePreview(updateStage);
+  }
   modal('New game post', `<canvas class="preview recipe-preview" id="draft-preview" width="${kind==='photo'?720:900}" height="${kind==='photo'?896:1120}" aria-label="Your in-game photo"></canvas>
     <form data-submit="publish">${kind==='photo'?`<label>Photo finish<select data-photo-finish>${photoFinishes.map(v=>`<option value="${esc(v)}" ${v===draft.style.finish?'selected':''}>${esc(v)}</option>`).join('')}</select></label><p id="photo-finish-note" class="muted"></p>`:''}<label>Caption<select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>
     ${catalog().worn.length?`<label class="tag-choice"><input type="checkbox" name="tagItems" checked> ${t('Tag worn brand items')}</label>`:''}<p class="muted">${esc(currentVenue()?.name??t(clothes.scene[look.scene][0]))} · ${t(kind==='clip'?'Animated style clip':'Fashion photo')}</p><div class="publish-actions"><button class="primary" type="submit" value="post">Publish game post</button>${brief?'<button class="secondary" type="submit" value="brief">Enter daily brief</button>':''}</div></form>`);
@@ -1050,7 +1090,7 @@ dialog.addEventListener('submit', async event => {
   try {
     if (form.dataset.submit === 'publish') {
       if(!draft)throw new Error('Take another picture.');
-      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.petRevision?{petRevision:draft.petRevision}:{}),...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
+      const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.petRevision?{petRevision:draft.petRevision,petCapture:draft.style.petCapture}:{}),...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       const result = await write('post', payload);
       dialog.close();
       shootBrief=false;

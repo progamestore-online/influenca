@@ -6,7 +6,7 @@ import { clothes, defaultLook, shots, advancedLookKeys, shapeControls, expressio
 import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
 import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit,savedCollectionLimit,designSlots } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
-import { validPet } from './public/pets.js';
+import {defaultPetCapture,validPet,validPetCapture} from './public/pets.js';
 
 const demoCreators = [
   ['mila', 'milavoss', 'Mila Voss', 'Color theory, city walks and a good coat.', 'Paris', 'The cherry coat made its first appearance in Paris today.', 'cherry.jpg', 128],
@@ -199,6 +199,10 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     const collected=db.prepare('SELECT i.*,b.first,b.last FROM collected_brand_items c JOIN brand_items i ON i.id=c.item JOIN fashion_brands b ON i.brand=b.id WHERE c.player=? ORDER BY c.created DESC LIMIT ?').all(player,savedCollectionLimit).map(row=>({...publicItem(row),brandName:brandName(row.first,row.last),collected:true}));
     return {brands:brands.map(row=>({...publicBrand(row,player),items:[],count:db.prepare('SELECT COUNT(*) AS n FROM brand_items WHERE brand=? AND retired=0').get(row.id).n})),venues:[...creatorAssets.map(publicCreatorVenue),...venues.map(row=>publicVenue(row,player))].sort((a,b)=>Number(b.id===selectedVenue)-Number(a.id===selectedVenue)),worn:wornItems(player,look),collection:collected};
   }
+  function petProfile(player) {
+    const row=db.prepare('SELECT pet,revision FROM player_pets WHERE player=?').get(player);
+    return {pet:row?JSON.parse(row.pet):null,revision:row?.revision??0};
+  }
   function snapshot(player, page, target, selectedVenue) {
     const profiles = db.prepare(`
       SELECT id, handle, name, bio, look, npc,
@@ -266,7 +270,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     `).get(player) : undefined;
     const leaderboard = db.prepare('SELECT player, score FROM brief_rewards WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
     return {
-      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard, ...(briefProgress ? {briefProgress} : {}),
+      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard, ...(briefProgress ? {briefProgress} : {}), ...(page==='studio'?{petProfile:petProfile(player)}:{}),
       posts: posts.map(post => {
         const author=profiles.find(p=>p.id===post.author);
         const cleanComments=comments.all(post.id).filter(c=>commentChoices.includes(c.text)).map(c=>{
@@ -290,10 +294,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     if (req.method !== 'GET' && (!req.headers.origin || req.headers.origin !== url.origin)) fail(403, 'Open the game directly to make changes.');
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
-    if (req.method === 'GET' && action === 'pet') {
-      const row=db.prepare('SELECT pet,revision FROM player_pets WHERE player=?').get(player);
-      return json(res,{pet:row?JSON.parse(row.pet):null,revision:row?.revision??0});
-    }
+    if (req.method === 'GET' && action === 'pet') return json(res,petProfile(player));
     if (req.method === 'POST' && action === 'pet') {
       const data=await jsonBody(req);
       if(Object.keys(data).length!==2||!Object.hasOwn(data,'pet')||!Number.isInteger(data.revision)||data.revision<0||(data.pet!==null&&!validPet(data.pet)))fail(400,'Choose an approved pet.');
@@ -475,12 +476,16 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         style.venue=snapshot.design;
       }
       const tags=data.tagItems===true?wornItems(player,look).map(({id,brand,name,brandName})=>({id,brand,name,brandName})):[];
+      if(data.petCapture!==undefined&&data.petRevision===undefined)fail(400,'Include a pet to place it in a capture.');
       if(data.petRevision!==undefined){
+        const capture=data.petCapture===undefined?defaultPetCapture:data.petCapture;
+        if(!validPetCapture(capture,shot,data.kind))fail(400,'Choose a pet placement that fits this pose.');
         if(!Number.isInteger(data.petRevision)||data.petRevision<1)fail(400,'Choose an approved pet.');
         const savedPet=db.prepare('SELECT pet,revision FROM player_pets WHERE player=?').get(player);
         if(!savedPet||savedPet.revision!==data.petRevision)fail(409,'Your pet changed; take another picture.');
         const pet=JSON.parse(savedPet.pet);if(!validPet(pet))fail(400,'Choose an approved pet.');
         style.pet=pet;
+        style.petCapture={position:capture.position,pose:capture.pose};
       }
       const recipe={look,shot,style,kind:data.kind,...(creatorVenue?{venue:{id:creatorVenue.id,name:sceneName(creatorVenue)}}:venue?{venue:{id:venue.id,name:venueName(venue.first,venue.last)}}:{}),...(tags.length?{tags}:{})};
       const id=randomUUID();

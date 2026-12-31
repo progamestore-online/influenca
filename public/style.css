@@ -459,3 +459,8 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .venue-thumb { width:100%; aspect-ratio:216/152; border-radius:8px; background:#f0e2ec; }
 .venue-gallery small { white-space:normal; }
 .browse-venues { align-self:end; min-height:44px; }
+
+.studio-pet-toggle { display:flex; align-items:center; gap:8px; min-height:44px; }
+.studio-pet-settings { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; margin:0; padding:8px; border:1px solid var(--line); border-radius:9px; }
+.studio-pet-settings[hidden] { display:none; }
+.studio-pet-settings small { grid-column:1/-1; }

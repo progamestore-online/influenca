@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {createGame} from '../server.mjs';
-import {defaultLook,defaultShot} from '../public/studio.js';
+import {defaultLook,defaultShot,fashionPoses,neutralPose} from '../public/studio.js';
 
 test('pet profiles are optional, private, validated and revision protected',async()=>{
   const server=createGame(':memory:').listen(0,'127.0.0.1');
@@ -37,14 +37,23 @@ test('pet snapshots are opt in, immutable, and reject stale revisions',async()=>
   const pet={species:'Dog',breed:'Pug',name:'Coco',coat:'Brown',pattern:'Solid',size:'Small',accessory:'Bandana'};
   const recipe={kind:'photo',look:defaultLook,shot:defaultShot,filter:0,effect:0,light:0,caption:0};
   await call('pet',{pet,revision:0});
-  assert.equal((await call('post',{...recipe,petRevision:1})).status,201);
+  const feet={position:'feet',pose:'camera'};
+  const lap={position:'lap',pose:'sitting'};
+  const seated={...defaultShot,pose:3,motion:0,manual:{...neutralPose(),...fashionPoses[0].joints}};
+  assert.equal((await call('post',{...recipe,petCapture:feet})).status,400);
+  assert.equal((await call('post',{...recipe,petRevision:1,petCapture:null})).status,400);
+  assert.equal((await call('post',{...recipe,petRevision:1,petCapture:lap})).status,400);
+  assert.equal((await call('post',{...recipe,petRevision:1,petCapture:feet})).status,201);
+  assert.equal((await call('post',{...recipe,shot:seated,petRevision:1,petCapture:lap})).status,201);
   await call('pet',{pet:{...pet,coat:'Grey'},revision:1});
   assert.equal((await call('post',{...recipe,petRevision:1})).status,409);
   assert.equal((await call('post',recipe)).status,201);
+  assert.equal((await call('post',{...recipe,shot:{...seated,motion:6},kind:'clip',petRevision:2,petCapture:lap})).status,400);
   assert.equal((await call('post',{...recipe,kind:'clip',petRevision:2})).status,201);
   await call('pet',{pet:null,revision:2});
   const posts=(await call('state?page=profile')).data.posts;
-  assert.ok(posts.some(post=>post.recipe?.style?.pet?.coat==='Brown'));
+  assert.ok(posts.some(post=>post.recipe?.style?.pet?.coat==='Brown'&&post.recipe.style.petCapture.position==='feet'));
+  assert.ok(posts.some(post=>post.recipe?.style?.petCapture?.position==='lap'&&post.recipe.style.petCapture.pose==='sitting'));
   assert.ok(posts.some(post=>post.recipe&&!post.recipe.style.pet));
   assert.ok(posts.some(post=>post.recipe?.kind==='clip'&&post.recipe.style.pet?.coat==='Grey'));
  }finally{await new Promise(resolve=>server.close(resolve));}
