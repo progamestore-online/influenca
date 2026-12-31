@@ -160,7 +160,7 @@ export function gameApi(db) {
     return {id:row.id,name:venueName(row.first,row.last),first:row.first,last:row.last,design:JSON.parse(row.design),mine:row.owner===player};
   }
   function publicItem(row){
-    const design=JSON.parse(row.design);
+    const raw=JSON.parse(row.design),design=normalizeDesign(row.slot,raw)??raw;
     return {id:row.id,brand:row.brand,slot:row.slot,name:designName(row.slot,design),design};
   }
   function wornItems(player,look){
@@ -391,7 +391,7 @@ export function gameApi(db) {
           db.prepare('UPDATE profiles SET look = ? WHERE id = ?').run(JSON.stringify(look), player);
           // A changed garment cannot retain a misleading brand tag.
           for(const row of db.prepare('SELECT w.slot,i.design FROM worn_brand_items w JOIN brand_items i ON w.item=i.id WHERE w.player=?').all(player)){
-            if(Object.entries(JSON.parse(row.design)).some(([key,value])=>look[key]!==value))db.prepare('DELETE FROM worn_brand_items WHERE player=? AND slot=?').run(player,row.slot);
+            if(Object.entries(normalizeDesign(row.slot,JSON.parse(row.design))??JSON.parse(row.design)).some(([key,value])=>look[key]!==value))db.prepare('DELETE FROM worn_brand_items WHERE player=? AND slot=?').run(player,row.slot);
           }
         });
         break;
@@ -427,7 +427,7 @@ export function gameApi(db) {
           db.prepare('INSERT INTO worn_brand_items VALUES (?,?,?) ON CONFLICT(player,slot) DO UPDATE SET item=excluded.item').run(player,item.slot,item.id);
           // Shared options (for example trim) can affect a different previously tagged garment.
           for(const worn of db.prepare('SELECT w.slot,i.design FROM worn_brand_items w JOIN brand_items i ON w.item=i.id WHERE w.player=?').all(player)){
-            if(Object.entries(JSON.parse(worn.design)).some(([key,value])=>next[key]!==value))db.prepare('DELETE FROM worn_brand_items WHERE player=? AND slot=?').run(player,worn.slot);
+            if(Object.entries(normalizeDesign(worn.slot,JSON.parse(worn.design))??JSON.parse(worn.design)).some(([key,value])=>next[key]!==value))db.prepare('DELETE FROM worn_brand_items WHERE player=? AND slot=?').run(player,worn.slot);
           }
         });
         return json(res,{ok:true});

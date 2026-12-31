@@ -1,14 +1,14 @@
 // Shared fixed creative-game catalogue. User-created public content is a bounded
 // recipe, never arbitrary text, uploads, URLs, addresses or a real business.
-import {clothes,shopPrice} from './studio.js';
+import {clothes,shopPrice,shapeControls,shapeNeutral} from './studio.js';
 export const brandWords=['Cherry','Petal','Moon','Star','Cloud','Velvet','Rose','Pixel','Pearl','Bloom','Sugar','Dream','Luna','Lilac','Sky','Ribbon'];
 export const brandEndings=['Studio','Label','Atelier','House','Collective','Boutique','Club','Designs'];
 export const brandStyles=['Cute','Chic','Sporty','Vintage','Dreamy','Bold','Classic'];
 export const venueWords=['Cherry','Rose','Moon','Petal','Cloud','Pearl','Luna','Star','Bloom','Lilac','Velvet','Dream'];
 export const venueEndings=['Café','Coffee Bar','Tea Room','Garden Café','Fashion Lounge'];
 export const designSlots=Object.freeze({
- top:['top','topColor','topFabric','topPrint','sleeveCut','neckline','trimColor'],
- bottom:['bottom','bottomColor','bottomFabric','bottomPrint','skirtLength','legFit'],
+ top:['top','topColor','topFabric','topPrint','sleeveCut','neckline','trimColor','topFitMorph','topLengthMorph','sleeveWidthMorph','sleeveLengthMorph','topFoldMorph'],
+ bottom:['bottom','bottomColor','bottomFabric','bottomPrint','skirtLength','legFit','skirtFlareMorph','skirtHemMorph','bottomFoldMorph','pantWidthMorph'],
  shoes:['shoes','shoeColor'],bag:['bag','bagColor'],
 });
 export const venueOptions=Object.freeze({
@@ -28,8 +28,8 @@ export function venueName(first,last){return venueWords[first]+' '+venueEndings[
 export function normalizeDesign(slot,input){
  if(typeof slot!=='string'||!Object.hasOwn(designSlots,slot)||!input||typeof input!=='object'||Array.isArray(input))return null;
  const allowed=designSlots[slot];if(Object.keys(input).some(key=>!allowed.includes(key)))return null;
- const entries=Object.fromEntries(allowed.map(key=>[key,input[key]]));
- if((slot==='bag'&&entries.bag===0)||allowed.some(key=>!validIndex(clothes[key],entries[key])||shopPrice(key,entries[key])))return null;
+ const entries=Object.fromEntries(allowed.map(key=>[key,input[key]??(Object.hasOwn(shapeControls,key)?shapeNeutral:undefined)]));
+ if((slot==='bag'&&entries.bag===0)||allowed.some(key=>Object.hasOwn(shapeControls,key)?!Number.isInteger(entries[key])||entries[key]<0||entries[key]>20:!validIndex(clothes[key],entries[key])||shopPrice(key,entries[key])))return null;
  return entries;
 }
 export function normalizeVenue(input){

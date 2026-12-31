@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {makeTop,makeSleeve,makeSkirt} from './garments.js';
 import {venueOptions,normalizeVenue} from '../public/creations.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, draw as drawFlat } from '../public/studio.js';
@@ -34,9 +35,22 @@ function roundedSquare(p,m,pos,w,h,d){
 }
 function ring(p,m,pos,sz,rot=[0,0,0]){return mesh(p,geometry.torus,m,pos,[sz,sz,sz],rot);}
 function selected(key,look){return lookColor(key,look);}
+const weaveMaps=new Map();
+function weaveTexture(fabric){
+ if(weaveMaps.has(fabric))return weaveMaps.get(fabric);
+ const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+ g.fillStyle='#999';g.fillRect(0,0,128,128);
+ const pitch=fabric===4?6:3;
+ for(let y=0;y<128;y+=pitch)for(let x=0;x<128;x+=pitch){
+   const v=118+Math.round(42*(.5+.5*Math.sin(x*1.9+y*3.1)));
+   g.fillStyle='rgb('+v+','+v+','+v+')';g.fillRect(x,y,pitch,1);
+   g.fillStyle='#666';g.fillRect(x,y,1,pitch);
+ }
+ const tex=new THREE.CanvasTexture(c);tex.wrapS=tex.wrapT=THREE.RepeatWrapping;tex.repeat.set(5,4);weaveMaps.set(fabric,tex);return tex;
+}
 function fabricSurface(color,fabric=0,pattern=0){
  const finish=[[.35,.08,.32],[.84,0,.02],[.22,.03,.68],[.90,.01,.02],[.85,0,.02],[.70,.04,.05],[.22,.55,.72]][fabric]??[.35,.08,.32];
- const m=surface(color,...finish);
+ const m=surface(color,...finish);if([1,3,4,5].includes(fabric)){m.bumpMap=weaveTexture(fabric);m.bumpScale=fabric===4?.015:.006;}
  if(fabric===3||fabric===4){m.sheen=1;m.sheenColor.set(color);m.sheenRoughness=.72;}
  if(pattern){
   const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
@@ -174,9 +188,9 @@ function createCharacter(scene,look,shot){
  const lipstick=surface(look.lipColor?selected('lipColor',look):look.nails===3?'#804654':'#ad746c',.55,0,.12), gold=surface('#ffd18a',.20,.94,.5), silver=surface('#dbdcef',.18,.9,.55), pearl=surface('#fff0dd',.20,.25,.75);
  const topColor=selected('top',look), bottomColor=selected('bottom',look);
  const couture=look.top===5;
- const top=look.topFabric||look.topPrint||look.topColor?fabricSurface(topColor,look.topFabric,look.topPrint):surface(couture?'#b94380':topColor,.80,0,.04);
+ const top=fabricSurface(couture&&!look.topColor?'#b94380':topColor,look.topFabric||([2,6].includes(look.top)?4:look.top===8?5:look.top===5?2:1),look.topPrint);
  const trim=surface(look.trimColor?selected('trimColor',look):new THREE.Color(topColor).lerp(new THREE.Color('#fff3ec'),.27),.71,0,.04);
- const bottom=look.bottomFabric||look.bottomPrint||look.bottomColor?fabricSurface(bottomColor,look.bottomFabric,look.bottomPrint):surface(bottomColor,.83,0,.02);
+ const bottom=fabricSurface(bottomColor,look.bottomFabric||(look.bottom===1||look.bottom===8?5:look.bottom===4?2:1),look.bottomPrint);
  const faceWidth=[1,1.13,.89,1.05,1.11][look.faceShape]??1,faceHeight=[1,.93,1.10,.97,.96][look.faceShape]??1;
  const brow=look.browColor?surface(selected('browColor',look),.3):black;
  const blushMat=look.blush===0?skinWarm:surface(['#c96f86','#e9a1b2','#df946c','#dc699d','#c96f86'][look.blush],.54);
@@ -233,26 +247,13 @@ function createCharacter(scene,look,shot){
  if(look.freckles){const ink=surface('#a8665e',.6);for(let side of [-1,1])for(let i=0;i<7;i++){const fx=side*(.09+.027*i),fy=2.714+.019*Math.sin(i*2.3);ell(headRoot,ink,[fx,fy,.294],[look.freckles===2?.012:.007,look.freckles===2?.010:.006,.006]);}}
  hairStyle(headRoot,look,head);
  // Head rotates slightly as a single pose; model clothes are layered silhouettes.
- const waistFactor=1+v('waistMorph')*.31;const torso=shapeLathe(body,top,[[.20,0],[.235*waistFactor,.08],[.215*waistFactor,.20],[.205*waistFactor,.30],[.255,.42],[.285,.49],[.25,.56],[.175,.61]],[0,1.72,0],[1,.99,.73]);
- ell(body,top,[0,2.18,.025],[.275,.15,.18]);
- ell(body,trim,[0,2.26,.00],[.13,.035,.13]);
+ const waistFactor=1+v('waistMorph')*.31;makeTop(body,top,trim,{kind:look.top,fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});
  if(look.neckline===2){box(body,trim,[0,2.24,.162],[.26,.022,.021]);for(let side of [-1,1])box(body,trim,[side*.13,2.28,.15],[.025,.10,.023]);}
  if(look.neckline===3)line(body,trim,[[-.12,2.29,.145],[0,2.15,.195],[.12,2.29,.145]],.023);
  if(look.neckline===4||look.top===7||look.top===8)for(let side of [-1,1])ell(body,trim,[side*.092,2.26,.15],[.094,.031,.069],[0,0,side*-.4]);
  if(look.neckline===5)segment(body,top,[0,2.23,0],[0,2.38,0],.136,.126);
  if(look.top===6){ell(body,top,[0,2.31,-.10],[.22,.15,.18]);box(body,trim,[0,1.99,.15],[.22,.10,.032]);}
  if(look.top===9)for(let i=0;i<4;i++)ell(body,trim,[0,1.86+i*.09,.16],[.18,.028,.045]);
- if(look.top===0 || look.top===4 || look.top===1){
-   for(let s of [-1,1]){
-     // Flat tailored lapels with an actual fabric fold instead of rounded tubes.
-     const lapelShape=new THREE.Shape();lapelShape.moveTo(s*.16,2.26);lapelShape.lineTo(s*.065,2.17);lapelShape.lineTo(s*.12,2.125);lapelShape.lineTo(s*.047,1.92);lapelShape.lineTo(s*.19,2.10);lapelShape.lineTo(s*.13,2.15);lapelShape.closePath();
-     const lapel=surface(new THREE.Color(topColor).lerp(new THREE.Color('#f5e9e7'),.10),.72,0,.02);lapel.side=THREE.DoubleSide;
-     mesh(body,new THREE.ShapeGeometry(lapelShape),lapel,[0,0,.191]);
-     line(body,trim,[[s*.16,2.26,.194],[s*.065,2.17,.194],[s*.12,2.125,.194],[s*.047,1.92,.194]],.004);
-     line(body,trim,[[s*.20,2.15,-.01],[s*.16,1.88,.11],[s*.19,1.76,.10]],.006);
-   }
-   for(let i=0;i<3;i++)ell(body,gold,[0,1.85+.095*i,.181],[.012,.012,.007]);
- }
  if(look.top===2 || look.top===3){
    for(let i=0;i<10;i++){let x=(i-4.5)*.032;line(body,trim,[[x,1.76,.14],[x*1.1,1.95,.17],[x*1.25,2.22,.16]],.004);}
  }
@@ -269,11 +270,12 @@ function createCharacter(scene,look,shot){
    line(body,gold,[[0,2.18,.212],[0,1.91,.205],[0,1.75,.145]],.007);
  }
  const skirt=[3,4,5,6].includes(look.bottom),shorts=look.bottom===8;
+ let fabricSkirt;
  if(skirt){
-   const length=look.skirtLength===1?.30:look.skirtLength===2?.64:look.skirtLength===3?1.02:look.bottom===6?.67:.32;
-   if(length===.32)shapeLathe(lowerBody,bottom,[[.23,0],[.29,.04],[.31,.14],[.28,.23],[.2,.32]],[0,1.34,0],[1,1,.78]);
-   else shapeLathe(lowerBody,bottom,[[.30,0],[.36,.04],[.38,.14],[.28,.23],[.2,.32]],[0,1.66-length,0],[1,length/.32,.78]);
-   if((look.bottom===3||look.bottom===4)&&look.skirtLength===0)for(let i=0;i<20;i++){let a=i*Math.PI*2/20;line(lowerBody,surface(new THREE.Color(bottomColor).lerp(new THREE.Color('#fff'),.24),.36),[[.27*Math.sin(a),1.39,.22*Math.cos(a)],[.29*Math.sin(a),1.49,.224*Math.cos(a)],[.21*Math.sin(a),1.64,.16*Math.cos(a)]],.008);}
+   const baseLength=look.skirtLength===1?.30:look.skirtLength===2?.64:look.skirtLength===3?1.02:look.bottom===6?.67:.42;
+   const length=Math.max(.28,Math.min(1.16,baseLength+v('skirtHemMorph')*.27));
+   fabricSkirt=makeSkirt(lowerBody,bottom,trim,{length,flare:v('skirtFlareMorph'),fold:v('bottomFoldMorph'),kind:look.bottom});
+   root.userData.skirt=fabricSkirt;root.userData.lowerBody=lowerBody;
  } else ell(lowerBody,bottom,[0,1.58,0],[.24,.18,.17]);
  const hipY=1.58;
  for(let side of [-1,1]){
@@ -281,9 +283,14 @@ function createCharacter(scene,look,shot){
    const label=side===-1?'left':'right',leg=pivot(lowerBody,hip),shin=pivot(leg.content,knee);
    rig[label+'Leg']=leg.joint;rig[label+'Knee']=shin.joint;
    const upper=leg.content,lower=shin.content,pant=skirt?skin:bottom;
-   const wide=look.legFit===2||look.bottom===7?1.5:look.legFit===1?.78:1,flare=look.legFit===3?1.8:wide;
+   const wide=(look.legFit===2||look.bottom===7?1.5:look.legFit===1?.78:1)*(1+v('pantWidthMorph')*.28),flare=look.legFit===3?1.8*(1+v('pantWidthMorph')*.28):wide;
    if(shorts){const mid=hip.map((v,i)=>v*.55+knee[i]*.45);segment(upper,bottom,hip,mid,.125,.10);segment(upper,skin,mid,knee,.095,.084);ell(lower,skin,knee,[.091,.096,.08]);segment(lower,skin,knee,ankle,.083,.055);}
-   else{segment(upper,pant,hip,knee,.125*(skirt?1:wide),.084*(skirt?1:wide));ell(lower,pant,knee,[.091*(skirt?1:wide),.096,.08*(skirt?1:wide)]);segment(lower,pant,knee,ankle,.083*(skirt?1:wide),.055*(skirt?1:flare));}
+   else if(skirt){segment(upper,skin,hip,knee,.125,.084);ell(lower,skin,knee,[.091,.096,.08]);segment(lower,skin,knee,ankle,.083,.055);}
+   else {
+     makeSleeve(upper,pant,trim,hip,knee,{start:.126*wide,end:.09*wide,fold:v('bottomFoldMorph'),phase:side});
+     ell(lower,pant,knee,[.092*wide,.08,.085*wide]);
+     makeSleeve(lower,pant,trim,knee,ankle,{start:.09*wide,end:.069*flare,fold:v('bottomFoldMorph'),phase:side+.7,cuff:true});
+   }
    if(!skirt&&!shorts){line(upper,trim,[[hip[0]+side*.07,1.5,.07],[knee[0]+side*.055,.95,.07]],.006);line(lower,trim,[[knee[0]+side*.055,.95,.07],[ankle[0]+side*.025,.29,.06]],.006);}
    const shoe=surface(selected('shoes',look),.55,.02,.19), sole=surface(look.shoes===1?'#e0dfea':'#6b3557',.37,.03,.4);
    if(look.shoes!==3){ell(lower,shoe,[ankle[0],.20,ankle[2]+.072],[.105,.15,.19]);
@@ -310,9 +317,20 @@ function createCharacter(scene,look,shot){
    ell(upper,look.sleeveCut===4?skin:top,[shoulder[0],shoulder[1]-.035,shoulder[2]],[.108,.145,.112],[0,0,side*.16]);
    if(look.sleeveCut===2||look.top===7)ell(upper,top,[side*.315,1.98,.01],[.127,.17,.13],[0,0,side*.24]);
    if(couture&&look.sleeveCut===0){const fur=plushMaterial(look.topColor?topColor:'#ce4b86');const mid=shoulder.map((v,i)=>(v+elbow[i])/2);plushVolume(upper,fur,mid,[.18,.24,.17],[0,0,side*.24],320);}
-   segment(upper,look.sleeveCut===4?skin:top,shoulder,elbow,.103,.083);ell(lower,short?skin:top,elbow,[.083,.088,.084]);
-   segment(lower,short||(!look.sleeveCut&&look.top===3)?skin:top,elbow,wrist,.074,.049);
-   if(!short)ell(lower,trim,wrist,[.054,.042,.055]);
+   const sleeveFit=v('sleeveWidthMorph'),sleeveLength=v('sleeveLengthMorph');
+   if(look.sleeveCut===4){segment(upper,skin,shoulder,elbow,.103,.083);segment(lower,skin,elbow,wrist,.074,.049);}
+   else {
+     const bare=short||(!look.sleeveCut&&look.top===3),end=bare?shoulder.map((x,i)=>x+(elbow[i]-x)*(.50+sleeveLength*.23)):elbow;
+     makeSleeve(upper,top,trim,shoulder,end,{start:.115,end:bare?.096:.091,fit:sleeveFit,fold:v('topFoldMorph'),phase:side,cuff:bare});
+     if(bare){segment(upper,skin,end,elbow,.09,.083);segment(lower,skin,elbow,wrist,.074,.049);}
+     else {
+       const hem=elbow.map((x,i)=>x+(wrist[i]-x)*(1-Math.max(0,-sleeveLength)*.35));
+       ell(lower,top,elbow,[.092,.081,.092]);
+       makeSleeve(lower,top,trim,elbow,hem,{start:.09,end:.060,fit:sleeveFit,fold:v('topFoldMorph'),phase:side+.6,cuff:true});
+       if(sleeveLength<0)segment(lower,skin,hem,wrist,.057,.049);
+     }
+   }
+   ell(lower,short?skin:top,elbow,[.081,.08,.080]);
    const wristPivot=pivot(lower,wrist),handRoot=wristPivot.content;rig[label+'Wrist']=wristPivot.joint;
    const hand=[wrist[0],wrist[1]+(raised?.07:-.076),wrist[2]+.012];
    ell(handRoot,skin,hand,[.048,.084,.034]);
@@ -627,6 +645,12 @@ function animateDoll(b,shot,time,turn){
  rig.leftWrist.rotation.z=radians(v('leftWrist'));rig.rightWrist.rotation.z=radians(v('rightWrist'));
  rig.leftLeg.rotation.x=radians(-v('leftLegForward'));rig.rightLeg.rotation.x=radians(-v('rightLegForward'));
  b.doll.rotation.y=b.base+slow*.095+spin+turn;
+ const skirt=b.doll.userData.skirt,lowerBody=b.doll.userData.lowerBody;
+ if(skirt&&lowerBody){
+   b.doll.updateMatrixWorld(true);
+   const left=lowerBody.worldToLocal(rig.leftKnee.getWorldPosition(new THREE.Vector3())),right=lowerBody.worldToLocal(rig.rightKnee.getWorldPosition(new THREE.Vector3()));
+   skirt.update(left,right);
+ }
 }
 export function poseHandles(){
  if(!bundle)return {};

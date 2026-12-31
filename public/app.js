@@ -79,7 +79,7 @@ let state;
 let search = '';
 const wardrobeGroups = {
   Outfit: ['top','bottom','shoes','topColor','bottomColor','shoeColor'],
-  Details:['topFabric','bottomFabric','topPrint','bottomPrint','sleeveCut','neckline','skirtLength','legFit','trimColor'],
+  Garments:[],Details:['topFabric','bottomFabric','topPrint','bottomPrint','sleeveCut','neckline','skirtLength','legFit','trimColor'],
   Body:[],Face:[],Eyes:['eyeColor','browShape','browColor','lashStyle'],Nose:[],Mouth:[],Expression:[],
   Hair:['hairstyle','hair','fringe','skin','headwear'],
   Makeup:['lipColor','blush','freckles','nails'],
@@ -293,9 +293,9 @@ function nameForm(kind,value){
 }
 function drawDesign(){
  const canvas=main.querySelector('#design-preview');if(!canvas||!designDraft)return;
- drawPhoto(canvas,{...defaultLook,...designDraft,scene:0,car:0},0,defaultShot);
+ drawPhoto(canvas,{...look,...designDraft,scene:0,car:0},0,defaultShot,{previewTurn:profileTurn});
 }
-function initDesign(slot){designSlot=slot;designDraft=Object.fromEntries(designSlots[slot].map(key=>[key,key==='bag'?1:0]));}
+function initDesign(slot){designSlot=slot;designDraft=Object.fromEntries(designSlots[slot].map(key=>[key,Object.hasOwn(shapeControls,key)?10:key==='bag'?1:0]));}
 function renderBrand(){
  const brand=profileId?brandById(profileId):ownBrand();
  if(profileId&&!brand){main.innerHTML=heading('','Brand unavailable');return;}
@@ -305,7 +305,7 @@ function renderBrand(){
  <button class="subtle" data-action="page" data-id="explore">← ${t('Discover')}</button>
  ${mine?`<form class="creation-form" data-create="brand">${nameForm('brand',brand)}<button class="primary">${t(brand?'Save brand':'Create brand')}</button></form>`:''}
  ${brand?`<div class="section-title"><h2>Collection</h2><span>${t(brandStyles[brand.style])}</span></div><div class="creative-grid">${brand.items.map(item=>`<button class="creation-card" data-action="try-brand-item" data-id="${esc(item.id)}"><span class="item-swatch" style="--item-color:${clothes[item.slot][item.design[item.slot]][1]}">${icon('star')}</span><strong>${esc(item.name)}</strong><small>${t('Try on')}</small></button>`).join('')}</div>
- ${mine&&brand.items.length<12?`<section class="wardrobe design-section"><h2>Design an item</h2><div class="profile-editor"><canvas id="design-preview" width="540" height="672" aria-label="Design preview"></canvas><form class="creation-form" data-create="item"><label>Item<select data-design-slot>${Object.keys(designSlots).map(slot=>`<option value="${slot}" ${designSlot===slot?'selected':''}>${t(lookLabels[slot])}</option>`).join('')}</select></label>${designSlots[designSlot].map(key=>`<label>${t(lookLabels[key])}<select data-design-key="${key}">${optionsForDesign(key).filter(o=>!(designSlot==='bag'&&key==='bag'&&o.index===0)).map(o=>`<option value="${o.index}" ${designDraft[key]===o.index?'selected':''}>${esc(t(o.label))}</option>`).join('')}</select></label>`).join('')}<button class="primary">Publish item</button></form></div></section>`:''}`:''}`;
+ ${mine&&brand.items.length<12?`<section class="wardrobe design-section"><h2>Design an item</h2><div class="profile-editor"><canvas id="design-preview" data-orbit="design" width="540" height="672" aria-label="Design preview"></canvas><form class="creation-form" data-create="item"><label>Item<select data-design-slot>${Object.keys(designSlots).map(slot=>`<option value="${slot}" ${designSlot===slot?'selected':''}>${t(lookLabels[slot])}</option>`).join('')}</select></label>${designSlots[designSlot].filter(key=>!Object.hasOwn(shapeControls,key)).map(key=>`<label>${t(lookLabels[key])}<select data-design-key="${key}">${optionsForDesign(key).filter(o=>!(designSlot==='bag'&&key==='bag'&&o.index===0)).map(o=>`<option value="${o.index}" ${designDraft[key]===o.index?'selected':''}>${esc(t(o.label))}</option>`).join('')}</select></label>`).join('')}${shapeSliders(Object.fromEntries(designSlots[designSlot].filter(key=>Object.hasOwn(shapeControls,key)).map(key=>[key,shapeControls[key]])),designDraft,'data-design-range')}<button class="primary">Publish item</button></form></div></section>`:''}`:''}`;
  drawDesign();
 }
 function drawVenuePreview(){const canvas=main.querySelector('#venue-preview');if(!canvas||!venueDraft)return;drawPhoto(canvas,defaultLook,0,{...defaultShot,frame:1},{venue:venueDraft,emptyVenue:true});}
@@ -454,6 +454,7 @@ function updateStage() {
 function queuePreview(callback){if(previewFrame)cancelAnimationFrame(previewFrame);previewFrame=requestAnimationFrame(()=>{previewFrame=0;callback();});}
 main.addEventListener('input',event=>{
  const input=event.target;
+ if(page==='brand'&&Object.hasOwn(shapeControls,input.dataset.designRange)){const key=input.dataset.designRange,value=clampShape(input.value);designDraft[key]=value;input.parentElement.querySelector('output').value=value-10;queuePreview(drawDesign);return;}
  if(page==='profile'&&!recording&&!lookWriting&&Object.hasOwn(shapeControls,input.dataset.shapeKey)){
    const key=input.dataset.shapeKey,value=clampShape(input.value);profileDraft={...(profileDraft??look),[key]:value};input.parentElement.querySelector('output').value=value-10;queuePreview(drawProfileAvatar);return;
  }
@@ -467,7 +468,7 @@ main.addEventListener('input',event=>{
 main.addEventListener('pointerdown',event=>{
  const orbit=event.target.closest('[data-orbit]');
  if(orbit&&!recording&&!lookWriting){
-   event.preventDefault();dragOrbit={id:event.pointerId,start:event.clientX,mode:orbit.dataset.orbit,angle:orbit.dataset.orbit==='profile'?profileTurn:(shot.turn??0)*Math.PI/180};
+   event.preventDefault();dragOrbit={id:event.pointerId,start:event.clientX,mode:orbit.dataset.orbit,angle:orbit.dataset.orbit!=='studio'?profileTurn:(shot.turn??0)*Math.PI/180};
    orbit.setPointerCapture(event.pointerId);return;
  }
  const target=event.target.closest('[data-joint]');if(!target||shot.pose!==3)return;
@@ -476,7 +477,7 @@ main.addEventListener('pointerdown',event=>{
 main.addEventListener('pointermove',event=>{
  if(dragOrbit?.id===event.pointerId){event.preventDefault();
    const angle=dragOrbit.angle+(event.clientX-dragOrbit.start)*.018;
-   if(dragOrbit.mode==='profile'){profileTurn=angle;queuePreview(drawProfileAvatar);}
+   if(dragOrbit.mode==='profile'||dragOrbit.mode==='design'){profileTurn=angle;queuePreview(dragOrbit.mode==='design'?drawDesign:drawProfileAvatar);}
    else {shot.turn=Math.round(((angle*180/Math.PI+180)%360+360)%360-180);queuePreview(updateStage);}return;
  }
  if(!dragPose||dragPose.id!==event.pointerId)return;event.preventDefault();

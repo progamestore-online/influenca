@@ -49,6 +49,7 @@ export const shapeGroups=Object.freeze({
  Nose:{noseWidthMorph:'Nose width',noseLengthMorph:'Nose length',noseDepthMorph:'Nose projection',noseTipMorph:'Nose tip'},
  Mouth:{mouthWidthMorph:'Mouth width',upperLipMorph:'Upper lip fullness',lowerLipMorph:'Lower lip fullness',mouthPositionMorph:'Mouth position'},
  Expression:{smileMorph:'Smile',mouthOpenMorph:'Mouth opening',squintMorph:'Eye expression',browLiftMorph:'Brow expression'},
+ Garments:{topFitMorph:'Top fit',topLengthMorph:'Top length',sleeveWidthMorph:'Sleeve width',sleeveLengthMorph:'Sleeve length',topFoldMorph:'Top folds',skirtFlareMorph:'Skirt flare',skirtHemMorph:'Skirt length',bottomFoldMorph:'Fabric folds',pantWidthMorph:'Trouser width'},
 });
 export const shapeControls=Object.freeze(Object.assign({},...Object.values(shapeGroups)));
 export const expressionControls=shapeGroups.Expression;
