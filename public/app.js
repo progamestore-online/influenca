@@ -505,7 +505,7 @@ function renderStudio() {
   main.innerHTML = heading('YOUR CREATOR STUDIO', 'Photo studio', 'Pose, light, filter and share your own character.') + `
     ${shooting ? `<section class="shoot-brief"><div><strong>${esc(state.brief.title)}</strong><span>${briefScore}/100 matched</span></div><ul>${state.brief.criteria.map(([key,value,label]) => `<li class="${(!currentVenue()||!['scene','car'].includes(key))&&(shot[key]??look[key])===value?'done':''}">${esc(label)}</li>`).join('')}</ul><button data-action="regular-shoot">Switch to a regular post</button></section>` : ''}
     <div class="studio-grid">
-      <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>3D is unavailable on this browser; using the original drawing.</p></div>
+      <div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>
       <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
       <label>Venue<select data-venue-select><option value="">${t('No venue')}</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${selectedVenue===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
@@ -526,7 +526,10 @@ const photoFilterPreview = { Original:'#f1d9e8', Gloss:'#ffaabd', Dream:'#dbc3ff
 
 function updateStage() {
   const stage = main.querySelector('#stage');
-  const rendered3d = drawPhoto(stage, look, 0, shot, venueStyle());
+  updateStageControls(drawPhoto(stage, look, 0, shot, venueStyle()));
+}
+
+function updateStageControls(rendered3d) {
   const note = main.querySelector('#render-note');
   if (note) note.hidden = rendered3d;
   const handles=main.querySelector('#pose-handles');
@@ -537,6 +540,10 @@ function updateStage() {
    for(const el of handles.children){const at=positions[el.dataset.joint];if(at){el.style.left=at[0]+'%';el.style.top=at[1]+'%';}}
   }
 }
+
+main.addEventListener('previewrestored',event=>{
+ if(event.target.id==='stage')updateStageControls(true);
+});
 
 function queuePreview(callback){if(previewFrame)cancelAnimationFrame(previewFrame);previewFrame=requestAnimationFrame(()=>{previewFrame=0;callback();});}
 main.addEventListener('input',event=>{
@@ -656,6 +663,9 @@ function updatePhotoFinishNote(canvas){
  const note=dialog.querySelector('#photo-finish-note');if(!note)return;
  note.textContent=draft?.style.finish==='Magazine finish'?(canvas.dataset.renderFinish==='magazine'?t('Studio retouch · soft background · refined lighting'):t('Basic rendering on this device')):'';
 }
+dialog.addEventListener('previewrestored',event=>{
+ if(event.target.id==='draft-preview')updatePhotoFinishNote(event.target);
+});
 dialog.addEventListener('change',event=>{
  if(!draft||draft.kind!=='photo'||!event.target.matches('select[data-photo-finish]')||!photoFinishes.includes(event.target.value))return;
  releaseTouchSelect(event.target);draft.style.finish=event.target.value;

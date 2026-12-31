@@ -521,7 +521,7 @@ function restorePreviews(){
  const previews=[...interruptedPreviews];
  interruptedPreviews.clear();
  for(const [canvas, redraw] of previews){
-  if(canvas.isConnected)redraw();
+  if(canvas.isConnected&&redraw())canvas.dispatchEvent(new Event('previewrestored',{bubbles:true}));
  }
 }
 
