@@ -40,8 +40,25 @@ export const advancedChoices={
  skirtLength:choices('Original','Mini','Midi','Maxi'),legFit:choices('Original','Slim','Wide leg','Flared'),
 };
 Object.assign(clothes,advancedChoices);
-export const advancedLookKeys=Object.freeze(Object.keys(advancedChoices));
-export const defaultLook = Object.fromEntries(Object.keys(clothes).map(key => [key, 0]));
+// Neutral is the centre of each continuous, fictional character morph. IDs
+// remain stable and are saved alongside old preset IDs (never measurements).
+export const shapeGroups=Object.freeze({
+ Body:{heightMorph:'Height',widthMorph:'Body width',shoulderMorph:'Shoulder width',waistMorph:'Waist width',hipMorph:'Hip width',legMorph:'Leg length',armMorph:'Arm width'},
+ Face:{faceWidthMorph:'Face width',faceLengthMorph:'Face length',jawMorph:'Jaw width',cheekMorph:'Cheeks',chinMorph:'Chin length',earMorph:'Ear size'},
+ Eyes:{eyeWidthMorph:'Eye width',eyeHeightMorph:'Eye openness',eyeSpacingMorph:'Eye spacing',eyeTiltMorph:'Eye tilt',browMorph:'Brow height',browAngleMorph:'Brow angle'},
+ Nose:{noseWidthMorph:'Nose width',noseLengthMorph:'Nose length',noseDepthMorph:'Nose projection',noseTipMorph:'Nose tip'},
+ Mouth:{mouthWidthMorph:'Mouth width',upperLipMorph:'Upper lip fullness',lowerLipMorph:'Lower lip fullness',mouthPositionMorph:'Mouth position'},
+ Expression:{smileMorph:'Smile',mouthOpenMorph:'Mouth opening',squintMorph:'Eye expression',browLiftMorph:'Brow expression'},
+});
+export const shapeControls=Object.freeze(Object.assign({},...Object.values(shapeGroups)));
+export const expressionControls=shapeGroups.Expression;
+export const shapeNeutral=10;
+export const neutralShape=()=>Object.fromEntries(Object.keys(shapeControls).map(k=>[k,shapeNeutral]));
+export const expressionFor=(look,shot={})=>Object.fromEntries(Object.keys(expressionControls).map(k=>[k,shot.expression?.[k]??look[k]??shapeNeutral]));
+export const morph=(look,k)=>((Number.isFinite(look[k])?look[k]:shapeNeutral)-shapeNeutral)/10;
+export const clampShape=value=>Math.min(20,Math.max(0,Math.round(Number(value)||0)));
+export const advancedLookKeys=Object.freeze([...Object.keys(advancedChoices),...Object.keys(shapeControls)]);
+export const defaultLook = {...Object.fromEntries(Object.keys(clothes).map(key => [key, 0])),...neutralShape()};
 export function lookColor(key,look){
  const override={top:'topColor',bottom:'bottomColor',shoes:'shoeColor',bag:'bagColor'}[key];
  if(override&&look[override]>0)return clothes[override][look[override]]?.[1]??clothes[key][look[key]]?.[1]??clothes[key][0][1];
@@ -58,10 +75,14 @@ export const shopPrice=(key,index)=>shopItems.find(i=>i.key===key&&i.index===ind
 export const poseControls=Object.freeze({
  leftArm:{min:-25,max:150},rightArm:{min:-25,max:150},leftElbow:{min:-25,max:125},rightElbow:{min:-25,max:125},
  leftLeg:{min:-35,max:65},rightLeg:{min:-35,max:65},leftKnee:{min:0,max:65},rightKnee:{min:0,max:65},
- headTilt:{min:-35,max:35},headTurn:{min:-50,max:50},waist:{min:-25,max:25}
+ headTilt:{min:-35,max:35},headTurn:{min:-50,max:50},waist:{min:-25,max:25},
+ leftArmForward:{min:-60,max:130},rightArmForward:{min:-60,max:130},leftElbowBend:{min:0,max:125},rightElbowBend:{min:0,max:125},
+ leftWrist:{min:-70,max:70},rightWrist:{min:-70,max:70},leftLegForward:{min:-45,max:65},rightLegForward:{min:-45,max:65},
+ headNod:{min:-35,max:35},waistTurn:{min:-40,max:40},waistLean:{min:-25,max:25}
 });
+export const legacyPoseKeys=Object.freeze(['leftArm','rightArm','leftElbow','rightElbow','leftLeg','rightLeg','leftKnee','rightKnee','headTilt','headTurn','waist']);
 export const neutralPose=()=>Object.fromEntries(Object.keys(poseControls).map(key=>[key,0]));
-export const motions=Object.freeze(['Still','Wave','Runway turn','Peace pose','Fashion sway']);
+export const motions=Object.freeze(['Still','Wave','Runway turn','Peace pose','Fashion sway','Custom sequence']);
 export function clampPose(key,value){const p=poseControls[key];return p?Math.min(p.max,Math.max(p.min,Math.round(Number(value)||0))):0;}
 
 

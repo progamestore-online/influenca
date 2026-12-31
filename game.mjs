@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { clothes, defaultLook, shots, advancedLookKeys, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions } from './public/studio.js';
+import { clothes, defaultLook, shots, advancedLookKeys, shapeControls, expressionControls, shapeNeutral, shopItems, shopPrice, itemKey, poseControls, legacyPoseKeys, neutralPose, motions } from './public/studio.js';
 import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
 import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
@@ -288,19 +288,46 @@ export function gameApi(db) {
         const value=advancedLookKeys.includes(key)&&data.look?.[key]===undefined?0:data.look?.[key];
         choose(options,value); return [key,value];
       }));
+      for(const key of Object.keys(shapeControls)){
+        const value=data.look?.[key]??shapeNeutral;
+        if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose an approved option.');
+        look[key]=value;
+      }
       verifyOwned(player,look);
       const saved = {...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
-      if (Object.keys(clothes).some(key=>saved[key]!==look[key])) fail(409,'Your look changed; take another picture.');
+      if (Object.keys(defaultLook).some(key=>saved[key]!==look[key])) fail(409,'Your look changed; take another picture.');
       const shot = Object.fromEntries(Object.entries(shots).map(([key,options])=>{
         choose(options,data.shot?.[key]);return [key,data.shot[key]];
       }));
       if(shot.pose===3){
         if(!data.shot?.manual||typeof data.shot.manual!=='object')fail(400,'Choose an approved option.');
         shot.manual=Object.fromEntries(Object.entries(poseControls).map(([key,p])=>{
-          const value=data.shot.manual[key];if(!Number.isInteger(value)||value<p.min||value>p.max)fail(400,'Choose an approved option.');return [key,value];
+          const value=data.shot.manual[key]??(legacyPoseKeys.includes(key)?undefined:0);if(!Number.isInteger(value)||value<p.min||value>p.max)fail(400,'Choose an approved option.');return [key,value];
         }));
       }
-      if(data.kind==='clip'&&data.shot?.motion!==undefined){choose(motions,data.shot.motion);shot.motion=data.shot.motion;}
+      if(data.shot?.turn!==undefined){
+        if(!Number.isInteger(data.shot.turn)||data.shot.turn< -180||data.shot.turn>180)fail(400,'Choose an approved option.');
+        shot.turn=data.shot.turn;
+      }
+      if(data.shot?.expression!==undefined){
+        if(!data.shot.expression||typeof data.shot.expression!=='object'||Array.isArray(data.shot.expression)||Object.keys(data.shot.expression).some(key=>!Object.hasOwn(expressionControls,key)))fail(400,'Choose an approved option.');
+        shot.expression=Object.fromEntries(Object.keys(expressionControls).map(key=>{
+          const value=data.shot.expression[key];if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose an approved option.');return [key,value];
+        }));
+      }
+      if(data.kind==='clip'&&data.shot?.motion!==undefined){
+        choose(motions,data.shot.motion);shot.motion=data.shot.motion;
+        if(shot.motion===5){
+          const frames=data.shot.sequence;
+          if(!Array.isArray(frames)||frames.length<2||frames.length>3)fail(400,'Capture at least two poses.');
+          shot.sequence=frames.map(frame=>{
+            if(!frame||typeof frame!=='object'||Array.isArray(frame)||Object.keys(frame).some(key=>!Object.hasOwn(poseControls,key)))fail(400,'Choose an approved option.');
+            return Object.fromEntries(Object.entries(poseControls).map(([key,p])=>{
+              const value=frame[key];if(!Number.isInteger(value)||value<p.min||value>p.max)fail(400,'Choose an approved option.');return [key,value];
+            }));
+          });
+        }
+      }
       const style = {filter:choose(photoFilters,data.filter),effect:choose(photoEffects,data.effect),light:choose(lightPresets,data.light)};
       if (data.kind!=='photo' && data.kind!=='clip') fail(400,'Choose a photo or clip.');
       const caption=choose(captionChoices,data.caption);
@@ -354,6 +381,11 @@ export function gameApi(db) {
           if (!Number.isInteger(index) || !options[index]) fail(400, 'Choose an item from the wardrobe.');
           return [key, index];
         }));
+        for(const key of Object.keys(shapeControls)){
+          const value=data[key]??saved[key]??shapeNeutral;
+          if(!Number.isInteger(value)||value<0||value>20)fail(400,'Choose an approved option.');
+          look[key]=value;
+        }
         verifyOwned(player,look);
         db.transaction(()=>{
           db.prepare('UPDATE profiles SET look = ? WHERE id = ?').run(JSON.stringify(look), player);

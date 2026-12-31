@@ -313,3 +313,16 @@ button, a, select { touch-action: pan-x pan-y; }
 .name-options,.venue-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.design-section canvas,.venue-builder canvas{width:100%;height:auto;display:block;border-radius:9px;border:1px solid var(--line);background:var(--wash)}
 .venue-builder .primary{margin:8px 0}.creation-tags{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.creation-tags button{min-height:36px;font-size:12px;border:1px solid var(--line);color:var(--purple);background:var(--wash);padding:5px 7px;border-radius:9px}
 .tag-choice{display:flex;align-items:center;gap:5px;min-height:44px}.tag-choice input{width:20px;height:20px;accent-color:var(--purple);padding:0}
+
+/* Continuous character shaping and true pointer/touch orbit. */
+.shape-sliders { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:10px 16px; margin:12px 0; }
+.shape-sliders label { display:grid; grid-template-columns:1fr auto; align-items:center; gap:2px 6px; font-size:.80rem; color:var(--muted,#6e5b6d); min-width:0; }
+.shape-sliders output { font-size:.72rem; font-variant-numeric:tabular-nums; }
+.shape-sliders input { grid-column:1/-1; width:100%; min-width:0; height:33px; accent-color:#c54480; touch-action:pan-y; }
+canvas[data-orbit] { touch-action:none; cursor:grab; }
+canvas[data-orbit]:active { cursor:grabbing; }
+.expression-controls { margin:12px 0; font-size:.88rem; }
+.expression-controls summary { cursor:pointer; font-weight:600; }
+
+.sequence-tools { margin:12px 0; }
+.sequence-steps { display:flex; flex-wrap:wrap; gap:5px; margin:7px 0; }
