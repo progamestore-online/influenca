@@ -7,6 +7,9 @@ import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from '.
 import { releaseTouchSelect, restoreSelectFocus } from './select-focus.js';
 import {createProfileEdits} from './profile-edits.js';
 import {createProductThumbnails} from './product-thumbs.js';
+import {directControl,lookChoiceButtons,updateLookChoices} from './profile-palette.js';
+import {installPageZoomGuard} from './app-gestures.js';
+installPageZoomGuard(document);
 
 const main = document.querySelector('#main');
 const right = document.querySelector('#right');
@@ -75,7 +78,7 @@ const icon = name => '<svg width="21" height="21" viewBox="0 0 24 24" fill="none
 const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[char]);
 const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
-const lookLabels = { bodyStyle:'Body style',proportionStyle:'Proportions',faceModel:'Face model',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',lowerLashStyle:'Lower lash style',lowerLashColor:'Lower lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',eyeShadow:'Eyeshadow',eyeLiner:'Eyeliner',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint',earringColor:'Earring color',necklaceColor:'Necklace color', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
+const lookLabels = { bodyStyle:'Body style',proportionStyle:'Proportions',faceModel:'Face model',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',lowerLashStyle:'Lower lash style',lowerLashColor:'Lower lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',eyeShadow:'Eyeshadow',eyeLiner:'Eyeliner style',eyeLinerColor:'Eyeliner color',lowerLiner:'Lower liner',lowerLinerColor:'Lower liner color',lipFinish:'Lip finish',lipLiner:'Lip outline',lipLinerColor:'Lip outline color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails',nailColor:'Nail color',nailShape:'Nail shape',nailFinish:'Nail finish', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint',earringColor:'Earring color',necklaceColor:'Necklace color', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
 let profileId;
 let state;
@@ -85,7 +88,7 @@ const wardrobeGroups = {
   Garments:[],Details:['topFabric','bottomFabric','topPrint','bottomPrint','sleeveCut','neckline','skirtLength','legFit','trimColor'],
   Body:['proportionStyle','bodyStyle'],Face:['faceModel','faceShape'],Eyes:['eyeColor'],Brows:['browShape','browColor'],Lashes:['lashStyle','lashColor'],'Lower lashes':['lowerLashStyle','lowerLashColor'],Nose:[],Mouth:[],Expression:[],
   Hair:['hairstyle','hair','fringe','skin','headwear'],
-  Makeup:['eyeShadow','eyeLiner','lipColor','blush','freckles','nails'],
+  Makeup:['eyeShadow','eyeLiner','lipColor','blush','freckles'],Nails:['nails','nailColor','nailShape','nailFinish'],Eyeliner:['eyeLiner','eyeLinerColor','lowerLiner','lowerLinerColor'],Lips:['lipColor','lipFinish','lipLiner','lipLinerColor'],
   Shoes:['shoes','shoeColor','shoeMaterial','shoeToe','shoeHardware'], Bags:['bag','bagColor','bagMaterial','bagPrint','bagLock'], Glasses:['glasses','glassesColor','glassesLens'], Jewelry:['earrings','earringColor','necklace','necklaceColor','accessory'], Other:['phone','extra'],
   Shop:[], 'My looks':[],
 };
@@ -404,7 +407,7 @@ function renderProfile() {
   main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="page" data-id="studio">Go to Studio</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}`;
   queueMicrotask(paintRecipes);queueMicrotask(paintAvatars);localize(main);
 }
-function autoProfileFocus(){return ['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Brows','Lashes','Lower lashes','Nose','Mouth','Expression','Makeup','Glasses','Jewelry'].includes(wardrobeGroup)?(lookCategory==='nails'?'hands':'face'):wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
+function autoProfileFocus(){return wardrobeGroup==='Nails'?'hands':['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Brows','Lashes','Lower lashes','Nose','Mouth','Expression','Makeup','Eyeliner','Lips','Glasses','Jewelry'].includes(wardrobeGroup)?(lookCategory==='nails'?'hands':'face'):wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
 function drawProfileAvatar(){
   const canvas=main.querySelector('#profile-avatar');if(!canvas||!editorActive())return;
   const actual=profileDraft??look,shown=tryItem?{...actual,[tryItem.key]:tryItem.index}:actual;
@@ -414,15 +417,17 @@ function drawProfileAvatar(){
   drawPhoto(canvas,{...shown,scene:0,car:0},0,{...defaultShot},{filter:'Original',effect:'None',light:'Editorial',previewTurn:profileTurn,profileFocus:focus,profileZoom,profilePan});
   canvas.dataset.focus=focus;canvas.dataset.zoom=profileZoom.toFixed(2);canvas.dataset.panX=profilePan.x.toFixed(3);canvas.dataset.panY=profilePan.y.toFixed(3);
 }
+function nativePickerActive(){return matchMedia('(pointer: coarse)').matches&&document.activeElement?.matches('select')&&main.contains(document.activeElement);}
 function updateProfileControls(){
  const shown=profileDraft??look;
  for(const slider of main.querySelectorAll('[data-shape-key]')){slider.value=shown[slider.dataset.shapeKey];slider.parentElement.querySelector('output').value=Number(slider.value)-10;}
- for(const option of main.querySelectorAll('[data-look-option]')){const key=option.dataset.lookKey||lookCategory;option.value=shown[key];const swatch=option.closest('label')?.querySelector('.editor-swatch');if(swatch)swatch.style.setProperty('--swatch',clothes[key]?.[shown[key]]?.[1]??'transparent');}
+ for(const option of main.querySelectorAll('[data-look-option]')){const key=option.dataset.lookKey||lookCategory;option.value=shown[key];}
+ updateLookChoices(main,shown,clothes,t);
 }
 async function pollProfileMcp(){
- if(!editorActive()||document.hidden||mcpReading||lookWriting||recording||profileDraft||dragOrbit||profilePointers.size)return;
+ if(!editorActive()||document.hidden||mcpReading||lookWriting||recording||profileDraft||dragOrbit||profilePointers.size||nativePickerActive())return;
  mcpReading=true;const epoch=profileWriteEpoch,player=state.me.id;
- try{const next=await api('character-connect');if(!editorActive()||state.me.id!==player||epoch!==profileWriteEpoch||lookWriting||recording||profileDraft||dragOrbit||profilePointers.size)return;
+ try{const next=await api('character-connect');if(!editorActive()||state.me.id!==player||epoch!==profileWriteEpoch||lookWriting||recording||profileDraft||dragOrbit||profilePointers.size||nativePickerActive())return;
  const linked=profileMcpInfo?.linked;profileMcpInfo=next;
  const button=main.querySelector('[data-action=mcp-panel]');if(button){button.textContent=t(next.linked?'MCP connected':'Connect MCP');button.classList.toggle('connected',next.linked);}
  if(next.linked&&!sameLook(next.look,look)){applyLook({...defaultLook,...next.look});updateProfileControls();drawProfileAvatar();}
@@ -457,10 +462,12 @@ function shapeSliders(controls,values,attribute){
  return '<div class="shape-sliders">'+Object.entries(controls).map(([key,label])=>`<label><span>${t(label)}</span><output>${(values[key]??10)-10}</output><input type="range" min="0" max="20" step="1" ${attribute}="${key}" aria-label="${esc(t(label))}" value="${values[key]??10}"></label>`).join('')+'</div>';
 }
 function profileStyling(){
- const controls=groupControls(wardrobeGroup),detail=['Lashes','Lower lashes','Brows'].includes(wardrobeGroup);if(!controls.includes(lookCategory))lookCategory=controls[0];
- const option=lookCategory&&clothes[lookCategory],shape=lookCategory&&Object.hasOwn(shapeControls,lookCategory);
- const control=shape?shapeSliders({[lookCategory]:controlLabel(lookCategory)},profileDraft??look,'data-shape-key'):option?`<label class="editor-value"><span class="editor-swatch" style="--swatch:${option[look[lookCategory]]?.[1]??'transparent'}"></span><select data-look-option data-look-key="${lookCategory}" aria-label="${esc(t(controlLabel(lookCategory)))}">${option.map(([name],index)=>`<option value="${index}" ${look[lookCategory]===index?'selected':''}>${esc(t(name))}${owned(lookCategory,index)?'':` · ${t('Try on')} ${shopPrice(lookCategory,index)}`}</option>`).join('')}</select></label>`:'';
- const allDetails=detail?`<div class="detail-presets">${wardrobeGroups[wardrobeGroup].map(key=>`<label><span>${t(controlLabel(key))}</span><select data-look-option data-look-key="${key}" aria-label="${esc(t(controlLabel(key)))}">${clothes[key].map(([name],index)=>`<option value="${index}" ${look[key]===index?'selected':''}>${esc(t(name))}</option>`).join('')}</select></label>`).join('')}</div>${shapeSliders(shapeGroups[wardrobeGroup],profileDraft??look,'data-shape-key')}`:'';
+ const controls=groupControls(wardrobeGroup),detail=['Lashes','Lower lashes','Brows','Makeup','Eyeliner','Lips','Nails'].includes(wardrobeGroup);if(!controls.includes(lookCategory))lookCategory=controls[0];
+ const option=lookCategory&&clothes[lookCategory],shape=lookCategory&&Object.hasOwn(shapeControls,lookCategory),shown=profileDraft??look;
+ const selectFor=key=>`<div class="look-option-control"><span>${esc(t(controlLabel(key)))}</span><select data-look-option data-look-key="${key}" aria-label="${esc(t(controlLabel(key)))}">${clothes[key].map(([name],index)=>`<option value="${index}" ${shown[key]===index?'selected':''}>${esc(t(name))}${owned(key,index)?'':` · ${t('Try on')} ${shopPrice(key,index)}`}</option>`).join('')}</select></div>`;
+ const choiceFor=key=>directControl(key)?lookChoiceButtons(key,clothes[key],shown[key],controlLabel(key),t,esc):selectFor(key);
+ const control=shape?shapeSliders({[lookCategory]:controlLabel(lookCategory)},shown,'data-shape-key'):option?choiceFor(lookCategory):'';
+ const allDetails=detail?`<div class="detail-presets">${wardrobeGroups[wardrobeGroup].map(key=>choiceFor(key)).join('')}</div>${shapeSliders(shapeGroups[wardrobeGroup],shown,'data-shape-key')}`:'';
  const more=`<select data-editor-action aria-label="More actions"><option value="">More actions</option>${[['editorial-look','Try cherry editorial look'],['random','Surprise me'],['reset-look','Reset'],['edit','Edit profile'],['profile-pictures','Profile picture'],['zoom-in','Zoom in'],['zoom-out','Zoom out'],['reset-zoom','Reset zoom'],['studio','Go to Studio']].map(([value,label])=>`<option value="${value}">${t(label)}</option>`).join('')}</select>`;
  const panel=detail?allDetails:wardrobeGroup==='Shop'?shopPanel():wardrobeGroup==='My looks'?savedLooksPanel():control;
  return `<section class="look-editor-shell${profileControlsVisible?'':' controls-hidden'}" aria-label="Personal style">
@@ -577,6 +584,15 @@ main.addEventListener('pointermove',event=>{
 for(const type of ['pointerup','pointercancel','lostpointercapture'])main.addEventListener(type,event=>{if(profilePointers.has(event.pointerId)){profilePointers.delete(event.pointerId);pinchStart=undefined;if(profilePointers.size===1){const [[id,p]]=profilePointers;dragOrbit={id,start:p.x,mode:'profile',angle:profileTurn};}else dragOrbit=undefined;return;}if(dragPose?.id===event.pointerId)dragPose=undefined;if(dragOrbit?.id===event.pointerId)dragOrbit=undefined;});
 main.addEventListener('wheel',event=>{if(editorActive()&&event.target.id==='profile-avatar'){event.preventDefault();const before=profileZoom,r=event.target.getBoundingClientRect(),x=(event.clientX-r.left)/r.width-.5,y=.5-(event.clientY-r.top)/r.height;profileZoom=Math.max(.65,Math.min(2.6,profileZoom*Math.exp(-event.deltaY*.002)));profilePan={x:Math.max(-.9,Math.min(.9,profilePan.x+x/before-x/profileZoom)),y:Math.max(-.9,Math.min(.9,profilePan.y+y/before-y/profileZoom))};queuePreview(drawProfileAvatar);}},{passive:false});
 main.addEventListener('dblclick',event=>{if(editorActive()&&event.target.id==='profile-avatar'){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}});
+async function applyProfileChoice(key,index){
+ if(!editorActive()||recording||submitting||creating||!Number.isInteger(index)||!clothes[key]?.[index])return;
+ if(!owned(key,index)){if(lookWriting)await profileEdits.wait();if(editorActive())tryOnItem(key,index);return;}
+ void profileEdits.commit(key,index);
+}
+main.addEventListener('click',event=>{
+ const button=event.target.closest('button[data-look-choice]');if(!button||!main.contains(button))return;
+ void applyProfileChoice(button.dataset.lookChoice,Number(button.dataset.lookIndex));
+});
 main.addEventListener('change', async event => {
   if(event.target.matches('select'))releaseTouchSelect(event.target);
   if(recording||submitting||creating||(lookWriting&&!profileEdits.busy))return;
@@ -587,10 +603,7 @@ main.addEventListener('change', async event => {
   if(editorActive()&&event.target.matches('select[data-editor-control]')){if(groupControls(wardrobeGroup).includes(event.target.value)){profileEdits.clearPreview();lookCategory=event.target.value;renderProfile();restoreSelectFocus(main.querySelector('[data-editor-control]'));}return;}
   if(editorActive()&&event.target.matches('select[data-profile-framing]')){profileFraming=event.target.value;profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();return;}
   if(editorActive()&&event.target.matches('select[data-editor-action]')){const action=event.target.value;event.target.value='';if(lookWriting)await profileEdits.wait();if(!editorActive())return;if(action==='studio'){await navigate('studio');return;}if(['editorial-look','random','reset-look','edit','profile-pictures','zoom-in','zoom-out','reset-zoom'].includes(action)){const button=document.createElement('button');button.dataset.action=action;button.hidden=true;main.append(button);button.click();button.remove();}return;}
-  if(editorActive()&&event.target.matches('select[data-look-option]')){const key=event.target.dataset.lookKey||lookCategory,index=Number(event.target.value);if(!clothes[key]?.[index])return;
-    if(!owned(key,index)){if(lookWriting)await profileEdits.wait();if(editorActive())tryOnItem(key,index);return;}
-    void profileEdits.commit(key,index);return;
-  }
+  if(editorActive()&&event.target.matches('select[data-look-option]')){void applyProfileChoice(event.target.dataset.lookKey||lookCategory,Number(event.target.value));return;}
   if(lookWriting)return;
   if(event.target.matches('select[data-design-slot]')){initDesign(event.target.value);renderBrand();localize(main);return;}
   if(event.target.matches('select[data-design-key]')){designDraft[event.target.dataset.designKey]=Number(event.target.value);drawDesign();return;}

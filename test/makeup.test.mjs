@@ -24,7 +24,7 @@ test('makeup controls use safe inherited defaults, persist and reject invalid op
   assert.equal(initial.eyeShadow,0);assert.equal(initial.eyeLiner,0);assert.equal(initial.lipGlossMorph,10);
   const look={...initial,eyeShadow:3,eyeLiner:2,lipGlossMorph:20,blushStrengthMorph:12};
   assert.equal((await post('look',look)).status,200);
-  for(const change of [{eyeShadow:60},{eyeLiner:6},{lipGlossMorph:21}])assert.equal((await post('look',{...look,...change})).status,400);
+  for(const change of [{eyeShadow:60},{eyeLiner:99},{lipGlossMorph:21}])assert.equal((await post('look',{...look,...change})).status,400);
   const user='makeup-test-owner';const pair=await post('character-connect',{action:'pair-code'}),{code,handle}=pair.data;
   const linked=s.characterAction(user,{category:'character-link',action:'save',id:handle,expected_revision:0,asset:{schema:1,id:handle,revision:1,code}});assert.equal(linked.linked,true);
   const d=s.characterAction(user,{category:'character',action:'get',id:handle});assert.equal(d.asset.look.eyeShadow,3);assert.equal(d.asset.look.lipGlossMorph,20);

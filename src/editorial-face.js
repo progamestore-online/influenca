@@ -5,6 +5,7 @@ import {renderEditorialLashes} from './editorial-lashes.js';
 import {renderDollEyes} from './editorial-eyes.js';
 import {browMeshes} from './editorial-brows.js';
 import {morph,expressionFor,lookColor} from '../public/studio.js';
+import {lipFinish,lipOutlineColor} from './lip-makeup.js';
 import headData from './character-data/head-points.js';
 import animeDonor from './character-data/anime-head-delta.js';
 import headIndex from './character-data/head-index.js';
@@ -147,9 +148,10 @@ function faceColors(p,look){
   const region=gaussian(x,.071)*gaussian(y+.242,.046)*front;
   const red=Math.max(0,Math.min(1,(sample.r-sample.g*1.50)*9.0+.32));
   const lipmask=Math.min(1,region*(.4+red*.95)*(z>.042?1:.4)*1.25);
-  tone.lerp(lip,lipmask*.96);
+  const finish=lipFinish(look);tone.lerp(lip,Math.min(1,lipmask*finish.opacity*1.24));
+  if(look.lipLiner){const outline=new THREE.Color(lipOutlineColor(look)).multiplyScalar(.82),edge=4*lipmask*(1-lipmask)*Math.min(1,(look.lipLinerStrengthMorph??10)/20*1.3)*[0,.35,.65,.48][look.lipLiner];tone.lerp(outline,edge*front);}
   const seam=gaussian(y+.234,.006)*gaussian(x,.057)*lipmask; tone.multiplyScalar(1-seam*.17);
-  gloss[i]=lipmask*(look.lipGlossMorph??10)/20;
+  gloss[i]=lipmask*finish.gloss;
   tone.toArray(out,i*3);
  }return {colors:out,gloss};
 }

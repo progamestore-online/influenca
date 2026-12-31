@@ -271,8 +271,8 @@ body { background: radial-gradient(ellipse at 84% 0%, #f2e5fc, transparent 47rem
 .editorial-look{min-height:44px;width:100%;border:1px solid var(--line);border-radius:9px;background:var(--wash);font-size:12px;font-weight:700;margin:3px 0 8px;}
 
 /* App-like game controls: icons at phone widths, no redundant feed heading. */
-html, body { min-width:0; max-width:100%; overflow-x:clip; touch-action: manipulation; }
-button, a, select { touch-action: manipulation; }
+html, body { min-width:0; max-width:100%; overflow-x:clip; touch-action: pan-x pan-y; }
+button, a, select { touch-action: pan-x pan-y; }
 .profile-actions { display:grid; gap:8px; align-self:start; }
 .language-control { display:grid; gap:3px; font-size:12px; color:var(--muted); }
 .language-control select { min-height:44px; font:inherit; font-size:16px; max-width:100%; padding:5px 8px; border:1px solid var(--line); border-radius:7px; background:var(--card); color:var(--ink); }
@@ -418,3 +418,20 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .brand-shop .section-title{margin:4px 0 0}
 @media(max-width:620px){.product-grid,.brand-directory{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.brand-hero{padding:12px}.brand-monogram{flex-basis:52px;height:52px}.brand-shop .section-title h2{font-size:1.1rem}.discover-tabs{overflow-x:auto;scrollbar-width:none}.discover-tabs button{white-space:nowrap;flex:1;padding-inline:6px}.product-view strong{font-size:.84rem}.brand-owner-tools button{font-size:.86rem}}
 @media(max-width:620px){.design-section .profile-editor{gap:8px;margin:0}.design-section #design-preview{width:100%;max-height:38vh;object-fit:contain;position:sticky;top:55px;z-index:2;background:#f3e8e7}.design-section .creation-form{padding:4px 0}}
+
+/* Distinct, finger-sized controls. Palette chips never nest inside native select labels. */
+.look-option-control{display:grid;gap:3px;min-width:0;color:#6e5265;font-size:12px;font-weight:650}
+.look-choice-group{grid-column:1/-1;min-width:0;display:grid;gap:5px;margin:2px 0 6px}
+.look-choice-label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;color:#6e5265;font-size:12px;line-height:1.3}
+.look-choice-label strong{font-weight:650;color:#392a41;text-align:right}
+.look-choice-buttons{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.look-choice{min-width:0;min-height:44px;border:1px solid #d9c8da;border-radius:10px;padding:5px 7px;font-size:13px;line-height:1.15;background:#fff;color:#432d4b;white-space:normal;touch-action:pan-x pan-y}
+.look-choice[aria-pressed=true]{border:2px solid #713d91;background:#f2e6f5;font-weight:700}
+.look-choice:focus-visible{outline:2px solid #713d91;outline-offset:1px}
+.look-color-group .look-choice-buttons{grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:5px}
+.look-color-choice{height:44px;padding:5px;display:grid;place-items:center}
+.look-choice-chip{display:block;width:28px;height:28px;border:1px solid #32233a44;border-radius:50%;background:var(--choice-color);pointer-events:none}
+.look-color-choice[aria-pressed=true] .look-choice-chip{outline:2px solid #713d91;outline-offset:2px}
+
+/* Status toasts must not swallow the user’s next colour tap. */
+#toast{pointer-events:none}

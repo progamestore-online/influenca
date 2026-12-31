@@ -16,6 +16,9 @@ import tex6 from './character-data/vroid-tex-6.js';
 import tex7 from './character-data/vroid-tex-7.js';
 import {faceSurface,browMeshes} from './editorial-brows.js';
 import {renderEditorialLashes} from './editorial-lashes.js';
+import {traceVisibleRims} from './eyelid-rims.js';
+import {renderFittedLiner} from './editorial-liner.js';
+import {lipFinish,lipOutlineColor} from './lip-makeup.js';
 import {smoothSeamNormals} from './mesh-normals.js';
 import {lookColor,morph,expressionFor} from '../public/studio.js';
 const byte=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0));
@@ -23,6 +26,7 @@ const shorts=x=>new Int16Array(byte(x).buffer),ushorts=x=>new Uint16Array(byte(x
 const base=Float32Array.from(shorts(data.positions),v=>v/10000),uv=Float32Array.from(ushorts(data.uv),v=>v/65535);
 const parts=data.indices.map(p=>({...p,indices:ushorts(p.indices)})),targets=Object.fromEntries(Object.entries({...t0,...t1,...t2,...t3,...t4,...t5}).map(([id,v])=>[id,shorts(v)]));
 const skinIndices=new Uint16Array(parts.filter(p=>p.material===7).flatMap(p=>Array.from(p.indices)));
+const eyeIndices=new Uint16Array(parts.filter(p=>[1,5].includes(p.material)).flatMap(p=>Array.from(p.indices)));
 const gauss=(x,s)=>Math.exp(-((x/s)**2)),clamp=x=>Math.max(0,Math.min(1,x)),mix=(a,b,t)=>a+(b-a)*t;
 const V=(x,y,z)=>new THREE.Vector3(x,y,z);
 const pos=i=>V(base[3*i],base[3*i+1],base[3*i+2]);
@@ -43,6 +47,7 @@ function fittedRims(){
  }return {lashes,arches};
 }
 const roots=fittedRims();
+export function vroidEyelidRims(points){return traceVisibleRims(points,skinIndices,eyeIndices).map((x,i)=>x??roots.lashes[i]);}
 function apply(p,id,w){if(!w||!targets[id])return;const d=targets[id];for(let k=0;k<d.length;k+=4){let i=d[k]*3;p[i]+=d[k+1]*w/10000;p[i+1]+=d[k+2]*w/10000;p[i+2]+=d[k+3]*w/10000;}}
 export function deformVroid(look={},shot={}){
  const p=base.slice(),ex=expressionFor(look,shot),v=k=>morph(look,k),e=k=>morph(ex,k);
@@ -89,14 +94,15 @@ function paint(look,p){
 }
 function lipGeometry(root,p,look,shot){
  const skin=faceSurface(p,skinIndices),v=k=>morph(look,k),e=expressionFor(look,shot),xw=.091*(1+v('mouthWidthMorph')*.34+([0,-.23,.12,-.10,.18][look.mouthShape]??0)),center=-.225+v('mouthPositionMorph')*.037,opening=Math.max(0,morph(e,'mouthOpenMorph'))*.018;
- const color=new THREE.Color(look.lipColor?lookColor('lipColor',look):'#c75973'),gloss=(look.lipGlossMorph??10)/20;
- const mat=new THREE.MeshPhysicalMaterial({color,roughness:.52-.24*gloss,clearcoat:.06+.56*gloss,clearcoatRoughness:.24,side:THREE.DoubleSide});
+ const finish=lipFinish(look),color=new THREE.Color(lookColor('skin',look)).lerp(new THREE.Color(look.lipColor?lookColor('lipColor',look):'#c75973'),Math.min(1,finish.opacity*1.3)),gloss=finish.gloss;
+ const mat=new THREE.MeshPhysicalMaterial({color,roughness:.52-.24*gloss,clearcoat:.06+.56*gloss,clearcoatRoughness:.24,metalness:finish.metalness,side:THREE.DoubleSide});
  for(const upper of [true,false]){
-  const points=[],ix=[],nr=9,nc=40,full=upper?.016+.012*(1+v('upperLipMorph')):.019+.014*(1+v('lowerLipMorph'));
+  const points=[],ix=[],edge=[],nr=9,nc=40,full=upper?.016+.012*(1+v('upperLipMorph')):.019+.014*(1+v('lowerLipMorph'));
   for(let i=0;i<=nc;i++){let s=i/nc,u=2*s-1,x=xw*u,env=Math.pow(Math.max(0,1-u*u),.62),seam=center+(upper?1:-1)*opening*env+.004*Math.pow(Math.abs(u),1.5);let h=full*env*(upper?.82+.22*Math.cos((Math.abs(u)-.31)*Math.PI*2):1);
-   for(let j=0;j<=nr;j++){const t=j/nr,y=seam+(upper?1:-1)*h*t,z=mix(skin(x,seam,.02),skin(x,seam+(upper?1:-1)*h,.02),t)+.005+.011*env*Math.sin(Math.PI*t);points.push(x,y,z);if(i<nc&&j<nr){let a=i*(nr+1)+j,b=a+nr+1;ix.push(a,a+1,b,a+1,b+1,b);}}
+   for(let j=0;j<=nr;j++){const t=j/nr,y=seam+(upper?1:-1)*h*t,z=mix(skin(x,seam,.02),skin(x,seam+(upper?1:-1)*h,.02),t)+.005+.011*env*Math.sin(Math.PI*t);points.push(x,y,z);if(j===nr)edge.push(new THREE.Vector3(x,y,z+.0009));if(i<nc&&j<nr){let a=i*(nr+1)+j,b=a+nr+1;ix.push(a,a+1,b,a+1,b+1,b);}}
   }
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(points,3));g.setIndex(ix);g.computeVertexNormals();const m=new THREE.Mesh(g,mat.clone());m.position.copy(offset);m.name=upper?'vroid-lip-upper':'vroid-lip-lower';m.castShadow=false;m.receiveShadow=false;root.add(m);
+  if(look.lipLiner&&((look.lipLinerStrengthMorph??10)>0)){const radius=(look.lipLiner===2?.0032:look.lipLiner===3?.0023:.0017)*((look.lipLinerStrengthMorph??10)/20)*1.5,outline=new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge),40,radius,8,false),new THREE.MeshStandardMaterial({color:new THREE.Color(lipOutlineColor(look)).multiplyScalar(.78),roughness:.5}));outline.name=upper?'vroid-lip-outline-upper':'vroid-lip-outline-lower';outline.position.copy(offset);root.add(outline);}
  }
  mat.dispose();
 }
@@ -113,9 +119,9 @@ export function makeVroidHead(root,look,shot,neckFit=1){
  5:new THREE.MeshPhysicalMaterial({color:eye.clone().lerp(new THREE.Color('#ffffff'),.24),map:texture(5),roughness:.52,clearcoat:.12,alphaTest:.15,side:THREE.DoubleSide}),
  6:new THREE.MeshBasicMaterial({color:'#ffffff',map:texture(6),alphaTest:.08,transparent:true,depthWrite:false,side:THREE.DoubleSide})
  };
- if(look.eyeLiner!==3&&(look.linerStrengthMorph??10)>0)mats[2]=new THREE.MeshStandardMaterial({color:look.eyeLiner===1?'#68414a':'#211925',map:texture(2),alphaTest:.15,transparent:true,opacity:Math.min(1,(look.linerStrengthMorph??10)/12),depthWrite:false,roughness:.72,side:THREE.DoubleSide});
+
  for(const part of parts){if(mats[part.material]){const m=add(root,p,part.indices,mats[part.material],'vroid-authored-'+part.material);m.castShadow=false;if(part.material===6)m.renderOrder=3;else if(part.material===2)m.renderOrder=2;}}
  lipGeometry(root,p,look,shot);
- browMeshes(root,base,p,skinIndices,look,roots.arches);renderEditorialLashes(root,base,p,look,roots.lashes);
+ browMeshes(root,base,p,skinIndices,look,roots.arches);const rims=vroidEyelidRims(p);renderFittedLiner(root,base,p,rims,faceSurface(p,skinIndices),look);renderEditorialLashes(root,base,p,look,rims);
  return {p};
 }

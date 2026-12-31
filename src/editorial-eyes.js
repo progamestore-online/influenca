@@ -3,6 +3,7 @@ import {fittedEyeAnchor} from './editorial-lashes.js';
 import {faceSurface} from './editorial-brows.js';
 import roots from './character-data/lash-roots.js';
 import {lookColor,morph} from '../public/studio.js';
+import {renderFittedLiner} from './editorial-liner.js';
 const sat=x=>Math.max(0,Math.min(1,x));
 const smooth=(a,b,x)=>{const t=sat((x-a)/(b-a));return t*t*(3-2*t);};
 const curveFor=(side,part,base,p)=>new THREE.CatmullRomCurve3(roots[side][part].map(a=>fittedEyeAnchor(a,base,p)));
@@ -39,24 +40,8 @@ export function renderDollEyes(parent,base,p,indices,look){
    }
   }
   surfaces.push(build(pos,idx,col,new THREE.MeshPhysicalMaterial({vertexColors:true,roughness:.43,clearcoat:.14,clearcoatRoughness:.22,specularIntensity:.14,side:THREE.DoubleSide}),'fashion-eye-'+side,parent));
-  const style=look.eyeLiner??0,amount=sat(((look.linerStrengthMorph??10)/20)*1.65);if(style===3||amount<.02)continue;
-  const ink=[],ix=[],N=42;
-  for(let i=0;i<=N;i++){
-   const t=i/N,basePoint=up.getPoint(t);let w=amount*([.032,.010,.044][style]??.032)*(.20+.80*Math.sin(Math.PI*t*.86));
-   const hi=basePoint.clone();hi.y+=w;
-   hi.z=skin(hi.x,hi.y-2.8,basePoint.z-.325)+.325+.007;
-   const lower=down.getPoint(t),innerEdge=basePoint.clone().lerp(lower,amount*(style===2?.24:style===1?.09:.18)*Math.sin(Math.PI*t*.87));
-   innerEdge.z+=.009+.022*Math.sin(Math.PI*t)*Math.sin(Math.PI*amount*(style===2?.24:style===1?.09:.18)*Math.sin(Math.PI*t*.87));
-   ink.push(...innerEdge.toArray(),...hi.toArray());if(i<N){const k=2*i;ix.push(k,k+1,k+2,k+1,k+3,k+2);}
-  }
-  if(style!==1){
-   const outer=up.getPoint(1),inner=up.getPoint(.76),tip=outer.clone().add(new THREE.Vector3(sign*(style===2?.068:.049)*amount,(style===2?.042:.032)*amount,0));
-   tip.z=skin(tip.x,tip.y-2.8,outer.z-.325)+.325+.003;
-   const raise=inner.clone();raise.y+=amount*(style===2?.040:.029);raise.z=skin(raise.x,raise.y-2.8,inner.z-.325)+.325+.004;
-   const edge=outer.clone();edge.z+=.004;inner.z+=.003;
-   const k=ink.length/3;ink.push(...inner.toArray(),...raise.toArray(),...tip.toArray(),...edge.toArray());ix.push(k,k+1,k+2,k,k+2,k+3);
-  }
-  build(ink,ix,null,new THREE.MeshStandardMaterial({color:style===1?'#563338':'#19131b',roughness:.62,side:THREE.DoubleSide}),'editorial-eyeliner-'+side,parent);
+
  }
+ renderFittedLiner(parent,base,p,roots,skin,look);
  return surfaces;
 }

@@ -3,7 +3,7 @@ import {morph,lookColor} from '../public/studio.js';
 import roots from './character-data/lash-roots.js';
 
 /** Fit the licensed eyelid rim anchors with the same edited face vertex deltas. */
-export function fittedEyeAnchor(anchor,base,points){const p=new THREE.Vector3(...anchor.p);for(let j=0;j<3;j++){const i=anchor.refs[j]*3,w=anchor.weights[j];p.x+=(points[i]-base[i])*w;p.y+=(points[i+1]-base[i+1])*w;p.z+=(points[i+2]-base[i+2])*w;}p.y+=2.8;p.z+=.325;return p;}
+export function fittedEyeAnchor(anchor,base,points){const p=new THREE.Vector3(...anchor.p);if(!anchor.fitted)for(let j=0;j<3;j++){const i=anchor.refs[j]*3,w=anchor.weights[j];p.x+=(points[i]-base[i])*w;p.y+=(points[i+1]-base[i+1])*w;p.z+=(points[i+2]-base[i+2])*w;}p.y+=2.8;p.z+=.325;return p;}
 function strand(positions,indices,p0,p1,p2,p3,radius){sweepHair(positions,indices,new THREE.CubicBezierCurve3(p0,p1,p2,p3),radius);}
 export function sweepHair(positions,indices,path,radius,n=9,taper=t=>.025+.975*Math.pow(1-t,1.35)){
  const sides=5,offset=positions.length/3;
@@ -29,10 +29,10 @@ export function lashGeometry(base,points,look,section='all',fittedRoots=roots){
   line=upper?.0012+Math.max(0,morph(look,'lashLineMorph')+1)*.0010:.0032*((look.lowerLashLineMorph??10)/20);
   for(let side=0;side<2;side++){
    const sign=side===0?-1:1,curve=new THREE.CatmullRomCurve3(fittedRoots[side][upper?'upper':'lower'].map(r=>fittedEyeAnchor(r,base,points)));
-   if(line>.00005){const rim=curve.getPoints(40).map(v=>v.add(new THREE.Vector3(0,0,.004)));sweepHair(pos,ix,new THREE.CatmullRomCurve3(rim),line*(upper&&style===3?1.35:1),42,t=>.2+.8*Math.pow(Math.sin(Math.PI*t),.35));}
+   if(line>.00005){const rim=curve.getPoints(40).map(v=>v.add(new THREE.Vector3(0,0,.00065)));sweepHair(pos,ix,new THREE.CatmullRomCurve3(rim),line*(upper&&style===3?1.35:1),42,t=>.2+.8*Math.pow(Math.sin(Math.PI*t),.35));}
    if(length<.001)continue;
    for(let i=0;i<count;i++){
-    const t=.03+.94*i/Math.max(1,count-1),origin=curve.getPoint(t);origin.z+=upper?.0035:.0060;
+    const t=.03+.94*i/Math.max(1,count-1),origin=curve.getPoint(t);origin.z+=.00065;
     const envelope=(upper?.53:.34)+(upper?.47:.66)*Math.sin(Math.PI*t),winged=upper?(style===3?.68+.65*t:style===0?.73+.52*t:1):.62+.54*t,
     doll=upper?(style===5?.72+.36*Math.sin(Math.PI*t):1):(style===3?(i%3===1?1.30:.81):1),
     wispy=(upper?style===4:style===4)?(i%3===0?1.25:.66):.93+.11*Math.sin(i*2.4);
@@ -42,7 +42,7 @@ export function lashGeometry(base,points,look,section='all',fittedRoots=roots){
       p3=origin.clone().add(new THREE.Vector3(sweep,vertical*len*(.69+.43*curl),len*(.50-.40*curl)));
     strand(pos,ix,origin,p1,p2,p3,thickness*(style===4&&i%3===0?1.16:1));
     if((upper&&style!==1&&(i%3===0||style===2||style===5))||(!upper&&style===2&&i%3===1)){
-     const q=origin.clone().add(new THREE.Vector3(sign*.002,0,.001));strand(pos,ix,q,q.clone().lerp(p1,.70),q.clone().lerp(p2,.72).add(new THREE.Vector3(sign*.004,0,0)),q.clone().lerp(p3,.78).add(new THREE.Vector3(sign*.006,0,0)),thickness*.67);
+     const q=origin.clone().add(new THREE.Vector3(sign*.002,0,0));strand(pos,ix,q,q.clone().lerp(p1,.70),q.clone().lerp(p2,.72).add(new THREE.Vector3(sign*.004,0,0)),q.clone().lerp(p3,.78).add(new THREE.Vector3(sign*.006,0,0)),thickness*.67);
     }
    }
   }
