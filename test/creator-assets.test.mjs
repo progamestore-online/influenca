@@ -1,0 +1,30 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {creativeStore,creativeSchema,browserCreator} from '../creator-assets.mjs';
+test('private creator draft, independent owners, revision protection, validation and read-only preview',()=>{
+ const db=new DatabaseSync(':memory:'),action=creativeStore(db),asset=structuredClone(creativeSchema.example);
+ const save=(owner,revision,asset)=>action(owner,{category:'venue',action:'save',id:asset.id,expected_revision:revision,asset});
+ assert.equal(save('',0,asset).status,401);
+ assert.equal(save('alice',0,asset).revision,1);
+ assert.equal(action('bob',{category:'venue',action:'list'}).drafts.length,0);
+ assert.equal(action('bob',{category:'venue',action:'get',id:asset.id}).status,404);
+ assert.equal(save('bob',0,asset).revision,1);
+ assert.equal(save('alice',0,asset).status,409);
+ const revised={...asset,revision:2,background:'#223344'};
+ assert.equal(save('alice',1,{...revised,script:'alert(1)'}).status,400);
+ assert.equal(save('alice',1,revised).revision,2);
+ assert.equal(action('alice',{category:'venue',action:'get',id:asset.id}).asset.background,'#223344');
+ assert.equal(action('bob',{category:'venue',action:'get',id:asset.id}).asset.background,asset.background);
+ assert.equal(action('alice',{category:'venue',action:'publish',id:asset.id}).status,400);
+ assert.equal(action('alice',{category:'venue',action:'list'}).drafts[0].revision,2);
+ db.close();
+});
+test('browser identity is cryptographically verified by the existing PGS auth service',async()=>{
+ const request=new Request('https://influenca.progamestore.online/api/creative',{headers:{cookie:'pgs_token=test'}});
+ assert.equal(await browserCreator(request,{fetch:()=>new Response(null,{status:401})}),null);
+ let checked=false;
+ assert.equal(await browserCreator(request,{fetch:(url,options)=>{checked=url==='https://auth.progamestore.online/me'&&options.headers.Cookie==='pgs_token=test';return Response.json({id:'verified'});}}),'verified');
+ assert.equal(checked,true);
+ assert.equal(await browserCreator(new Request(request.url),{fetch:()=>Response.json({id:'verified'})}),null);
+});

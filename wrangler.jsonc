@@ -33,5 +33,11 @@
       "pattern": "influenca.progamestore.online/*",
       "zone_name": "progamestore.online"
     }
+  ],
+  "services": [
+    {
+      "binding": "AUTH",
+      "service": "progamestore-auth"
+    }
   ]
 }

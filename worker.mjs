@@ -1,12 +1,13 @@
-import { DurableObject } from 'cloudflare:workers';
+import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { gameApi } from './game.mjs';
+import { creativeStore,browserCreator } from './creator-assets.mjs';
 
 export class InfluencaWorld extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     const storage = ctx.storage;
     const sql = storage.sql;
-    this.handle = gameApi({
+    const db = {
       exec: query => sql.exec(query),
       prepare: query => ({
         run: (...args) => sql.exec(query, ...args).toArray(),
@@ -14,17 +15,37 @@ export class InfluencaWorld extends DurableObject {
         get: (...args) => sql.exec(query, ...args).toArray()[0],
       }),
       transaction: run => storage.transactionSync(run),
-    });
+    };
+    this.handle = gameApi(db);
+    this.design = creativeStore(db);
   }
+
+  creatorAction(owner,input){return this.design(owner,input);}
 
   fetch(request) {
     return this.handle(request);
   }
 }
 
+// Named service-binding entrypoint, not accessible from an Internet request.
+// PGS MCP authenticates the caller first and passes only the verified subject.
+export class CreativeAssets extends WorkerEntrypoint {
+  async execute(owner,input){
+    return this.env.WORLD.getByName('influenca').creatorAction(owner,input);
+  }
+}
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+    if(pathname === '/api/creative'){
+      if(request.method!=='GET')return new Response(null,{status:405});
+      const owner=await browserCreator(request,env.AUTH);
+      const headers={'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'};
+      if(!owner)return new Response(JSON.stringify({error:'Sign in to PGS'}),{status:401,headers});
+      const url=new URL(request.url),id=url.searchParams.get('asset');
+      const response=await env.WORLD.getByName('influenca').creatorAction(owner,{category:'venue',action:id?'get':'list',id});
+      return new Response(JSON.stringify(response),{status:response.status??200,headers});
+    }
     if (pathname.startsWith('/api/') || pathname.startsWith('/media/')) {
       return env.WORLD.getByName('influenca').fetch(request);
     }

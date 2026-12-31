@@ -11,3 +11,17 @@ Published posts retain `style.venueAsset: {schema,id,revision}`, not a live poin
 Use an authenticated PGS owner MCP session. Its normal `read_file` and `write_files` tools require the actual registered game's owner for writes. Read the current manifest, append a valid new revision, validate the candidate and publish through the usual exact-commit game release. Do not change an existing revision. The manifest is not a public writable game API. A dedicated venue publishing tool can prevent conflicts and perform validation without granting game code access to future non-owner designers. The current ordinary guest game API returns 403 for venue creation. Do not assume that a source change is live or MCP auth is connected: verify the receipt and published game release.
 
 To add a richer venue, use up to 240 objects, preset shapes and finishes, numeric positions/rotation/size, optional bounded indexed mesh geometry with explicit triangle indices, and the allowed creator theme/kind combinations. See the Victorian lobby sample and schema unit tests. For a new schema, republish a valid new asset instead of introducing a legacy migration.
+
+### Private live MCP design (no game redeployment for edits)
+
+The in-game MCP Studio at `/creative.html` displays a signed-in creator's
+private draft and refreshes it automatically. Ask ChatGPT via the PGS hosted
+MCP `design_read` (schema, list, get), then `design_write` (validate/save).
+A save uses expected_revision=0 for a new id or the current revision for
+an update; send a complete validated scene with revision incremented.
+The game owns draft storage and enforces subject isolation, payload limits,
+and optimistic revision checks. The platform calls a named Cloudflare service
+entrypoint with a verified subject; that entrypoint is not public HTTP.
+The only browser API is read-only and independently verifies PGS sign-in.
+No private draft can be used in public posts or published by these tools.
+Publishing approved runtime assets is a separate next step.
