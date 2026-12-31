@@ -9,7 +9,7 @@
   "scripts": {
     "start": "node server.mjs",
     "dev": "node --watch server.mjs",
-    "build": "npm run build:avatar && node --check server.mjs && node --check worker.mjs && node --check game.mjs && node --check public/app.js && node --check public/select-focus.js && node --check public/briefs.js && node --check public/studio.js",
+    "build": "npm run build:avatar && node --check server.mjs && node --check worker.mjs && node --check game.mjs && node --check public/app.js && node --check public/select-focus.js && node --check public/profile-edits.js && node --check brand-item-mcp.mjs && node --check public/briefs.js && node --check public/studio.js",
     "test": "node --test",
     "dev:worker": "wrangler dev",
     "build:worker": "npm run build:avatar && wrangler deploy --dry-run --outdir dist",

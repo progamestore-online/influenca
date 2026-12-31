@@ -5,6 +5,7 @@ import { languageNames,resolveLanguage,translate } from './i18n.js';
 import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName,collectionLimit} from './creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
 import { releaseTouchSelect, restoreSelectFocus } from './select-focus.js';
+import {createProfileEdits} from './profile-edits.js';
 
 const main = document.querySelector('#main');
 const right = document.querySelector('#right');
@@ -123,6 +124,14 @@ let draft;
 let toastTimer;
 let recording = false;
 let submitting=false, creating=false;
+const profileEdits=createProfileEdits({
+ read:()=>look,
+ save:async next=>{await write('look',next);applyLook(next);},
+ onDraft:draft=>{profileDraft=draft;if(editorActive()){updateProfileControls();queuePreview(drawProfileAvatar);}},
+ onBusy:busy=>{lookWriting=busy;main.querySelector('[data-action=profile-done]')?.setAttribute('aria-busy',String(busy));},
+ onError:error=>announce(error.message),
+ onSettled:()=>void pollProfileMcp()
+});
 
 async function api(path, options) {
   const res = await fetch('/api/' + path, options);
@@ -363,7 +372,7 @@ function renderProfile() {
   if(!person){document.body.classList.remove('editing-look');main.innerHTML=heading('CREATORS','Profile unavailable');return;}
   const own=person.id===state.me.id;document.body.classList.toggle('editing-look',own&&profileEditing);
   if(own&&profileEditing){
-    main.innerHTML=profileStyling();localize(main);const canvas=main.querySelector('#profile-avatar');
+    main.innerHTML=profileStyling();localize(main);updateProfileControls();const canvas=main.querySelector('#profile-avatar');
     if(typeof ResizeObserver==='function'){profileResize=new ResizeObserver(()=>queuePreview(drawProfileAvatar));profileResize.observe(canvas);}
     drawProfileAvatar();void pollProfileMcp();return;
   }
@@ -381,8 +390,9 @@ function drawProfileAvatar(){
   canvas.dataset.focus=focus;canvas.dataset.zoom=profileZoom.toFixed(2);canvas.dataset.panX=profilePan.x.toFixed(3);canvas.dataset.panY=profilePan.y.toFixed(3);
 }
 function updateProfileControls(){
- for(const slider of main.querySelectorAll('[data-shape-key]')){slider.value=look[slider.dataset.shapeKey];slider.parentElement.querySelector('output').value=Number(slider.value)-10;}
- for(const option of main.querySelectorAll('[data-look-option]')){const key=option.dataset.lookKey||lookCategory;option.value=look[key];const swatch=option.closest('label')?.querySelector('.editor-swatch');if(swatch)swatch.style.setProperty('--swatch',clothes[key]?.[look[key]]?.[1]??'transparent');}
+ const shown=profileDraft??look;
+ for(const slider of main.querySelectorAll('[data-shape-key]')){slider.value=shown[slider.dataset.shapeKey];slider.parentElement.querySelector('output').value=Number(slider.value)-10;}
+ for(const option of main.querySelectorAll('[data-look-option]')){const key=option.dataset.lookKey||lookCategory;option.value=shown[key];const swatch=option.closest('label')?.querySelector('.editor-swatch');if(swatch)swatch.style.setProperty('--swatch',clothes[key]?.[shown[key]]?.[1]??'transparent');}
 }
 async function pollProfileMcp(){
  if(!editorActive()||document.hidden||mcpReading||lookWriting||recording||profileDraft||dragOrbit||profilePointers.size)return;
@@ -429,7 +439,7 @@ function profileStyling(){
  const more=`<select data-editor-action aria-label="More actions"><option value="">More actions</option>${[['editorial-look','Try cherry editorial look'],['random','Surprise me'],['reset-look','Reset'],['edit','Edit profile'],['profile-pictures','Profile picture'],['zoom-in','Zoom in'],['zoom-out','Zoom out'],['reset-zoom','Reset zoom'],['studio','Go to Studio']].map(([value,label])=>`<option value="${value}">${t(label)}</option>`).join('')}</select>`;
  const panel=detail?allDetails:wardrobeGroup==='Shop'?shopPanel():wardrobeGroup==='My looks'?savedLooksPanel():control;
  return `<section class="look-editor-shell${profileControlsVisible?'':' controls-hidden'}" aria-label="Personal style">
- <header class="look-editor-header"><button class="editor-pill" data-action="profile-done">Done</button><span class="sr-only">Personal style</span><button class="editor-pill ${profileMcpInfo?.linked?'connected':''}" data-action="mcp-panel">${profileMcpInfo?.linked?'MCP connected':'Connect MCP'}</button></header>
+ <header class="look-editor-header"><button class="editor-pill" data-action="profile-done" aria-busy="${lookWriting}">Done</button><span class="sr-only">Personal style</span><button class="editor-pill ${profileMcpInfo?.linked?'connected':''}" data-action="mcp-panel">${profileMcpInfo?.linked?'MCP connected':'Connect MCP'}</button></header>
  <div class="look-stage"><canvas id="profile-avatar" data-orbit="profile" width="540" height="720" aria-label="Your 3D fashion character"></canvas>
  <div class="look-stage-tools"><button class="editor-pill" data-action="rotate">Rotate</button><label class="view-picker"><select data-profile-framing aria-label="Character view">${[['auto','Auto zoom'],['full','Full body'],['face','Close-up'],['hair','Hair'],['upper','Upper body'],['shoes','Shoes'],['bag','Bag'],['hands','Hands']].map(([value,label])=>`<option value="${value}" ${profileFraming===value?'selected':''}>${t(label)}</option>`).join('')}</select></label><button class="editor-pill" data-action="profile-toggle-controls" aria-pressed="${!profileControlsVisible}">${profileControlsVisible?'Hide controls':'Show controls'}</button></div></div>
  <div class="look-control-panel${detail?' detail-controls':''}" ${profileControlsVisible?'':'hidden'}><div class="look-select-row"><label><span>Editing</span><select data-wardrobe-group aria-label="Editing category">${Object.keys(wardrobeGroups).map(group=>`<option value="${esc(group)}" ${wardrobeGroup===group?'selected':''}>${esc(t(group))}</option>`).join('')}</select></label>${detail?`<label><span>Options</span>${more}</label>`:controls.length?`<label><span>Control</span><select data-editor-control aria-label="Control">${controls.map(key=>`<option value="${key}" ${key===lookCategory?'selected':''}>${esc(t(controlLabel(key)))}</option>`).join('')}</select></label>`:''}</div>
@@ -500,8 +510,8 @@ function queuePreview(callback){if(previewFrame)cancelAnimationFrame(previewFram
 main.addEventListener('input',event=>{
  const input=event.target;
  if(page==='brand'&&Object.hasOwn(shapeControls,input.dataset.designRange)){const key=input.dataset.designRange,value=clampShape(input.value);designDraft[key]=value;input.parentElement.querySelector('output').value=value-10;queuePreview(drawDesign);return;}
- if(page==='profile'&&!recording&&!lookWriting&&Object.hasOwn(shapeControls,input.dataset.shapeKey)){
-   const key=input.dataset.shapeKey,value=clampShape(input.value);profileDraft={...(profileDraft??look),[key]:value};input.parentElement.querySelector('output').value=value-10;queuePreview(drawProfileAvatar);return;
+ if(editorActive()&&!recording&&(!lookWriting||profileEdits.busy)&&Object.hasOwn(shapeControls,input.dataset.shapeKey)){
+   profileEdits.preview(input.dataset.shapeKey,clampShape(input.value));return;
  }
  if(page==='studio'&&!recording&&!lookWriting&&Object.hasOwn(expressionControls,input.dataset.expressionKey)){
    const key=input.dataset.expressionKey,value=clampShape(input.value);shot.expression={...expressionFor(look,shot),[key]:value};input.parentElement.querySelector('output').value=value-10;queuePreview(updateStage);return;
@@ -512,7 +522,7 @@ main.addEventListener('input',event=>{
 });
 main.addEventListener('pointerdown',event=>{
  const orbit=event.target.closest('[data-orbit]');
- if(orbit?.dataset.orbit==='profile'&&editorActive()&&!recording&&!lookWriting){
+ if(orbit?.dataset.orbit==='profile'&&editorActive()&&!recording){
    event.preventDefault();orbit.setPointerCapture(event.pointerId);profilePointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
    if(profilePointers.size===1){dragOrbit={id:event.pointerId,start:event.clientX,mode:'profile',angle:profileTurn};}
    else if(profilePointers.size===2){const [a,b]=[...profilePointers.values()];const rect=orbit.getBoundingClientRect();pinchStart={distance:Math.max(10,Math.hypot(a.x-b.x,a.y-b.y)),zoom:profileZoom,pan:{...profilePan},rect,center:{x:((a.x+b.x)/2-rect.left)/rect.width-.5,y:.5-((a.y+b.y)/2-rect.top)/rect.height}};dragOrbit=undefined;}
@@ -544,20 +554,19 @@ main.addEventListener('wheel',event=>{if(editorActive()&&event.target.id==='prof
 main.addEventListener('dblclick',event=>{if(editorActive()&&event.target.id==='profile-avatar'){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}});
 main.addEventListener('change', async event => {
   if(event.target.matches('select'))releaseTouchSelect(event.target);
-  if(recording||lookWriting||submitting||creating)return;
-  if(page==='profile'&&Object.hasOwn(shapeControls,event.target.dataset.shapeKey)){
-    const key=event.target.dataset.shapeKey,next={...(profileDraft??look),[key]:clampShape(event.target.value)};
-    lookWriting=true;
-    try{await write('look',next);applyLook(next);}
-    catch(error){announce(error.message);}
-    finally{lookWriting=false;profileDraft=undefined;drawProfileAvatar();updateProfileControls();void pollProfileMcp();}
-    return;
+  if(recording||submitting||creating||(lookWriting&&!profileEdits.busy))return;
+  if(editorActive()&&Object.hasOwn(shapeControls,event.target.dataset.shapeKey)){
+    void profileEdits.commit(event.target.dataset.shapeKey,clampShape(event.target.value));return;
   }
-  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileDraft=undefined;wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile();restoreSelectFocus(main.querySelector('[data-wardrobe-group]'));}return;}
-  if(editorActive()&&event.target.matches('select[data-editor-control]')){if(groupControls(wardrobeGroup).includes(event.target.value)){lookCategory=event.target.value;renderProfile();restoreSelectFocus(main.querySelector('[data-editor-control]'));}return;}
+  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileEdits.clearPreview();wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile();restoreSelectFocus(main.querySelector('[data-wardrobe-group]'));}return;}
+  if(editorActive()&&event.target.matches('select[data-editor-control]')){if(groupControls(wardrobeGroup).includes(event.target.value)){profileEdits.clearPreview();lookCategory=event.target.value;renderProfile();restoreSelectFocus(main.querySelector('[data-editor-control]'));}return;}
   if(editorActive()&&event.target.matches('select[data-profile-framing]')){profileFraming=event.target.value;profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();return;}
-  if(editorActive()&&event.target.matches('select[data-editor-action]')){const action=event.target.value;event.target.value='';if(action==='studio'){await navigate('studio');return;}if(['editorial-look','random','reset-look','edit','profile-pictures','zoom-in','zoom-out','reset-zoom'].includes(action)){const button=document.createElement('button');button.dataset.action=action;button.hidden=true;main.append(button);button.click();button.remove();}return;}
-  if(editorActive()&&event.target.matches('select[data-look-option]')){const key=event.target.dataset.lookKey||lookCategory,index=Number(event.target.value);if(!clothes[key]?.[index])return;if(tryOnItem(key,index))return;const next={...look,[key]:index};lookWriting=true;try{await write('look',next);applyLook(next);}catch(e){announce(e.message);}finally{lookWriting=false;updateProfileControls();drawProfileAvatar();void pollProfileMcp();}return;}
+  if(editorActive()&&event.target.matches('select[data-editor-action]')){const action=event.target.value;event.target.value='';if(lookWriting)await profileEdits.wait();if(!editorActive())return;if(action==='studio'){await navigate('studio');return;}if(['editorial-look','random','reset-look','edit','profile-pictures','zoom-in','zoom-out','reset-zoom'].includes(action)){const button=document.createElement('button');button.dataset.action=action;button.hidden=true;main.append(button);button.click();button.remove();}return;}
+  if(editorActive()&&event.target.matches('select[data-look-option]')){const key=event.target.dataset.lookKey||lookCategory,index=Number(event.target.value);if(!clothes[key]?.[index])return;
+    if(!owned(key,index)){if(lookWriting)await profileEdits.wait();if(editorActive())tryOnItem(key,index);return;}
+    void profileEdits.commit(key,index);return;
+  }
+  if(lookWriting)return;
   if(event.target.matches('select[data-design-slot]')){initDesign(event.target.value);renderBrand();localize(main);return;}
   if(event.target.matches('select[data-design-key]')){designDraft[event.target.dataset.designKey]=Number(event.target.value);drawDesign();return;}
   if(event.target.matches('select[data-venue-key]')){venueDraft[event.target.dataset.venueKey]=Number(event.target.value);drawVenuePreview();return;}
@@ -617,7 +626,10 @@ dialog.addEventListener('close', () => {
 
 document.addEventListener('click', async event => {
   const button = event.target.closest('button[data-action]');
-  if (!button || recording || lookWriting || submitting || creating) return;
+  if(!button)return;
+  const viewOnly=editorActive()&&profileEdits.busy&&['rotate','profile-toggle-controls','zoom-in','zoom-out','reset-zoom'].includes(button.dataset.action);
+  if(editorActive()&&profileEdits.busy&&!viewOnly)await profileEdits.wait();
+  if (recording || (lookWriting&&!viewOnly) || submitting || creating) return;
   const { action, id } = button.dataset;
   button.disabled = true;
   try {
@@ -681,7 +693,7 @@ document.addEventListener('click', async event => {
       case 'zoom-in': case 'zoom-out': if(editorActive()){profileZoom=Math.max(.65,Math.min(2.6,profileZoom*(action==='zoom-in'?1.25:.8)));drawProfileAvatar();}break;
       case 'reset-zoom': if(editorActive()){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}break;
       case 'profile-open': if(profileOwn()){profileEditing=true;profileControlsVisible=true;renderProfile();}break;
-      case 'profile-done': if(editorActive()){profileEditing=false;profileDraft=undefined;tryItem=undefined;renderProfile();window.scrollTo(0,0);}break;
+      case 'profile-done': if(editorActive()){profileEditing=false;profileEdits.clearPreview();tryItem=undefined;renderProfile();window.scrollTo(0,0);}break;
       case 'profile-toggle-controls': if(editorActive()){profileControlsVisible=!profileControlsVisible;renderProfile();}break;
       case 'mcp-panel': if(editorActive()){profileMcpInfo=await api('character-connect');showMcpPanel();}break;
       case 'mcp-code': if(editorActive()){pairingCode=await write('character-connect',{action:'pair-code'});showMcpPanel();}break;
@@ -694,7 +706,7 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'play-recipe': await playRecipe(id); break;
-      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; tryItem=undefined; profileDraft=undefined; wardrobeGroup = id; [lookCategory] = groupControls(id); profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile(); break;
+      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; tryItem=undefined; profileEdits.clearPreview(); wardrobeGroup = id; [lookCategory] = groupControls(id); profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};renderProfile(); break;
       case 'category': if (page !== 'profile' || profileId && profileId !== state.me.id) break; lookCategory = id; renderProfile(); break;
       case 'filter': if (page==='studio' && photoFilters.includes(id)) { photoStyle.filter=id; renderStudio(); main.querySelector('[data-action=filter][aria-pressed=true]')?.focus(); } break;
       case 'effect': if (page==='studio' && photoEffects.includes(id)) { photoStyle.effect=id; renderStudio(); main.querySelector('[data-action=effect][aria-pressed=true]')?.focus(); } break;
