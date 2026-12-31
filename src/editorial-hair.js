@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {smoothSeamNormals} from './mesh-normals.js';
 import {lookColor} from '../public/studio.js';
 import encodedPos from './character-data/longhair-points.js';
 import encodedUV from './character-data/longhair-uv.js';
@@ -37,7 +38,7 @@ export function renderAuthoredLongHair(root,look){
   if(look.hairstyle===4&&p[i+2]<-.47){const f=Math.min(1,(-p[i+2]-.47)/.22);p[i]+=side*.25*f;p[i+1]+=.12*f;}
   p[i+2]+=wave*t*.065*Math.sin(11*y+side*.6);
  }
- const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.BufferAttribute(p,3));geom.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geom.setIndex(new THREE.BufferAttribute(indices,1));geom.computeVertexNormals();
+ const geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.BufferAttribute(p,3));geom.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geom.setIndex(new THREE.BufferAttribute(indices,1));smoothSeamNormals(geom);
  const rgba=new Uint8Array(dimensions.width*dimensions.height*4);for(let i=0,j=0;i<data.length;i+=2,j+=4){rgba[j]=rgba[j+1]=rgba[j+2]=data[i];rgba[j+3]=data[i+1];}
  const tex=new THREE.DataTexture(rgba,dimensions.width,dimensions.height,THREE.RGBAFormat);tex.flipY=true;tex.colorSpace=THREE.SRGBColorSpace;tex.magFilter=THREE.LinearFilter;tex.minFilter=THREE.LinearFilter;tex.needsUpdate=true;
  const hair=new THREE.MeshPhysicalMaterial({map:tex,color:lookColor('hair',look),roughness:.40,metalness:0,anisotropy:.60,anisotropyRotation:Math.PI/2,bumpMap:tex,bumpScale:.005,clearcoat:.10,clearcoatRoughness:.48,alphaTest:.40,side:THREE.DoubleSide});

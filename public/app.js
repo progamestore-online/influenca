@@ -106,6 +106,12 @@ const selectOptions=(list,value)=>list.map((label,index)=>`<option value="${inde
 
 let wardrobeGroup = 'Outfit';
 let lookCategory = 'top';
+let profileEditing=true,profileFraming='auto',profileControlsVisible=true,profileResize,profileMcpInfo=null,pairingCode=null,mcpReading=false,profileWriteEpoch=0;
+const profileOwn=()=>page==='profile'&&state?.me&&(!profileId||profileId===state.me.id);
+const editorActive=()=>profileOwn()&&profileEditing;
+const groupControls=group=>[...wardrobeGroups[group],...Object.keys(shapeGroups[group]??{})];
+const controlLabel=key=>shapeControls[key]??lookLabels[key]??key;
+const sameLook=(a,b)=>!!a&&!!b&&Object.keys(defaultLook).every(k=>a[k]===b[k]);
 let shot = { ...defaultShot,manual:neutralPose(),turn:0 };
 let photoStyle = { filter: 'Original', effect: 'None', light: 'Editorial' };
 let shootBrief = false;
@@ -127,8 +133,11 @@ async function api(path, options) {
   return res.json();
 }
 
-function write(action, data) {
-  return api(action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+async function write(action,data) {
+  if(action==='look'&&editorActive()){profileWriteEpoch++;if(profileMcpInfo?.linked)data={...data,expected_character_revision:profileMcpInfo.revision};}
+  const result=await api(action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  if(action==='look'&&editorActive()&&Number.isInteger(result.revision)&&profileMcpInfo?.linked)profileMcpInfo.revision=result.revision;
+  return result;
 }
 
 function announce(message) {
@@ -152,7 +161,8 @@ async function refresh() {
 
 async function navigate(target, profile) {
   if (recording) return;
-  if(target!=='profile'){tryItem=undefined;profileTurn=0;}
+  if(target!=='profile'){tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
+  else if(!profile||profile===state?.me?.id){profileEditing=true;profileFraming='auto';profileControlsVisible=true;}
   page = target;
   profileId = profile;
   search = '';
@@ -251,6 +261,7 @@ function render() {
   for(const root of [navigation,right,main])localize(root);
 }
 function renderPage() {
+  document.body.classList.toggle('editing-look',Boolean(editorActive()));
   queueMicrotask(paintRecipes);
   renderChrome();
   if (page === 'studio') return renderStudio();
@@ -330,27 +341,44 @@ function showBrandTryOn(id){
 }
 
 function renderProfile() {
-  const person = profileFor(profileId ?? state.me.id);
-  if (!person) {
-    main.innerHTML = heading('CREATORS', 'Profile unavailable');
-    return;
+  const person=profileFor(profileId??state.me.id);profileResize?.disconnect();
+  if(!person){document.body.classList.remove('editing-look');main.innerHTML=heading('CREATORS','Profile unavailable');return;}
+  const own=person.id===state.me.id;document.body.classList.toggle('editing-look',own&&profileEditing);
+  if(own&&profileEditing){
+    main.innerHTML=profileStyling();localize(main);const canvas=main.querySelector('#profile-avatar');
+    if(typeof ResizeObserver==='function'){profileResize=new ResizeObserver(()=>queuePreview(drawProfileAvatar));profileResize.observe(canvas);}
+    drawProfileAvatar();void pollProfileMcp();return;
   }
-  const own = person.id === state.me.id;
-  main.innerHTML = heading('CREATOR PROFILE', esc(person.name)) + `<section class="profile-card">
-    ${avatar(person, 'large')}<div><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats">
-    <span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>
-    ${own ? `<div class="profile-actions"><button class="follow" data-action="edit">Edit profile</button>${languageControl()}</div>` : followButton(person)}
-    </section>${own ? `<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button></div>${profileStyling()}` : ''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}`;
-  queueMicrotask(paintRecipes);
-  if (own) drawProfileAvatar();
-  localize(main);
+  main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="page" data-id="studio">Go to Studio</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}`;
+  queueMicrotask(paintRecipes);localize(main);
 }
-
+function autoProfileFocus(){return ['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Nose','Mouth','Expression','Makeup','Glasses','Jewelry'].includes(wardrobeGroup)?(lookCategory==='nails'?'hands':'face'):wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
 function drawProfileAvatar(){
-  const actual=profileDraft??look;
-  const shown=tryItem?{...actual,[tryItem.key]:tryItem.index}:actual;
-  const frame=['Face','Eyes','Nose','Mouth','Expression','Hair','Makeup'].includes(wardrobeGroup)?2:0;
-  drawPhoto(main.querySelector('#profile-avatar'),{...shown,scene:0,car:0},0,{...defaultShot,frame},{filter:'Original',effect:'None',light:'Editorial',previewTurn:profileTurn});
+  const canvas=main.querySelector('#profile-avatar');if(!canvas||!editorActive())return;
+  const actual=profileDraft??look,shown=tryItem?{...actual,[tryItem.key]:tryItem.index}:actual;
+  const bounds=canvas.getBoundingClientRect(),ratio=Math.min(1.6,window.devicePixelRatio||1),w=Math.min(1400,Math.round(bounds.width*ratio)),h=Math.min(1400,Math.round(bounds.height*ratio));
+  if(w>1&&h>1&&(canvas.width!==w||canvas.height!==h)){canvas.width=w;canvas.height=h;}
+  const focus=profileFraming==='auto'?autoProfileFocus():profileFraming;
+  drawPhoto(canvas,{...shown,scene:0,car:0},0,{...defaultShot},{filter:'Original',effect:'None',light:'Editorial',previewTurn:profileTurn,profileFocus:focus});
+  canvas.dataset.focus=focus;
+}
+function updateProfileControls(){
+ const slider=main.querySelector('[data-shape-key]');if(slider){slider.value=look[slider.dataset.shapeKey];slider.parentElement.querySelector('output').value=Number(slider.value)-10;}
+ const option=main.querySelector('[data-look-option]');if(option){option.value=look[lookCategory];const swatch=main.querySelector('.editor-swatch');if(swatch)swatch.style.setProperty('--swatch',clothes[lookCategory]?.[look[lookCategory]]?.[1]??'transparent');}
+}
+async function pollProfileMcp(){
+ if(!editorActive()||document.hidden||mcpReading||lookWriting||recording||profileDraft||dragOrbit)return;
+ mcpReading=true;const epoch=profileWriteEpoch,player=state.me.id;
+ try{const next=await api('character-connect');if(!editorActive()||state.me.id!==player||epoch!==profileWriteEpoch||lookWriting||recording||profileDraft||dragOrbit)return;
+ const linked=profileMcpInfo?.linked;profileMcpInfo=next;
+ const button=main.querySelector('[data-action=mcp-panel]');if(button){button.textContent=t(next.linked?'MCP connected':'Connect MCP');button.classList.toggle('connected',next.linked);}
+ if(next.linked&&!sameLook(next.look,look)){applyLook({...defaultLook,...next.look});updateProfileControls();drawProfileAvatar();}
+ if(next.linked&&!linked&&dialog.open&&dialog.querySelector('[data-mcp-panel]'))showMcpPanel(next);
+ }catch{}finally{mcpReading=false;}
+}
+function showMcpPanel(info=profileMcpInfo){
+ const linked=!!info?.linked,code=pairingCode&&pairingCode.expires>Date.now()?pairingCode:null;
+ modal('Connect MCP',`<div class="mcp-panel" data-mcp-panel><p class="muted">@${esc(state.me.handle)}</p>${linked?`<p>Connected to ChatGPT. Edits appear here live.</p><button class="secondary" data-action="mcp-disconnect">Disconnect MCP</button>`:code?`<p>Copy this one-time code into your ChatGPT conversation to connect your character.</p><textarea id="mcp-code" readonly aria-label="Connection code" data-no-translate>${esc(code.code)}</textarea><button class="primary" data-action="mcp-copy">Copy connection code</button><p class="muted">Expires in 10 minutes.</p><button class="secondary" data-action="mcp-code">Generate new code</button>`:`<p>Connect your own character so ChatGPT can adjust your look in real time. You can disconnect at any time.</p><button class="primary" data-action="mcp-code">Generate connection code</button>`}</div>`);
 }
 function localLooks(){
   try{const parsed=JSON.parse(localStorage.getItem('influenca.looks.'+state.me.id)||'[]');return Array.isArray(parsed)?parsed:[];}catch{return [];}
@@ -375,22 +403,18 @@ function savedLooksPanel(){
 function shapeSliders(controls,values,attribute){
  return '<div class="shape-sliders">'+Object.entries(controls).map(([key,label])=>`<label><span>${t(label)}</span><output>${(values[key]??10)-10}</output><input type="range" min="0" max="20" step="1" ${attribute}="${key}" aria-label="${esc(t(label))}" value="${values[key]??10}"></label>`).join('')+'</div>';
 }
-function profileStyling() {
- const selectable=wardrobeGroups[wardrobeGroup];
- const groupSliders=shapeGroups[wardrobeGroup]?shapeSliders(shapeGroups[wardrobeGroup],profileDraft??look,'data-shape-key'):'';
- const optionsPanel=selectable.length?`
-    <div class="category-select"><select data-look-category aria-label="${t(wardrobeGroup)}">${selectable.map(key=>`<option value="${key}" ${key===lookCategory?'selected':''}>${lookLabels[key]}</option>`).join('')}</select></div>
-    <div class="outfits">${clothes[lookCategory].map(([name,color],index) => `<button data-action="outfit" data-id="${index}" aria-pressed="${look[lookCategory]===index}"><i style="--swatch:${color}"></i><span>${name}${owned(lookCategory,index)?'':`<small>${t('Try on')} · ${shopPrice(lookCategory,index)}</small>`}</span></button>`).join('')}</div>`:'';
-
- const panel=wardrobeGroup==='Shop'?shopPanel():wardrobeGroup==='My looks'?savedLooksPanel():groupSliders+optionsPanel;
-  return `<section class="wardrobe profile-styling"><div class="wardrobe-header"><h2>Personal style</h2></div>
-    <div class="profile-editor"><div class="preview-wrap"><div class="stage character-preview"><canvas id="profile-avatar" data-orbit="profile" width="540" height="672" aria-label="Your 3D fashion character"></canvas></div>
-    <div class="mirror-actions"><button class="secondary" data-action="rotate">${t('Rotate')}</button><button class="secondary" data-action="random">${t('Surprise me')}</button><button class="secondary" data-action="reset-look">${t('Reset')}</button><button class="primary" data-action="group" data-id="Shop">${t('Shop')}</button></div></div>
-    <div><button class="subtle editorial-look" data-action="editorial-look">Try cherry editorial look</button><div class="wardrobe-groups">${Object.keys(wardrobeGroups).map(group => `<button data-action="group" data-id="${group}" aria-pressed="${wardrobeGroup===group}">${group}</button>`).join('')}</div>
-    ${panel}</div></div>
-    <button class="primary" data-action="page" data-id="studio">${icon('studio')} Go to Studio</button></section>`;
+function profileStyling(){
+ const controls=groupControls(wardrobeGroup);if(!controls.includes(lookCategory))lookCategory=controls[0];
+ const option=lookCategory&&clothes[lookCategory],shape=lookCategory&&Object.hasOwn(shapeControls,lookCategory);
+ const control=shape?shapeSliders({[lookCategory]:controlLabel(lookCategory)},profileDraft??look,'data-shape-key'):option?`<label class="editor-value"><span class="editor-swatch" style="--swatch:${option[look[lookCategory]]?.[1]??'transparent'}"></span><select data-look-option aria-label="${esc(t(controlLabel(lookCategory)))}">${option.map(([name],index)=>`<option value="${index}" ${look[lookCategory]===index?'selected':''}>${esc(t(name))}${owned(lookCategory,index)?'':` · ${t('Try on')} ${shopPrice(lookCategory,index)}`}</option>`).join('')}</select></label>`:'';
+ const panel=wardrobeGroup==='Shop'?shopPanel():wardrobeGroup==='My looks'?savedLooksPanel():control;
+ return `<section class="look-editor-shell${profileControlsVisible?'':' controls-hidden'}" aria-label="Personal style">
+ <header class="look-editor-header"><button class="editor-pill" data-action="profile-done">Done</button><strong>Personal style</strong><button class="editor-pill ${profileMcpInfo?.linked?'connected':''}" data-action="mcp-panel">${profileMcpInfo?.linked?'MCP connected':'Connect MCP'}</button></header>
+ <div class="look-stage"><canvas id="profile-avatar" data-orbit="profile" width="540" height="720" aria-label="Your 3D fashion character"></canvas>
+ <div class="look-stage-tools"><button class="editor-pill" data-action="rotate">Rotate</button><label class="view-picker"><select data-profile-framing aria-label="Character view">${[['auto','Auto zoom'],['full','Full body'],['face','Close-up'],['hair','Hair'],['upper','Upper body'],['shoes','Shoes'],['bag','Bag'],['hands','Hands']].map(([value,label])=>`<option value="${value}" ${profileFraming===value?'selected':''}>${t(label)}</option>`).join('')}</select></label><button class="editor-pill" data-action="profile-toggle-controls" aria-pressed="${!profileControlsVisible}">${profileControlsVisible?'Hide controls':'Show controls'}</button></div></div>
+ <div class="look-control-panel" ${profileControlsVisible?'':'hidden'}><div class="look-select-row"><label><span>Editing</span><select data-wardrobe-group aria-label="Editing category">${Object.keys(wardrobeGroups).map(group=>`<option value="${esc(group)}" ${wardrobeGroup===group?'selected':''}>${esc(t(group))}</option>`).join('')}</select></label>${controls.length?`<label><span>Control</span><select data-editor-control aria-label="Control">${controls.map(key=>`<option value="${key}" ${key===lookCategory?'selected':''}>${esc(t(controlLabel(key)))}</option>`).join('')}</select></label>`:''}</div>
+ <div class="look-control-content">${panel}</div><div class="look-quick-actions"><select data-editor-action aria-label="More actions"><option value="">More actions</option>${[['editorial-look','Try cherry editorial look'],['random','Surprise me'],['reset-look','Reset'],['edit','Edit profile'],['studio','Go to Studio']].map(([value,label])=>`<option value="${value}">${t(label)}</option>`).join('')}</select><button class="editor-pill" data-action="group" data-id="Shop">Shop</button><button class="editor-pill" data-action="group" data-id="My looks">My looks</button></div></div></section>`;
 }
-
 function rankedEntries() {
   return state.leaderboard.map((row, index) => {
     const creator = profileFor(row.player);
@@ -496,9 +520,14 @@ main.addEventListener('change', async event => {
     lookWriting=true;
     try{await write('look',next);applyLook(next);}
     catch(error){announce(error.message);}
-    finally{lookWriting=false;profileDraft=undefined;drawProfileAvatar();event.target.value=look[key];event.target.parentElement.querySelector('output').value=look[key]-10;}
+    finally{lookWriting=false;profileDraft=undefined;drawProfileAvatar();updateProfileControls();void pollProfileMcp();}
     return;
   }
+  if(editorActive()&&event.target.matches('select[data-wardrobe-group]')){const group=event.target.value;if(Object.hasOwn(wardrobeGroups,group)){tryItem=undefined;profileDraft=undefined;wardrobeGroup=group;[lookCategory]=groupControls(group);profileFraming='auto';renderProfile();main.querySelector('[data-wardrobe-group]')?.focus({preventScroll:true});}return;}
+  if(editorActive()&&event.target.matches('select[data-editor-control]')){if(groupControls(wardrobeGroup).includes(event.target.value)){lookCategory=event.target.value;renderProfile();main.querySelector('[data-editor-control]')?.focus({preventScroll:true});}return;}
+  if(editorActive()&&event.target.matches('select[data-profile-framing]')){profileFraming=event.target.value;drawProfileAvatar();return;}
+  if(editorActive()&&event.target.matches('select[data-editor-action]')){const action=event.target.value;event.target.value='';if(action==='studio'){await navigate('studio');return;}if(['editorial-look','random','reset-look','edit'].includes(action)){const button=document.createElement('button');button.dataset.action=action;button.hidden=true;main.append(button);button.click();button.remove();}return;}
+  if(editorActive()&&event.target.matches('select[data-look-option]')){const key=lookCategory,index=Number(event.target.value);if(!clothes[key]?.[index])return;if(tryOnItem(key,index))return;const next={...look,[key]:index};lookWriting=true;try{await write('look',next);applyLook(next);}catch(e){announce(e.message);}finally{lookWriting=false;updateProfileControls();drawProfileAvatar();void pollProfileMcp();}return;}
   if(event.target.matches('select[data-design-slot]')){initDesign(event.target.value);renderBrand();localize(main);return;}
   if(event.target.matches('select[data-design-key]')){designDraft[event.target.dataset.designKey]=Number(event.target.value);drawDesign();return;}
   if(event.target.matches('select[data-venue-key]')){venueDraft[event.target.dataset.venueKey]=Number(event.target.value);drawVenuePreview();return;}
@@ -614,6 +643,13 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'comments': commentDialog(id); break;
+      case 'profile-open': if(profileOwn()){profileEditing=true;profileControlsVisible=true;renderProfile();}break;
+      case 'profile-done': if(editorActive()){profileEditing=false;profileDraft=undefined;tryItem=undefined;renderProfile();window.scrollTo(0,0);}break;
+      case 'profile-toggle-controls': if(editorActive()){profileControlsVisible=!profileControlsVisible;renderProfile();}break;
+      case 'mcp-panel': if(editorActive()){profileMcpInfo=await api('character-connect');showMcpPanel();}break;
+      case 'mcp-code': if(editorActive()){pairingCode=await write('character-connect',{action:'pair-code'});showMcpPanel();}break;
+      case 'mcp-copy': if(pairingCode?.expires>Date.now()){const text='Connect my Influenca character @'+state.me.handle+' with code '+pairingCode.code;try{await navigator.clipboard.writeText(text);announce('Connection code copied.');}catch{const field=dialog.querySelector('#mcp-code');field?.focus();field?.select();announce('Copy the selected code.');}}break;
+      case 'mcp-disconnect': if(editorActive()){await write('character-connect',{action:'unlink'});pairingCode=null;profileMcpInfo=await api('character-connect');renderProfile();showMcpPanel();}break;
       case 'edit': {
         const [first,last]=state.me.name.split(' ');
         const options=(list,chosen)=>list.map((v,i)=>`<option value="${i}" ${v===chosen?'selected':''}>${esc(v)}</option>`).join('');
@@ -621,7 +657,7 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'play-recipe': await playRecipe(id); break;
-      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; tryItem=undefined; profileDraft=undefined; wardrobeGroup = id; [lookCategory] = wardrobeGroups[id]; renderProfile(); break;
+      case 'group': if (page !== 'profile' || profileId && profileId !== state.me.id) break; tryItem=undefined; profileDraft=undefined; wardrobeGroup = id; [lookCategory] = groupControls(id); profileFraming='auto';renderProfile(); break;
       case 'category': if (page !== 'profile' || profileId && profileId !== state.me.id) break; lookCategory = id; renderProfile(); break;
       case 'filter': if (page==='studio' && photoFilters.includes(id)) { photoStyle.filter=id; renderStudio(); main.querySelector('[data-action=filter][aria-pressed=true]')?.focus(); } break;
       case 'effect': if (page==='studio' && photoEffects.includes(id)) { photoStyle.effect=id; renderStudio(); main.querySelector('[data-action=effect][aria-pressed=true]')?.focus(); } break;
@@ -754,5 +790,6 @@ dialog.addEventListener('submit', async event => {
   }
 });
 
+setInterval(pollProfileMcp,1800);
 localize(main);
 refresh().catch(error => { main.textContent = localizedText(error.message); });

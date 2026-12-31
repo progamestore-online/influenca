@@ -23,3 +23,21 @@ test('character MCP requires session possession, single-use consent, isolation, 
   assert.equal((await post(a.cookie,{action:'unlink'})).status,200);assert.equal(read(owner,id).status,404);
  }finally{await new Promise(r=>s.close(r));}
 });
+
+test('in-editor code requires the original session, matches the handle, and prevents stale browser writes',async()=>{
+ const s=createGame(':memory:');await new Promise(r=>s.listen(0,'127.0.0.1',r));const url='http://127.0.0.1:'+s.address().port;
+ const guest=async()=>{const r=await fetch(url+'/api/state');return {cookie:r.headers.get('set-cookie').split(';')[0],me:(await r.json()).me};};
+ const post=async(cookie,body,path='/api/character-connect',origin=url)=>{const r=await fetch(url+path,{method:'POST',headers:{Cookie:cookie,Origin:origin,'Content-Type':'application/json'},body:JSON.stringify(body)});return {status:r.status,data:await r.json()};};
+ try{const a=await guest(),b=await guest(),act=s.characterAction;assert.equal((await post(a.cookie,{action:'pair-code'},'/api/character-connect','https://wrong.example')).status,403);
+ const first=await post(a.cookie,{action:'pair-code'}),second=await post(a.cookie,{action:'pair-code'});assert.equal(first.status,200);assert.notEqual(first.data.code,second.data.code);
+ const req=(id,code,action='save')=>({category:'character-link',action,id,expected_revision:0,asset:{schema:1,id,revision:1,code}});
+ assert.equal(act(owner,req(a.me.handle,first.data.code)).status,410);assert.equal(act(owner,req(b.me.handle,second.data.code)).status,410);
+ assert.equal(act(owner,req(a.me.handle,second.data.code,'validate')).valid,true);assert.equal(act(owner,{category:'character-link',action:'list'}).linked,null);
+ assert.equal(act(owner,req(a.me.handle,second.data.code)).linked,true);assert.equal(act(other,req(a.me.handle,second.data.code)).status,410);
+ const current=act(owner,{category:'character',action:'get',id:a.me.handle});const edit={category:'character',action:'save',id:a.me.handle,expected_revision:1,asset:{...current.asset,revision:2,look:{...current.asset.look,hair:3}}};assert.equal(act(owner,edit).revision,2);
+ assert.equal((await post(a.cookie,{...current.asset.look,top:5,expected_character_revision:1},'/api/look')).status,409);
+ const saved=await post(a.cookie,{...edit.asset.look,top:5,expected_character_revision:2},'/api/look');assert.equal(saved.status,200);assert.equal(saved.data.revision,3);
+ const read=act(owner,{category:'character',action:'get',id:a.me.handle});assert.equal(read.asset.look.hair,3);assert.equal(read.asset.look.top,5);assert.equal(read.revision,3);
+ assert.equal((await post(a.cookie,{action:'unlink'})).status,200);assert.equal(act(owner,{category:'character',action:'get',id:a.me.handle}).status,404);
+ }finally{await new Promise(r=>s.close(r));}
+});

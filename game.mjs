@@ -388,7 +388,15 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
         break;
       }
       case 'look': {
-        const saved={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
+        const savedRaw=db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look;
+        const saved={...defaultLook,...JSON.parse(savedRaw)};
+        let revision;
+        if(data.expected_character_revision!==undefined){
+          const link=db.prepare('SELECT revision,snapshot FROM character_links WHERE player=?').get(player);
+          const current=link?link.revision+(link.snapshot===savedRaw?0:1):null;
+          if(!Number.isInteger(data.expected_character_revision)||current!==data.expected_character_revision)fail(409,'Your character changed in ChatGPT. Check the latest look.');
+          revision=current+1;
+        }
         const look = Object.fromEntries(Object.entries(clothes).map(([key, options]) => {
           const index = advancedLookKeys.includes(key)&&data[key]===undefined?saved[key]:data[key];
           if (!Number.isInteger(index) || !options[index]) fail(400, 'Choose an item from the wardrobe.');
@@ -401,12 +409,14 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false}={}) {
         }
         verifyOwned(player,look);
         db.transaction(()=>{
-          db.prepare('UPDATE profiles SET look = ? WHERE id = ?').run(JSON.stringify(look), player);
+          const serialized=JSON.stringify(look);db.prepare('UPDATE profiles SET look = ? WHERE id = ?').run(serialized, player);
+          if(revision!==undefined)db.prepare('UPDATE character_links SET revision=?,snapshot=? WHERE player=?').run(revision,serialized,player);
           // A changed garment cannot retain a misleading brand tag.
           for(const row of db.prepare('SELECT w.slot,i.design FROM worn_brand_items w JOIN brand_items i ON w.item=i.id WHERE w.player=?').all(player)){
             if(Object.entries(normalizeDesign(row.slot,JSON.parse(row.design))??JSON.parse(row.design)).some(([key,value])=>look[key]!==value))db.prepare('DELETE FROM worn_brand_items WHERE player=? AND slot=?').run(player,row.slot);
           }
         });
+        if(revision!==undefined)return json(res,{ok:true,revision});
         break;
       }
       case 'save-brand': {

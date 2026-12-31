@@ -170,7 +170,7 @@ function createCharacter(scene,look,shot){
  // accessories share a proportional transform. This avoids oversized toy heads.
  const headRoot=new THREE.Group(),headX=.78*([1,1.08,.95,1.03,1.05][look.faceShape]??1)*(1+v('faceWidthMorph')*.28)/shoulderFactor,headY=.78*([1,.94,1.07,.98,.96][look.faceShape]??1)*(1+v('faceLengthMorph')*.23);
  headRoot.scale.set(headX,headY,.77);
- headRoot.position.set(0,2.48*(1-headY)+.035,0);neckRoot.add(headRoot);
+ headRoot.position.set(0,2.48*(1-headY)+.035,0);neckRoot.add(headRoot);root.userData.profileHead=headRoot;
  const skin=surface(selected('skin',look),.73,0,.035), skinWarm=surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#c48776'),.18),.78,0,.015);
  const white=surface('#eee5dd',.42,0,.14), black=surface('#302520',.65,0,.03), iris=surface(selected('eyeColor',look),.35,0,.28), pupil=surface('#201b18',.26,0,.30);
  const lipstick=surface(look.lipColor?selected('lipColor',look):look.nails===3?'#804654':'#ad746c',.55,0,.12), gold=surface('#ffd18a',.20,.94,.5), silver=surface('#dbdcef',.18,.9,.55), pearl=surface('#fff0dd',.20,.25,.75);
@@ -189,7 +189,7 @@ function createCharacter(scene,look,shot){
  // The sculpted CC0 mesh and real shape targets are separate from the outfit renderer.
  const head=[0,2.78,.025];
  makeEditorialHead(headRoot,look,shot);
- shapeLathe(neckRoot,surface(new THREE.Color(selected('skin',look)).lerp(new THREE.Color('#e2b29c'),.28),.55,0,.09),[[.12,-.13],[.12,-.075],[.098,.025],[.097,.09],[.108,.14]],[0,2.43,-.015],[1,1,.91]);
+ shapeLathe(neckRoot,surface(selected('skin',look),.55,0,.09),[[.12,-.13],[.12,-.075],[.098,.025],[.097,.09],[.108,.14]],[0,2.43,-.015],[1,1,.91]);
  hairStyle(headRoot,look,head);
  // Head rotates slightly as a single pose; model clothes are layered silhouettes.
  const waistFactor=1+v('waistMorph')*.31;if(couture)editorialBodice(body,top,trim,skin,{fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});else makeTop(body,top,trim,{kind:look.top,fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});
@@ -510,7 +510,7 @@ function makeScene(look,shot,style){
  else if(shot.frame===2){cam.position.set(.15,2.32*h,2.75*h);cam.lookAt(0,2.23*h,0);}
  else if(shot.frame===1){cam.position.set(.18,2.1*h,6.5*h);cam.lookAt(0,1.7*h,-.1);}
  else {cam.position.set(.16,1.94*h,5.18*h);cam.lookAt(0,1.68*h,.01);}
- return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue)]),base:doll.rotation.y};
+ return {scene,doll,cam,key:JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,style.light,style.venue??null,style.venueAsset??null,style.venueScene??null,Boolean(style.emptyVenue),Boolean(style.profileFocus)]),base:doll.rotation.y};
 }
 function disposeBundle(){
  if(!bundle)return;
@@ -588,6 +588,19 @@ export function poseHandles(){
   out[key]=[(p.x*.5+.5)*100,(-p.y*.5+.5)*100];
  }return out;
 }
+// Responsive dressing-room-only camera framing. Capture cameras and immutable
+// post recipes remain unchanged. Fit the real character to the viewport aspect.
+function frameProfile(b,mode){
+ const doll=b.doll,cam=b.cam,rig=doll.userData.rig,head=doll.userData.profileHead;
+ doll.updateMatrixWorld(true);const h=doll.userData.heightRatio||1,center=new THREE.Vector3();let height,width;
+ if(mode==='full'){const box=new THREE.Box3().setFromObject(doll),size=box.getSize(new THREE.Vector3());box.getCenter(center);height=size.y*1.065;width=Math.max(size.x,size.z)*1.10;center.z=0;}
+ else if(mode==='face'||mode==='hair'){if(head)head.localToWorld(center.set(0,mode==='face'?2.79:2.62,.04));else center.set(0,(mode==='face'?2.78:2.6)*h,0);height=(mode==='face'?.82:1.42)*h;width=(mode==='face'?.74:1.22)*h;}
+ else if(mode==='shoes'){const a=rig.leftKnee.getWorldPosition(new THREE.Vector3()),c=rig.rightKnee.getWorldPosition(new THREE.Vector3());center.copy(a.add(c).multiplyScalar(.5));center.y-=.52*h;center.z=0;height=1.04*h;width=1.03*h;}
+ else if(mode==='bag'||mode==='hands'){const joint=rig.leftWrist;center.copy(joint.getWorldPosition(new THREE.Vector3()));center.y-=mode==='bag'?.15*h:.045*h;height=(mode==='bag'?1.24:.86)*h;width=(mode==='bag'?1.12:.9)*h;}
+ else{center.copy(rig.waist.getWorldPosition(new THREE.Vector3()));center.y+=.34*h;center.z=0;height=1.9*h;width=1.4*h;}
+ const span=Math.max(height,width/Math.max(.25,cam.aspect)),dist=span/(2*Math.tan(THREE.MathUtils.degToRad(cam.fov/2)))+.16*h;
+ cam.position.set(center.x,center.y,center.z+dist);cam.lookAt(center);cam.updateMatrixWorld(true);
+}
 /** Draw one actual three-dimensional frame into the same capture surface used by Profile, Studio and shared recipe posts. */
 export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
  if(!canvas)return false;
@@ -598,11 +611,12 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
  }
  try {
   if(failed)throw new Error('3D unavailable');
-  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,cleanStyle.venueAsset??null,cleanStyle.venueScene??null,Boolean(cleanStyle.emptyVenue)]);
+  const r=getRenderer(),key=JSON.stringify([look,shot.pose,shot.frame,shot.expression??null,cleanStyle.light,cleanStyle.venue??null,cleanStyle.venueAsset??null,cleanStyle.venueScene??null,Boolean(cleanStyle.emptyVenue),Boolean(cleanStyle.profileFocus)]);
   if(!bundle||bundle.key!==key){disposeBundle();bundle=makeScene(look,shot,cleanStyle);}
   if(r.domElement.width!==canvas.width||r.domElement.height!==canvas.height){r.setSize(canvas.width,canvas.height,false);}
   bundle.cam.aspect=canvas.width/canvas.height;bundle.cam.updateProjectionMatrix();
   animateDoll(bundle,shot,time,(cleanStyle.previewTurn||0)+radians(shot.turn??0));
+  if(cleanStyle.profileFocus)frameProfile(bundle,cleanStyle.profileFocus);
   r.render(bundle.scene,bundle.cam);
   composite(canvas,r.domElement,cleanStyle);
   return true;

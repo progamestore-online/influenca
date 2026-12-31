@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import {smoothSeamNormals} from './mesh-normals.js';
 import {morph,expressionFor,lookColor} from '../public/studio.js';
 import headData from './character-data/head-points.js';
 import headIndex from './character-data/head-index.js';
@@ -53,11 +54,14 @@ function deformation(look,shot){
    for(let i=0;i<eyes.length;i+=3)if(side*eyes[i]>=0){eyes[i]=cx+(eyes[i]-cx)*wide;eyes[i+1]=cy+(eyes[i+1]-cy)*high;}
    for(let i=0;i<p.length;i+=3)if(side*p[i]>0&&p[i+2]>-.23){const x=p[i]-cx,y=p[i+1]-cy,blend=gaussian(x,.123)*gaussian(y,.13);p[i]+=x*(wide-1)*blend;p[i+1]+=y*(high-1)*blend;}
  }
+ // Taper the incomplete source shoulder boundary into the neck volume.
+ // Keep actual face and jaw vertices unchanged.
+ for(let i=0;i<p.length;i+=3){const t=Math.max(0,Math.min(1,(-p[i+1]-.40)/.19)),w=t*t*(3-2*t);p[i]*=1-.62*w;p[i+2]=-.29+(p[i+2]+.29)*(1-.60*w);}
  return {p,eyes};
 }
 const baseColor=(look)=>new THREE.Color(lookColor('skin',look));
 function makeMesh(parent,pos,indices,colors,mat){
- const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('color',new THREE.BufferAttribute(colors,3));geo.setIndex(new THREE.BufferAttribute(indices,1));geo.computeVertexNormals();
+ const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('color',new THREE.BufferAttribute(colors,3));geo.setIndex(new THREE.BufferAttribute(indices,1));smoothSeamNormals(geo);
  const mesh=new THREE.Mesh(geo,mat);mesh.position.set(0,2.80,.325);mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;
 }
 function gaussian(v,scale){return Math.exp(-Math.pow(v/scale,2));}

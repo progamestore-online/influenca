@@ -8,7 +8,7 @@ const digest=value=>createHash('sha256').update(value).digest('hex');
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
 const ttl=10*60*1000;
 export function characterMcp(db){
- db.exec(`CREATE TABLE IF NOT EXISTS character_links(owner TEXT PRIMARY KEY,player TEXT UNIQUE NOT NULL REFERENCES profiles(id),revision INTEGER NOT NULL,snapshot TEXT NOT NULL);CREATE TABLE IF NOT EXISTS character_link_challenges(owner TEXT PRIMARY KEY,handle TEXT NOT NULL,hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL);`);
+ db.exec(`CREATE TABLE IF NOT EXISTS character_links(owner TEXT PRIMARY KEY,player TEXT UNIQUE NOT NULL REFERENCES profiles(id),revision INTEGER NOT NULL,snapshot TEXT NOT NULL);CREATE TABLE IF NOT EXISTS character_link_challenges(owner TEXT PRIMARY KEY,handle TEXT NOT NULL,hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS character_pair_codes(player TEXT PRIMARY KEY REFERENCES profiles(id),hash TEXT UNIQUE NOT NULL,expires INTEGER NOT NULL);`);
  const linked=owner=>db.prepare('SELECT l.*,p.handle,p.name,p.look FROM character_links l JOIN profiles p ON p.id=l.player WHERE l.owner=? AND p.npc=0').get(owner);
  const rowByPlayer=player=>db.prepare('SELECT l.*,p.handle,p.name,p.look FROM character_links l JOIN profiles p ON p.id=l.player WHERE l.player=? AND p.npc=0').get(player);
  const sync=row=>{if(!row)return null;if(row.snapshot!==row.look){const revision=row.revision+1;db.prepare('UPDATE character_links SET revision=?,snapshot=? WHERE owner=?').run(revision,row.look,row.owner);return {...row,revision,snapshot:row.look};}return row;};
@@ -21,11 +21,21 @@ export function characterMcp(db){
   if(!input||!['character','character-link'].includes(input.category))return error(400,'Unsupported character category');
   const {category,action,id,asset,expected_revision}=input;
   if(category==='character-link'){
-   if(action==='schema')return {category,version:1,description:'Request a one-time link to your own existing Influenca character. Open the returned private link in the same browser you play on and confirm. The public handle alone is never sufficient.',example:{schema:1,id:'zara_snow_12345678',revision:1},expires_in_seconds:600};
+   if(action==='schema')return {category,version:1,description:'Connect your own existing Influenca character. Either request the private link and confirm it in your game browser, or use a one-time code copied from Profile → Connect MCP (include code in asset). A public handle alone is never sufficient.',example:{schema:1,id:'zara_snow_12345678',revision:1},code_example:{schema:1,id:'zara_snow_12345678',revision:1,code:'32 hexadecimal characters copied from the game'},expires_in_seconds:600};
    if(action==='list'){const row=sync(linked(owner));return {linked:row?{id:row.handle,revision:row.revision}:null};}
-   if(!validHandle(id)||!['validate','save'].includes(action)||expected_revision!==0||!exact(asset,['schema','id','revision'])||asset.schema!==1||asset.id!==id||asset.revision!==1)return error(400,'Invalid link request');
+   const byCode=exact(asset,['schema','id','revision','code']);
+   if(!validHandle(id)||!['validate','save'].includes(action)||expected_revision!==0||(!byCode&&!exact(asset,['schema','id','revision']))||asset.schema!==1||asset.id!==id||asset.revision!==1)return error(400,'Invalid link request');
    const existing=linked(owner);if(existing&&existing.handle!==id)return error(409,'Disconnect the current character in the game before linking another.');
    if(existing)return {linked:true,id,revision:sync(existing).revision,preview_url:'https://influenca.progamestore.online/connect-character'};
+   if(byCode){
+    if(typeof asset.code!=='string'||!(/^[a-f0-9]{32}$/.test(asset.code)))return error(400,'Invalid pairing code.');
+    const pair=db.prepare('SELECT c.player,c.expires,p.handle,p.look FROM character_pair_codes c JOIN profiles p ON p.id=c.player WHERE c.hash=? AND p.npc=0').get(digest(asset.code));
+    if(!pair||pair.expires<=Date.now()||pair.handle!==id)return error(410,'Code expired, invalid, or belongs to a different character.');
+    if(rowByPlayer(pair.player))return error(409,'Disconnect the existing character link first.');
+    if(action==='validate')return {valid:true,revision:1};
+    db.transaction(()=>{db.prepare('INSERT INTO character_links VALUES (?,?,?,?)').run(owner,pair.player,1,pair.look);db.prepare('DELETE FROM character_pair_codes WHERE player=?').run(pair.player);db.prepare('DELETE FROM character_link_challenges WHERE owner=?').run(owner);});
+    return {linked:true,id,revision:1,preview_url:'https://influenca.progamestore.online/connect-character'};
+   }
    if(action==='validate')return {valid:true,revision:1};
    const secret=randomBytes(32).toString('hex'),expires=Date.now()+ttl;
    db.prepare('INSERT INTO character_link_challenges(owner,handle,hash,expires) VALUES (?,?,?,?) ON CONFLICT(owner) DO UPDATE SET handle=excluded.handle,hash=excluded.hash,expires=excluded.expires').run(owner,id,digest(secret),expires);
@@ -52,13 +62,19 @@ export function characterMcp(db){
   if(request.method!=='POST')return reply({error:'Method unavailable'},405);
   if(request.headers.get('origin')!==new URL(request.url).origin)return reply({error:'Open Influenca directly to connect.'},403);
   let data;try{const raw=await request.text();if(raw.length>1024)throw Error();data=JSON.parse(raw);}catch{return reply({error:'Invalid connection request'},400);}
-  if(exact(data,['action'])&&data.action==='unlink'){db.prepare('DELETE FROM character_links WHERE player=?').run(player.id);return reply({linked:false});}
+  if(exact(data,['action'])&&data.action==='unlink'){db.transaction(()=>{db.prepare('DELETE FROM character_links WHERE player=?').run(player.id);db.prepare('DELETE FROM character_pair_codes WHERE player=?').run(player.id);});return reply({linked:false});}
+  if(exact(data,['action'])&&data.action==='pair-code'){
+   if(rowByPlayer(player.id))return reply({error:'This character is already connected.'},409);
+   const code=randomBytes(16).toString('hex'),expires=Date.now()+ttl;
+   db.prepare('INSERT INTO character_pair_codes(player,hash,expires) VALUES (?,?,?) ON CONFLICT(player) DO UPDATE SET hash=excluded.hash,expires=excluded.expires').run(player.id,digest(code),expires);
+   return reply({code,expires,handle:player.handle});
+  }
   if(!exact(data,['action','token'])||data.action!=='link'||typeof data.token!=='string'||!(/^[a-f0-9]{64}$/.test(data.token)))return reply({error:'Invalid connection request'},400);
   const challenge=db.prepare('SELECT owner,handle,expires FROM character_link_challenges WHERE hash=?').get(digest(data.token));
   if(!challenge||challenge.expires<Date.now())return reply({error:'This link has expired. Request a new one.'},410);
   if(challenge.handle!==player.handle)return reply({error:'This is not the expected Influenca profile. Open the link where you play as @'+challenge.handle+'.'},403);
   const old=rowByPlayer(player.id),owner=linked(challenge.owner);if(old&&old.owner!==challenge.owner||owner&&owner.player!==player.id)return reply({error:'Disconnect the existing character link first.'},409);
-  db.transaction(()=>{if(!old)db.prepare('INSERT INTO character_links VALUES (?,?,?,?)').run(challenge.owner,player.id,1,player.look);db.prepare('DELETE FROM character_link_challenges WHERE owner=?').run(challenge.owner);});
+  db.transaction(()=>{if(!old)db.prepare('INSERT INTO character_links VALUES (?,?,?,?)').run(challenge.owner,player.id,1,player.look);db.prepare('DELETE FROM character_link_challenges WHERE owner=?').run(challenge.owner);db.prepare('DELETE FROM character_pair_codes WHERE player=?').run(player.id);});
   return reply({linked:true,handle:player.handle});
  }
  return {action,browser};
