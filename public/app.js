@@ -230,9 +230,16 @@ async function refresh() {
 window.addEventListener('online',()=>{if(page==='outfits')void loadOutfits().then(()=>{if(page==='outfits')renderOutfits();});if(editorActive()&&wardrobeGroup==='My looks')void loadOutfits().then(()=>{if(editorActive()&&wardrobeGroup==='My looks')renderProfile();});});
 window.addEventListener('offline',()=>{outfitsOnline=false;outfitLoadError=false;if(page==='outfits')renderOutfits();});
 
-async function navigate(target, profile) {
-  if (recording) return;
-  if(page==='outfits'&&target!=='outfits'&&wardrobeDraft){if(!confirm('Discard your unsaved outfit draft?'))return;wardrobeDraft=undefined;}
+const historySession=crypto.randomUUID();
+let historyIndex=1,restoringHistory=false;
+const historyEntry=(index,target,profile)=>({influencaSession:historySession,index,page:target,...(profile?{profile}:{})});
+history.replaceState(historyEntry(0,'home'),'', '#home');
+history.pushState(historyEntry(historyIndex,'home'),'', '#home');
+
+async function navigate(target, profile, {fromHistory=false}={}) {
+  if (recording) return false;
+  if(page==='outfits'&&target!=='outfits'&&wardrobeDraft){if(!confirm('Discard your unsaved outfit draft?'))return false;wardrobeDraft=undefined;}
+  if(!fromHistory&&(target!==page||profile!==profileId))history.pushState(historyEntry(++historyIndex,target,profile),'','#'+target);
   profileReturnPage=undefined;
   if(target!==page){tryItem=undefined;draftShop=false;shopThumbs.stop();}
   if(target==='studio'){includePet=false;petCapture={...defaultPetCapture};}
@@ -246,7 +253,25 @@ async function navigate(target, profile) {
   if(target==='outfits' && page==='outfits'){outfitsLoaded=false;renderOutfits();await loadOutfits();if(page==='outfits')renderOutfits();}
   window.scrollTo(0, 0);
   main.focus({ preventScroll: true });
+  return true;
 }
+
+window.addEventListener('popstate',async event=>{
+  if(restoringHistory){restoringHistory=false;return;}
+  const entry=event.state;
+  if(entry?.influencaSession!==historySession)return;
+  const restore=()=>{restoringHistory=true;history.go(historyIndex-entry.index);};
+  if(recording||submitting||creating||outfitBusy||(lookWriting&&!profileEdits.busy)){restore();return;}
+  if(dialog.open){
+    if((draft?.wizard||dialog.querySelector('form'))&&!confirm('Discard unsaved changes and close this dialog?')){restore();return;}
+    dialog.close();restore();return;
+  }
+  if(profileEdits.busy)await profileEdits.wait();
+  try{
+    if(await navigate(entry.page,entry.profile,{fromHistory:true}))historyIndex=entry.index;
+    else restore();
+  }catch(error){announce(error.message);restore();}
+});
 
 const profileFor = id => state.profiles.find(person => person.id === id);
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('');

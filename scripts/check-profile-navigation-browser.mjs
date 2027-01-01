@@ -30,9 +30,21 @@ try{
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
   await send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/`});
   await waitFor("Boolean(document.querySelector('nav button[data-id=profile]'))");
+  await tap('nav button[data-id=explore]');
+  await waitFor("Boolean(document.querySelector('[data-action=discover-tab]'))");
+  await evaluate('history.back()');
+  await waitFor("document.querySelector('nav [data-id=home]')?.getAttribute('aria-current')==='page'");
+  await evaluate('history.forward()');
+  await waitFor("document.querySelector('nav [data-id=explore]')?.getAttribute('aria-current')==='page'");
+  await evaluate('history.back()');
+  await waitFor("document.querySelector('nav [data-id=home]')?.getAttribute('aria-current')==='page'");
   await evaluate(`(()=>{const original=fetch;window.writes=[];window.fetch=async(input,options)=>{if(options?.method==='POST'){window.writes.push(input);if(input==='/api/look')await new Promise(r=>setTimeout(r,500));}return original(input,options)}})()`);
   await tap('nav button[data-id=profile]');
   await waitFor("Boolean(document.querySelector('[data-action=profile-open]'))");
+  await tap('main [data-action=edit]');await waitFor("document.querySelector('dialog').open");
+  await evaluate('window.confirm=()=>true;history.back()');
+  await waitFor("!document.querySelector('dialog').open && document.querySelector('nav [data-id=profile]')?.getAttribute('aria-current')==='page'");
+  await waitFor("history.state?.page==='profile'");
   if(!await evaluate("!!document.querySelector('.profile-card') && !!document.querySelector('.posts-title') && !document.querySelector('[data-action=profile-done]')"))throw Error('Normal profile missing');
   await tap('[data-action=profile-open]');await waitFor("Boolean(document.querySelector('[data-action=profile-done]'))");
   await tap('[data-action=profile-done]');await waitFor("Boolean(document.querySelector('[data-action=profile-open]'))");
@@ -53,6 +65,13 @@ try{
   await tap('[data-action=wardrobe-shop]');await waitFor("Boolean(document.querySelector('[data-action=profile-done]'))");
   await tap('[data-action=profile-done]');await waitFor("Boolean(document.querySelector('[data-action=wardrobe-shop]'))");
   if(!await evaluate("document.querySelector('[data-action=wardrobe-view][data-id=\"My items\"]').getAttribute('aria-pressed')==='true' && document.querySelector('nav [data-id=outfits]').getAttribute('aria-current')==='page'"))throw Error('Wardrobe return or selection is incorrect');
+  await waitFor("Boolean(document.querySelector('[data-action=create-wardrobe-draft]:not(:disabled)'))");
+  await tap('[data-action=create-wardrobe-draft]');await waitFor("Boolean(document.querySelector('[data-draft-name]'))");
+  await evaluate("(()=>{const e=document.querySelector('[data-draft-name]');e.value='Party';e.dispatchEvent(new Event('change',{bubbles:true}));window.confirm=()=>false;history.back()})()");
+  await pause(500);
+  await waitFor("history.state?.page==='outfits'");
+  if(!await evaluate("document.querySelector('[data-draft-name]')?.value==='Party' && document.querySelector('nav [data-id=outfits]')?.getAttribute('aria-current')==='page'"))throw Error('Declining Back lost the outfit draft');
+  await tap('[data-action=cancel-wardrobe-draft]');
   console.log(`Profile and Wardrobe journey passed at ${width}px`);
  }
  if(errors.length)throw Error(`Browser exceptions: ${errors.join(', ')}`);
