@@ -41,6 +41,18 @@ try{
   await evaluate(`(()=>{const original=fetch;window.writes=[];window.fetch=async(input,options)=>{if(options?.method==='POST'){window.writes.push(input);if(input==='/api/look')await new Promise(r=>setTimeout(r,500));}return original(input,options)}})()`);
   await tap('nav button[data-id=profile]');
   await waitFor("Boolean(document.querySelector('[data-action=profile-open]'))");
+  if(width<620){
+   for(const tab of ['saved','heart','pet']){
+    await tap(`#context-tabs [data-id=${tab}]`);
+    await waitFor(`history.state?.page==='${tab}' && document.querySelector('#context-tabs [data-id=${tab}]')?.getAttribute('aria-pressed')==='true' && document.querySelector('nav [data-id=profile]')?.getAttribute('aria-current')==='page'`);
+    if(!await evaluate(`document.querySelector('#context-tabs [data-id=${tab}]').getAttribute('aria-pressed')==='true' && [...document.querySelectorAll('nav [aria-current=page]')].filter(e=>getComputedStyle(e).display!=='none').length===1`))throw Error(`Incorrect ${tab} selection`);
+    await evaluate('history.back()');await waitFor("history.state?.page==='profile' && document.querySelector('nav [data-id=profile]')?.getAttribute('aria-current')==='page'");
+   }
+   await tap('nav [data-id=studio]');await waitFor("history.state?.page==='studio' && Boolean(document.querySelector('#context-tabs [data-id=star]'))");
+   await tap('#context-tabs [data-id=star]');await waitFor("history.state?.page==='star' && document.querySelector('nav [data-id=studio]')?.getAttribute('aria-current')==='page'");
+   await evaluate('history.back()');await waitFor("history.state?.page==='studio' && document.querySelector('nav [data-id=studio]')?.getAttribute('aria-current')==='page'");
+   await tap('nav [data-id=profile]');await waitFor("document.querySelector('#context-tabs [data-id=profile]')?.getAttribute('aria-pressed')==='true' && Boolean(document.querySelector('[data-action=profile-open]'))");
+  }
   await tap('main [data-action=edit]');await waitFor("document.querySelector('dialog').open");
   await evaluate('window.confirm=()=>true;history.back()');
   await waitFor("!document.querySelector('dialog').open && document.querySelector('nav [data-id=profile]')?.getAttribute('aria-current')==='page'");
@@ -55,11 +67,13 @@ try{
   if(await evaluate("Boolean(document.querySelector('[data-action=studio-edit-character]'))"))throw Error('Redundant Studio shortcut remains');
   if(await evaluate('window.writes.length'))throw Error('Navigation mutated data');
   await evaluate("document.querySelector('nav button[data-id=profile]').click()");await waitFor("Boolean(document.querySelector('[data-action=profile-open]'))");
-  await send('Page.reload');await waitFor("Boolean(document.querySelector('nav button[data-id=profile]'))");
+  await evaluate('window.beforeReload=true');await send('Page.reload');await pause(1000);await waitFor("!window.beforeReload && Boolean(document.querySelector('nav button[data-id=profile]'))");
   await tap('nav button[data-id=profile]');await waitFor("Boolean(document.querySelector('[data-action=profile-open]'))");
-  await tap('nav button[data-id=explore]');await waitFor("Boolean(document.querySelector('[data-action=discover-tab][data-id=Creators]'))");await tap('[data-action=discover-tab][data-id=Creators]');await waitFor("Boolean(document.querySelector('main [data-action=person]'))");
-  if(!await evaluate("document.querySelector('[data-action=discover-tab][data-id=Creators]').getAttribute('aria-pressed')==='true' && document.querySelector('nav [data-id=explore]').getAttribute('aria-current')==='page'"))throw Error('Discover selection is incorrect');
-  await tap('main [data-action=person]');await waitFor("Boolean(document.querySelector('.profile-card'))");
+  await evaluate("document.querySelector('nav button[data-id=explore]').click()");await waitFor("Boolean(document.querySelector('[data-action=discover-tab][data-id=creators]'))");await tap('[data-action=discover-tab][data-id=creators]');await waitFor("Boolean(document.querySelector('main [data-discover-target=profile]'))");
+  if(!await evaluate("document.querySelector('[data-action=discover-tab][data-id=creators]').getAttribute('aria-pressed')==='true' && document.querySelector('nav [data-id=explore]').getAttribute('aria-current')==='page'"))throw Error('Discover selection is incorrect');
+  await tap('main [data-discover-target=profile]');await waitFor("Boolean(document.querySelector('.profile-card'))");
+  if(width<620 && !await evaluate("document.querySelector('nav [data-id=explore]').getAttribute('aria-current')==='page' && document.querySelector('#context-tabs').hidden"))throw Error('Public profile lost Discover origin or exposes private tabs');
+  if(width<620){await evaluate('history.back()');await waitFor("history.state?.page==='explore' && document.querySelector('nav [data-id=explore]').getAttribute('aria-current')==='page'");await evaluate('history.forward()');await waitFor("history.state?.page==='profile' && document.querySelector('nav [data-id=explore]').getAttribute('aria-current')==='page'");}
   if(await evaluate("!!document.querySelector('[data-action=profile-open]') || !document.querySelector('.profile-card [data-action=follow]')"))throw Error('Other profile is not read-only');
   await tap('nav button[data-id=outfits]');await waitFor("Boolean(document.querySelector('[data-action=wardrobe-shop]'))");
   await tap('[data-action=wardrobe-view][data-id="My items"]');

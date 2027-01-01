@@ -73,7 +73,7 @@ const main = document.querySelector('#main');
 const right = document.querySelector('#right');
 const navigation = document.querySelector('#navigation');
 const mobileContext=matchMedia('(max-width:620px)');
-mobileContext.addEventListener('change',renderContextTabs);
+mobileContext.addEventListener('change',()=>{renderContextTabs();updateNavigationSelection();});
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const languageKey='influenca.language';
@@ -490,19 +490,31 @@ window.addEventListener('offline',()=>{outfitsOnline=false;outfitLoadError=false
 
 const historySession=crypto.randomUUID();
 let historyIndex=1,restoringHistory=false;
-const historyEntry=(index,target,profile)=>({influencaSession:historySession,index,page:target,...(profile?{profile}:{})});
+const primaryPages=['home','explore','studio','outfits','profile'];
+function parentPage(target,profile,origin){
+  if(target==='profile'&&profile&&profile!==state?.me?.id)return origin??'profile';
+  if(primaryPages.includes(target))return target;
+  if(['saved','heart','pet'].includes(target))return 'profile';
+  if(target==='star')return 'studio';
+  if(['item','brand','venue'].includes(target))return origin??'explore';
+  return origin??'home';
+}
+let navigationParent=parentPage(page,profileId);
+const historyEntry=(index,target,profile,parent)=>({influencaSession:historySession,index,page:target,parent,...(profile?{profile}:{})});
 const detailPath=(target,id)=>location.pathname+'?'+new URLSearchParams({[detailParams[target]]:id??''});
 const postPath=id=>detailPath('post',id);
 const discoverPath=()=>{const params=new URLSearchParams(Object.fromEntries(['category','q','brand','sort','filter'].filter(key=>discover[key]&&(key!=='brand'||discover.category==='items')).map(key=>[key,discover[key]])));return location.pathname+'?'+params+'#explore';};
 const pagePath=(target,profile)=>target==='post'||(profile&&Object.hasOwn(detailParams,target))?detailPath(target,profile):target==='explore'?discoverPath():location.pathname+'#'+target;
-history.replaceState(historyEntry(0,page,profileId),'',pagePath(page,profileId));
-history.pushState(historyEntry(historyIndex,page,profileId),'',pagePath(page,profileId));
+history.replaceState(historyEntry(0,page,profileId,navigationParent),'',pagePath(page,profileId));
+history.pushState(historyEntry(historyIndex,page,profileId,navigationParent),'',pagePath(page,profileId));
 
-async function navigate(target, profile, {fromHistory=false}={}) {
+async function navigate(target, profile, {fromHistory=false,parent}={}) {
   if (recording) return false;
   if(page==='outfits'&&target!=='outfits'&&wardrobeDraft){if(!confirm('Discard your unsaved outfit draft?'))return false;wardrobeDraft=undefined;}
   if(page==='explore'&&target!=='explore')discover.scroll=window.scrollY;
-  if(!fromHistory&&(target!==page||profile!==profileId))history.pushState(historyEntry(++historyIndex,target,profile),'',pagePath(target,profile));
+  const nextParent=fromHistory&&primaryPages.includes(parent)?parent:parentPage(target,profile,navigationParent);
+  if(!fromHistory&&(target!==page||profile!==profileId))history.pushState(historyEntry(++historyIndex,target,profile,nextParent),'',pagePath(target,profile));
+  navigationParent=nextParent;
   profileReturnPage=undefined;
   if(target!==page){tryItem=undefined;draftShop=false;shopThumbs.stop();}
   if(target==='studio'){includePet=false;petCapture={...defaultPetCapture};}
@@ -531,7 +543,7 @@ window.addEventListener('popstate',async event=>{
   }
   if(profileEdits.busy)await profileEdits.wait();
   try{
-    if(await navigate(entry.page,entry.profile,{fromHistory:true}))historyIndex=entry.index;
+    if(await navigate(entry.page,entry.profile,{fromHistory:true,parent:entry.parent}))historyIndex=entry.index;
     else restore();
   }catch(error){announce(error.message);restore();}
 });
@@ -626,14 +638,22 @@ function renderContextTabs(){
  if(focused)tabs.querySelector('[data-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
 }
 
+function updateNavigationSelection(){
+  const selected=mobileContext.matches?navigationParent:page;
+  for(const button of navigation.querySelectorAll('nav button[data-id]')){
+    if(button.dataset.id===selected)button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  }
+}
 function renderChrome() {
   navigation.innerHTML = `<div class="nav-inner">
     <button class="brand" data-action="page" data-id="home">${icon('star')}<span>influenca<span class="brand-dot">.</span></span></button>
     <div id="context-tabs" role="group" hidden></div>
-    <nav aria-label="Main navigation">${menu.map(([key, title]) => `<button data-action="page" data-id="${key}" aria-label="${t(title)}" ${key === page ? 'aria-current="page"' : ''}>${icon(key)}<span>${title}</span></button>`).join('')}</nav>
+    <nav aria-label="Main navigation">${menu.map(([key, title]) => `<button data-action="page" data-id="${key}" aria-label="${t(title)}">${icon(key)}<span>${title}</span></button>`).join('')}</nav>
     <button class="primary create" data-action="page" data-id="studio">${icon('plus')} Create a post</button>
     <button class="identity person" data-action="page" data-id="profile">${avatar(state.me)}<span><strong>${esc(state.me.name)}</strong><small>@${esc(state.me.handle)}</small></span></button>
   </div>`;
+  updateNavigationSelection();
   const suggestions = state.profiles.filter(person => person.id !== state.me.id && !person.followed).slice(0, 3);
   right.innerHTML = `<div class="right-inner">
     <section class="prompt"><h2>${esc(state.brief.title)}</h2><p>${esc(state.brief.description)}</p><button data-action="page" data-id="star">View the brief ${icon('arrow')}</button></section>

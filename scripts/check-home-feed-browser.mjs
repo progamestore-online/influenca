@@ -42,10 +42,10 @@ try{
   await waitFor("Boolean(document.querySelector('section[aria-label=\"Feed\"]'))");
   const audit=await evaluate(`({strip:!!document.querySelector('.creators-strip'),brand:!!document.querySelector('.brand-feed-post'),avatars:document.querySelectorAll('main .avatar').length,suggested:!!document.querySelector('.feed-attribution'),overflow:document.documentElement.scrollWidth>innerWidth,posts:document.querySelectorAll('main article.post').length})`);
   if(audit.strip||!audit.brand||!audit.suggested||!audit.avatars||audit.overflow||audit.posts<2)throw Error(`Home audit ${width}: ${JSON.stringify(audit)}`);
-  await tap('main [data-action=person]');await waitFor("document.querySelector('nav [data-id=profile]')?.getAttribute('aria-current')==='page'");
+  await tap('main [data-action=person]');await waitFor(`document.querySelector('nav [data-id=${width<620?'home':'profile'}]')?.getAttribute('aria-current')==='page'`);
   await evaluate('history.back()');await waitFor("document.querySelector('nav [data-id=home]')?.getAttribute('aria-current')==='page'");
   if(width<1280){await tap('nav [data-id=profile]');await waitFor("Boolean(document.querySelector('#context-tabs [data-id=saved]'))");}
-  await tap(width<1280?'#context-tabs [data-id=saved]':'nav [data-id=saved]');await waitFor("document.querySelector('nav [data-id=saved]')?.getAttribute('aria-current')==='page'");
+  await tap(width<620?'#context-tabs [data-id=saved]':'nav [data-id=saved]');await waitFor(`document.querySelector('nav [data-id=${width<620?'profile':'saved'}]')?.getAttribute('aria-current')==='page'`);
   await tap('nav [data-id=profile]');await waitFor("document.querySelector('nav [data-id=profile]')?.getAttribute('aria-current')==='page'");
   console.log(`Home feed journey passed at ${width}px`);
  }
