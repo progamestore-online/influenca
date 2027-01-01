@@ -2,8 +2,10 @@
 import {test} from 'node:test';
 import {DatabaseSync} from 'node:sqlite';
 import {gameApi} from '../game.mjs';
+import {defaultLook} from '../public/studio.js';
+import {designSlots} from '../public/creations.js';
 
-test('home feed returns bounded, disjoint sections and stable followed-post pages',async t=>{
+test('home interleaves own and followed posts with real releases and survives a deleted cursor row',async t=>{
  const db=new DatabaseSync(':memory:');t.after(()=>db.close());const clock=1800000000000;
  const handle=gameApi({exec:s=>db.exec(s),prepare:s=>db.prepare(s),transaction:f=>f()},{now:()=>clock});
  const request=(path,cookie)=>handle(new Request('http://local/api/'+path,{headers:cookie?{cookie}:{}}));
@@ -13,29 +15,48 @@ test('home feed returns bounded, disjoint sections and stable followed-post page
  const insert=db.prepare("INSERT INTO posts(id,author,caption,location,type,artwork,created) VALUES (?,?,'','Studio','image/jpeg','studio.jpg',?)");
  for(let i=0;i<45;i++)insert.run('follow-'+i,followed.id,clock-i*1000);
  for(let i=0;i<12;i++)insert.run('suggest-'+i,other.id,clock-i*1000);
- insert.run('brand-post',brandOwner.id,clock-100000);
+ insert.run('own-post',viewer.id,clock);
  db.prepare('INSERT INTO fashion_brands VALUES (?,?,?,?,?,?)').run('brand',brandOwner.id,0,0,0,clock);
+ const design=Object.fromEntries(designSlots.top.map(key=>[key,defaultLook[key]]));
+ const brandItem=db.prepare('INSERT INTO brand_items(id,brand,slot,design,created,retired) VALUES (?,?,?,?,?,?)');
+ brandItem.run('brand-release','brand','top',JSON.stringify(design),clock,0);
+ brandItem.run('retired-release','brand','top',JSON.stringify(design),clock,1);
  db.prepare("INSERT INTO reactions VALUES (?,?,'save')").run(viewer.id,'suggest-8');
  const read=async path=>{const r=await request(path,viewer.cookie);assert.equal(r.status,200);return r.json();};
- const first=await read('feed');assert.deepEqual(Object.keys(first).sort(),['newBrandPosts','nextCursor','posts','trendingPosts']);
- assert.equal(first.posts.length,20);assert.ok(first.nextCursor);
- assert.ok(first.posts.every(p=>p.author===followed.id));
- assert.ok(first.posts.every((p,i,a)=>i===0||a[i-1].created>=p.created));
- assert.equal(first.trendingPosts[0].id,'suggest-8');assert.ok(first.trendingPosts.length<=5&&first.newBrandPosts.length<=5);
- assert.ok(first.trendingPosts.length&&first.newBrandPosts.length);
- const ids=[...first.posts,...first.trendingPosts,...first.newBrandPosts].map(p=>p.id);assert.equal(new Set(ids).size,ids.length);
+ const first=await read('feed');
+ assert.equal(first.posts.length,20);
+ assert.ok(first.nextCursor);
+ assert.ok(first.posts.some(p=>p.id==='own-post'));
+ assert.ok(first.posts.slice(0,3).every(p=>p.author===viewer.id||p.author===followed.id));
+ assert.equal(first.posts[3].id,'suggest-8');
+ assert.equal(first.posts[7].item.id,'brand-release');
+ assert.ok(!first.posts.some(p=>p.item?.id==='retired-release'));
  assert.deepEqual(await read('feed'),first);
  const home=await read('state?page=home');
  assert.deepEqual(home.feed,first);
  assert.equal(home.posts,undefined);
+
+ const lastPrimary=first.posts.findLast(p=>p.author===followed.id);
+ db.prepare('DELETE FROM posts WHERE id=?').run(lastPrimary.id);
  insert.run('new-follow',followed.id,clock+1);
- const second=await read('feed?after='+encodeURIComponent(first.nextCursor));
- assert.equal(second.posts.length,20);assert.ok(second.posts.every(p=>p.author===followed.id));
- assert.ok(second.posts.every(p=>!ids.includes(p.id)));assert.ok(!second.posts.some(p=>p.id==='new-follow'));
- const third=await read('feed?after='+encodeURIComponent(second.nextCursor));assert.equal(third.posts.length,5);assert.equal(third.nextCursor,null);
+ const seen=new Set(first.posts.map(post=>post.id));
+ let cursor=first.nextCursor;
+ while(cursor){
+  const next=await read('feed?after='+encodeURIComponent(cursor));
+  for(const post of next.posts){
+   assert.ok(!seen.has(post.id),'duplicate timeline card');
+   assert.notEqual(post.id,'new-follow');
+   seen.add(post.id);
+  }
+  cursor=next.nextCursor;
+ }
+ assert.equal([...seen].filter(id=>id.startsWith('follow-')).length,45);
  const saved=await read('state?page=saved');assert.deepEqual(saved.posts.map(p=>p.id),['suggest-8']);
  const profile=await read('state?page=profile&profile='+other.id);assert.ok(profile.posts.every(p=>p.author===other.id));
  assert.equal((await request('feed?after=missing',viewer.cookie)).status,400);
  db.prepare('DELETE FROM follows WHERE player=? AND target=?').run(viewer.id,followed.id);
- const empty=await read('feed');assert.equal(empty.posts.length,0);assert.equal(empty.nextCursor,null);
+ const discovery=await read('feed');
+ assert.ok(discovery.posts.some(post=>post.id==='own-post'));
+ assert.ok(discovery.posts.some(post=>post.item?.id==='brand-release'));
+ assert.ok(discovery.posts.length<=9);
 });
