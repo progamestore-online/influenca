@@ -14,6 +14,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: vars.PGS_INFLUENCA_TRUSTED_ENABLED != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

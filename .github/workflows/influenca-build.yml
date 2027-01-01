@@ -1,0 +1,54 @@
+name: Influenca Build
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: influenca-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test Influenca
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install frozen dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Test
+        run: npm test
+      - name: Package reviewed Worker and assets
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npx --no-install wrangler deploy --dry-run --outdir "$RUNNER_TEMP/influenca-worker"
+          python3 scripts/package-pgs-release.py \
+            --worker "$RUNNER_TEMP/influenca-worker/worker.js" \
+            --public public --bundle "$RUNNER_TEMP/pgs-release-bundle" \
+            --source-sha "$GITHUB_SHA"
+      - name: Upload verified release bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: pgs-influenca-release
+          path: ${{ runner.temp }}/pgs-release-bundle/
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 3
