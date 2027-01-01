@@ -11,7 +11,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
 import {defaultGrade} from '../public/photo-grade.js';
 
-test('editing one owned combination preserves the other and rejects brand items after collection removal',async()=>{
+test('saved looks post with available tags after a brand item is removed from the collection',async()=>{
  const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');
  const base='http://127.0.0.1:'+server.address().port;
  const guest=async()=>{const r=await fetch(base+'/api/state');return {cookie:r.headers.get('set-cookie').split(';')[0],state:await r.json()};};
@@ -21,10 +21,13 @@ test('editing one owned combination preserves the other and rejects brand items 
   await call(a.cookie,'save-brand',{first:0,last:0,style:0});
   const design=Object.fromEntries(designSlots.top.map(key=>[key,defaultLook[key]]));design.top=2;
   const item=(await call(a.cookie,'design-item',{slot:'top',design})).data.id;
-  const first=randomUUID(),second=randomUUID(),look={...defaultLook,...design,bottom:2,shoes:2};
-  const payload={id:first,name:'My look',look,revision:0,tags:[{id:item,slot:'top'}]};
+  const shoeDesign=Object.fromEntries(designSlots.shoes.map(key=>[key,defaultLook[key]]));shoeDesign.shoes=2;
+  const shoes=(await call(a.cookie,'design-item',{slot:'shoes',design:shoeDesign})).data.id;
+  const first=randomUUID(),second=randomUUID(),look={...defaultLook,...design,...shoeDesign,bottom:2};
+  const payload={id:first,name:'My look',look,revision:0,tags:[{id:item,slot:'top'},{id:shoes,slot:'shoes'}]};
   assert.equal((await call(b.cookie,'outfits',payload)).status,403);
   assert.equal((await call(b.cookie,'collect-brand-item',{item,collect:true})).status,200);
+  assert.equal((await call(b.cookie,'collect-brand-item',{item:shoes,collect:true})).status,200);
   assert.equal((await call(b.cookie,'outfits',payload)).status,200);
   assert.equal((await call(b.cookie,'outfits',{id:second,name:'Party',look:defaultLook,revision:0,tags:[]})).status,200);
   const edited={...look,bottom:3};
@@ -35,7 +38,20 @@ test('editing one owned combination preserves the other and rejects brand items 
   assert.deepEqual((await call(b.cookie,'state')).data.me.look,b.state.me.look);
   assert.equal((await call(b.cookie,'collect-brand-item',{item,collect:false})).status,200);
   assert.equal((await call(b.cookie,'outfits/wear',{id:first,revision:2,expectedLook:b.state.me.look})).status,403);
-  assert.equal((await call(b.cookie,'post',{kind:'photo',look:edited,shot:{pose:0,frame:0},filter:0,effect:0,light:0,caption:0,outfitId:first,outfitRevision:2})).status,403);
+  const photo={look:edited,shot:{pose:0,frame:0},filter:0,effect:0,light:0,outfitId:first,outfitRevision:2};
+  const post={...photo,kind:'photo',caption:0};
+  const tagged=await call(b.cookie,'post',{...post,tagItems:true,photos:[photo,{...photo,shot:{pose:0,frame:1}}]});
+  assert.equal(tagged.status,201);
+  const untagged=await call(b.cookie,'post',{...post,tagItems:false});
+  assert.equal(untagged.status,201);
+  const after=(await call(b.cookie,'state?page=profile')).data;
+  const taggedRecipe=after.posts.find(p=>p.id===tagged.data.id).recipe;
+  for(const recipe of [taggedRecipe,...taggedRecipe.photos]){
+    assert.deepEqual(recipe.look,edited);
+    assert.deepEqual(recipe.tags.map(tag=>tag.id),[shoes]);
+  }
+  assert.equal(after.posts.find(p=>p.id===untagged.data.id).recipe.tags,undefined);
+  assert.deepEqual(after.me.look,b.state.me.look);
  }finally{await new Promise(done=>server.close(done));}
 });
 
