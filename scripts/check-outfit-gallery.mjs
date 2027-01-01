@@ -30,6 +30,8 @@ try{
   await wait("!!document.querySelector('[data-action=page][data-id=profile]')");
   if(width===320)await evalJs("(async()=>{const s=await (await fetch('/api/state')).json();localStorage.setItem('influenca.looks.'+s.me.id,JSON.stringify([{...s.me.look,top:1}]));})()");
   await evalJs("document.querySelector('[data-action=page][data-id=profile]').click()");
+  await wait("!!document.querySelector('[data-action=profile-open]')");
+  await evalJs("document.querySelector('[data-action=profile-open]').click()");
   await wait("!!document.querySelector('[data-wardrobe-group]')");
   await wait("document.querySelector('#profile-avatar')?.dataset.renderFinish==='natural'");
   await expectFocus('full');

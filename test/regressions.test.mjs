@@ -6,6 +6,7 @@ import { createGame } from '../server.mjs';
 import { defaultLook, defaultShot } from '../public/studio.js';
 import { defaultVenue } from '../public/creations.js';
 import { briefs,scoreBrief } from '../public/briefs.js';
+import { photoFilters,photoEffects,lightPresets } from '../public/safe-content.js';
 test('deleting a daily post preserves its earned coins, career score and once-per-day entry; double submits are idempotent',async()=>{
  const server=createGame(':memory:',{allowLegacyVenueAuthoring:true}).listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
  async function guest(){let r=await fetch(base+'/api/state');return {cookie:r.headers.get('set-cookie').split(';')[0],state:await r.json()};}
@@ -13,9 +14,10 @@ test('deleting a daily post preserves its earned coins, career score and once-pe
  try{
   const a=await guest(),b=await guest();
   const look={...defaultLook},shot={...defaultShot};
-  for(const [key,value] of a.state.brief.criteria){if(key in look)look[key]=value;else shot[key]=value}
+  const style={filter:0,effect:0,light:0}, choices={filter:photoFilters,effect:photoEffects,light:lightPresets};
+  for(const [key,value] of a.state.brief.criteria){if(key in choices)style[key]=choices[key].indexOf(value);else if(key in look)look[key]=value;else shot[key]=value}
   await call(a,'look',look);
-  const payload={kind:'photo',look,shot,filter:0,effect:0,light:0,caption:0,requestId:randomUUID(),brief:a.state.brief.id};
+  const payload={kind:'photo',look,shot,...style,caption:0,requestId:randomUUID(),brief:a.state.brief.id};
   const [p,q]=await Promise.all([call(a,'post',payload,201),call(a,'post',payload,201)]);
   assert.equal(p.id,q.id);assert.equal(p.score,100);
   for(const [key,index]of [['top',6],['top',7],['top',8],['top',9],['bottom',6]])await call(a,'buy',{key,index});

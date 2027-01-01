@@ -161,7 +161,7 @@ function paintOutfitThumbnails(){
  const canvases=main.querySelectorAll('[data-outfit-thumb]');
  if(typeof IntersectionObserver==='function'){outfitThumbObserver=new IntersectionObserver(entries=>{if(generation!==outfitThumbGeneration)return;for(const entry of entries)if(entry.isIntersecting){outfitThumbObserver.unobserve(entry.target);add(entry.target);}},{rootMargin:'100px'});canvases.forEach(canvas=>outfitThumbObserver.observe(canvas));}else canvases.forEach(add);
 }
-let profileZoom=1,profilePan={x:0,y:0},profilePointers=new Map(),pinchStart,profileEditing=true,profileFraming='auto',profileControlsVisible=true,profileResize,profileMcpInfo=null,pairingCode=null,mcpReading=false,profileWriteEpoch=0;
+let profileZoom=1,profilePan={x:0,y:0},profilePointers=new Map(),pinchStart,profileEditing=false,profileFraming='auto',profileControlsVisible=true,profileResize,profileMcpInfo=null,pairingCode=null,mcpReading=false,profileWriteEpoch=0;
 const profileOwn=()=>page==='profile'&&state?.me&&(!profileId||profileId===state.me.id);
 const editorActive=()=>profileOwn()&&profileEditing;
 const controlLabel=key=>shapeControls[key]??lookLabels[key]??key;
@@ -235,7 +235,7 @@ async function navigate(target, profile) {
   if(target!==page){tryItem=undefined;draftShop=false;shopThumbs.stop();}
   if(target==='studio'){includePet=false;petCapture={...defaultPetCapture};}
   if(target!=='profile'){tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
-  else if(!profile||profile===state?.me?.id){profileEditing=true;profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};profileControlsVisible=true;}
+  else if(!profile||profile===state?.me?.id){profileEditing=false;profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};profileControlsVisible=true;}
   if(target==='brand'){brandPanel='collection';brandFilter='All';brandPage=1;brandSort='newest';showRetired=false;}
   page = target;
   profileId = profile;
@@ -751,7 +751,7 @@ function renderStudio() {
     </section>` : ''}
     <div class="studio-grid">
       <div class="studio-preview"><div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>${capture}</div>
-      <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="page" data-id="profile">Edit character in Profile</button></div>
+      <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="subtle" data-action="studio-edit-character">Edit character in Profile</button></div>
       ${studioPetControls()}
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
       <label>Venue<select data-venue-select><option value="">${t('No venue')}</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${selectedVenue===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
@@ -1198,6 +1198,7 @@ document.addEventListener('click', async event => {
       case 'clear-profile-picture': await write('profile-picture',{post:null});if(dialog.open)dialog.close();await refresh();announce('Profile picture removed.');break;
       case 'zoom-in': case 'zoom-out': if(editorActive()){profileZoom=Math.max(.65,Math.min(2.6,profileZoom*(action==='zoom-in'?1.25:.8)));drawProfileAvatar();}break;
       case 'reset-zoom': if(editorActive()){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}break;
+      case 'studio-edit-character': if(page==='studio'){await navigate('profile');if(profileOwn()){profileEditing=true;renderProfile();}}break;
       case 'profile-open': if(profileOwn()){profileEditing=true;profileControlsVisible=true;renderProfile();}break;
       case 'profile-done': if(editorActive()){profileEditing=false;profileEdits.clearPreview();tryItem=undefined;renderProfile();window.scrollTo(0,0);}break;
       case 'profile-toggle-controls': if(editorActive()){profileControlsVisible=!profileControlsVisible;renderProfile();}break;
@@ -1258,7 +1259,7 @@ document.addEventListener('click', async event => {
       case 'wizard-clear-poses': if(draft?.wizard){delete draft.shot.sequence;if(draft.shot.motion===5)draft.shot.motion=1;renderOutfitWizard();}break;
       case 'wizard-filter': if(draft?.wizard&&photoFilters.includes(id)){draft.style.filter=id;renderOutfitWizard();}break;
       case 'wizard-reset': if(draft?.wizard){draft.style.filter='Original';draft.style.grade={version:2,...defaultGrade};renderOutfitWizard();}break;
-      case 'wardrobe-shop': await navigate('profile');await selectEditorGroup('Shop');break;
+      case 'wardrobe-shop': await navigate('profile');if(profileOwn()){profileEditing=true;renderProfile();await selectEditorGroup('Shop');}break;
       case 'create-wardrobe-draft': wardrobeDraft={owner:state.me.id,name:'My look',look:{...look},revision:0,tags:catalog().worn.filter(item=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===item.id)).map(({id,slot})=>({id,slot}))};wardrobeCategory='Outfit';wardrobeZoom=1;renderOutfits();break;
       case 'edit-wardrobe-draft': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const fashion=new Set([...Object.values(designSlots).flat(),'accessory','phone','extra','headwear']);const next={...look};for(const key of fashion)if(Object.hasOwn(next,key))next[key]=item.look[key]??defaultLook[key];wardrobeDraft={owner:state.me.id,id:item.id,name:item.name,look:next,revision:item.revision,tags:(item.preview?.tags??[]).map(tag=>({...tag}))};retainDraftTags();wardrobeZoom=1;renderOutfits();break;}
       case 'wardrobe-zoom-in': wardrobeZoom=Math.min(2.6,wardrobeZoom+.2);drawWardrobeDraft();break;
