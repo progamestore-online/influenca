@@ -680,3 +680,41 @@ select:focus-visible { outline:2px solid var(--purple); outline-offset:3px; }
   #context-tabs button { min-width:0; min-height:44px; border-radius:999px; font-size:14px; }
   #context-tabs button[aria-pressed=true] { background:var(--card); box-shadow:0 1px 5px #1b171f19; }
 }
+
+/* Wardrobe mobile layout */
+.draft-item-choices::before { content:attr(data-label); flex:0 0 70px; align-self:center; font-weight:600; }
+.draft-item-choices { grid-column:1/-1; }
+.draft-item-choices button { border:1px solid var(--line); border-radius:12px; background:var(--card); }
+.draft-color-choices button { flex:0 0 auto; min-height:44px; padding:8px 14px; border-radius:999px; font-size:14px; }
+.draft-preview-sticky { position:relative; width:fit-content; max-width:100%; }
+.draft-zoom { position:absolute; right:8px; bottom:8px; display:flex; gap:4px; }
+.draft-zoom button, .draft-actions button, .shop-filter-panel summary { border:1px solid var(--line); border-radius:999px; background:var(--card); padding:8px 14px; min-height:44px; }
+.draft-actions .primary { background:var(--purple); color:white; }
+.shop-filter-panel summary { display:inline-flex; align-items:center; cursor:pointer; list-style:none; }
+.shop-filter-panel summary::-webkit-details-marker { display:none; }
+@media(max-width:620px) {
+ .wardrobe-layout { display:block; }
+ .wardrobe-current-look { position:relative; top:auto; padding:12px; margin-bottom:16px; }
+ .wardrobe-current-look canvas { height:clamp(190px,32dvh,270px); }
+ .wardrobe-current-look [data-action=current-look-reset] { position:absolute; right:18px; bottom:18px; background:var(--card); border-radius:999px; }
+ .outfit-library > .outfit-toolbar { margin:8px 0 12px; }
+ .closet-filters .outfit-toolbar { display:flex; flex-wrap:nowrap; }
+ .closet-filters .outfit-toolbar button { flex:1; min-width:0; padding:6px; border:1px solid var(--line); border-radius:999px; background:var(--card); }
+ .closet-grid,.outfit-library .outfit-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .draft-preview-sticky { position:sticky; top:calc(62px + env(safe-area-inset-top)); z-index:3; width:100%; background:var(--paper); border:1px solid var(--line); border-radius:14px; }
+ .draft-preview-sticky #wardrobe-draft-preview { height:38dvh; max-height:38dvh; width:auto; max-width:100%; margin:auto; }
+ .draft-actions { position:sticky; bottom:calc(64px + env(safe-area-inset-bottom)); z-index:4; display:flex; flex-wrap:wrap; padding:8px; background:var(--paper); border:1px solid var(--line); border-radius:14px; }
+ .draft-actions button { flex:1; }
+ .wardrobe-shop > h1,.wardrobe-shop > .shop-back-wardrobe { display:none; }
+ .wardrobe-shop > #wardrobe-draft-preview { height:150px; width:auto; max-width:100%; margin:0 auto; }
+ .wardrobe-shop .shop-header { margin:4px 0; text-align:center; }
+ .wardrobe-shop .shop-header b { display:inline-block; background:var(--wash); border-radius:999px; padding:5px 12px; }
+ .shop-filters { flex-wrap:nowrap; overflow-x:auto; max-width:100%; margin:6px 0; }
+ .shop-filters button { flex:0 0 auto; white-space:nowrap; border:1px solid var(--line); border-radius:999px; background:var(--card); padding:6px 12px; }
+ .shop-filters button[aria-pressed=true] { border-color:var(--purple); color:var(--purple); }
+ .shop-filter-panel { margin:6px 0; }
+}
+
+.draft-swatch { display:inline-block; width:22px; height:22px; margin-right:6px; vertical-align:middle; border:1px solid var(--line); border-radius:50%; }
+
+.outfit-library .shape-sliders label[hidden] { display:none; }

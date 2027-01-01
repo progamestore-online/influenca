@@ -425,7 +425,7 @@ function ensureShopWishlist(){
   if(main.querySelector('[data-shop-filters]'))shopRender();
  }).catch(()=>{});
 }
-function shopRender(){const active=document.activeElement,action=active?.dataset?.action,id=active?.dataset?.id,key=active?.dataset?.key;if(page==='outfits'&&draftShop)renderWardrobeDraft();else if(editorActive())renderProfile();if(action){const match=[...main.querySelectorAll('[data-action]')].find(button=>button.dataset.action===action&&button.dataset.id===id&&button.dataset.key===key);match?.focus({preventScroll:true});}}
+function shopRender(){const active=document.activeElement,action=active?.dataset?.action,id=active?.dataset?.id,key=active?.dataset?.key,categoryScroll=main.querySelector('.shop-filters')?.scrollLeft??0;if(page==='outfits'&&draftShop)renderWardrobeDraft();else if(editorActive())renderProfile();const categories=main.querySelector('.shop-filters');if(categories)categories.scrollLeft=categoryScroll;if(action){const match=[...main.querySelectorAll('[data-action]')].find(button=>button.dataset.action===action&&button.dataset.id===id&&button.dataset.key===key);match?.focus({preventScroll:true});}}
 function shopBrandProducts(){
  return wardrobeBrandItems().map(item=>({
   id:item.id,key:item.slot,index:item.design[item.slot],name:item.name,price:0,brand:item.brand,brandName:item.brandName,design:item.design,
@@ -613,9 +613,10 @@ async function navigate(target, profile, {fromHistory=false,parent}={}) {
   page = target;
   profileId = profile;
   search = '';
+  if(target!=='explore')window.scrollTo(0,0);
   await refresh();
   if(target==='outfits' && page==='outfits'){if(wardrobeView==='My items')void loadCloset();outfitsLoaded=false;renderOutfits();await loadOutfits();if(page==='outfits')renderOutfits();}
-  window.scrollTo(0,target==='explore'?discover.scroll:0);
+  if(target==='explore')window.scrollTo(0,discover.scroll);
   main.focus({ preventScroll: true });
   return true;
 }
@@ -1182,11 +1183,13 @@ function renderOutfits(){
  const disabled=outfitsOnline?'':'disabled';
  if(wardrobeDraft||draftShop){releaseCurrentLookViewer();renderWardrobeDraft();return;}
  const currentLook=main.querySelector('.wardrobe-current-look');
+ const openOutfitMenu=main.querySelector('.outfit-card .card-menu[open] [data-action=post-outfit]')?.dataset.id;
  draftChoiceThumbs.stop();
  const cards=outfitLibrary.map(item=>`<article class="outfit-card">${outfitSelectMode?`<label class="outfit-select"><input type="checkbox" data-outfit-select="${esc(item.id)}" ${outfitSelected.has(item.id)?'checked':''}> Select ${esc(item.name)}</label>`:''}<button class="outfit-thumb" data-action="preview-outfit" data-id="${esc(item.id)}" aria-label="Preview ${esc(item.name)}"><canvas data-outfit-thumb="${esc(item.id)}" width="120" height="150" aria-hidden="true"></canvas></button><strong>${esc(item.name)}</strong><div class="outfit-actions"><button data-action="edit-wardrobe-draft" data-id="${esc(item.id)}" ${disabled}>Edit</button><details class="card-menu"><summary aria-label="Manage ${esc(item.name)}">&#8943;</summary><div><button data-action="wear-outfit" data-id="${esc(item.id)}" ${disabled}>Wear outfit</button><button data-action="post-outfit" data-id="${esc(item.id)}" ${disabled}>Post this outfit</button><button data-action="edit-outfit-name" data-id="${esc(item.id)}" ${disabled}>Rename</button><button data-action="duplicate-outfit" data-id="${esc(item.id)}" ${disabled}>Duplicate</button><button data-action="preview-outfit" data-id="${esc(item.id)}">Full look&#8230;</button><button data-action="remove-outfit" data-id="${esc(item.id)}" ${disabled}>Remove</button></div></details></div></article>`).join('');
  const items=closetPanel();
  main.innerHTML=`<section class="outfit-library"><h1 class="sr-only">Wardrobe</h1><div class="outfit-toolbar"><button data-action="wardrobe-view" data-id="My items" aria-pressed="${wardrobeView==='My items'}">My items</button><button data-action="wardrobe-view" data-id="My outfits" aria-pressed="${wardrobeView==='My outfits'}">My outfits</button><button class="primary" data-action="create-wardrobe-draft" ${disabled}>Create outfit</button><button data-action="wardrobe-shop">Shop</button></div><div class="wardrobe-layout"><section class="wardrobe-current-look"><h2>Current look</h2><canvas id="current-look-preview" aria-label="Your current character"></canvas><canvas data-current-look-fallback width="180" height="240" aria-label="Your current character in 2D" hidden></canvas><p data-current-look-error role="status" hidden></p><button data-action="current-look-retry" hidden>Retry 3D preview</button><button data-action="current-look-reset">Reset view</button></section><div class="wardrobe-items-panel">${wardrobeView==='My items'?items:`<p>${outfitsLoaded?(outfitsOnline?`${outfitLibrary.length} outfits saved`:"Offline. Reconnect to make changes."):'Loading your looks...'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${disabled}>Save current look</button><button class="secondary" data-action="reload-outfits">Refresh</button><button class="secondary" data-action="select-outfits" aria-pressed="${outfitSelectMode}">${outfitSelectMode?'Done selecting':'Select'}</button>${outfitSelectMode?`<button class="secondary" data-action="remove-selected-outfits" ${outfitSelected.size&&outfitsOnline?'':'disabled'}>${t('Delete selected')} (${outfitSelected.size})</button>`:''}</div><div class="outfit-grid">${cards|| (outfitsLoaded&&!outfitLoadError?'<p>No saved looks yet.</p>':'')}</div>`}</div></div></section>`;
  if(currentLook)main.querySelector('.wardrobe-current-look').replaceWith(currentLook);
+ if(openOutfitMenu)main.querySelector(`[data-action=post-outfit][data-id="${CSS.escape(openOutfitMenu)}"]`)?.closest('.card-menu')?.setAttribute('open','');
  if(outfitsLoaded&&outfitLoadError&&wardrobeView==='My outfits')main.querySelector('.wardrobe-items-panel > p').textContent='Could not load your outfits. Showing cached looks; refresh to try again.';
  const legacy=localLooks().slice(0,6).filter(Boolean).length;
  if(wardrobeView==='My outfits'&&legacy)main.querySelector('[data-action=reload-outfits]').insertAdjacentHTML('beforebegin',`<button data-action="import-outfits" ${disabled}>Import ${legacy} device looks</button>`);
@@ -1196,13 +1199,15 @@ function renderOutfits(){
 const draftChoiceThumbs=createProductThumbnails({attribute:'data-draft-thumb',datasetKey:'draftThumb',lookup:id=>{const [slot,value]=id.split(':');const index=Number(value);return clothes[slot]?.[index]?{slot,design:{[slot]:index}}:undefined;},render:drawBrandProduct});
 function renderWardrobeDraft(){
  renderContextTabs();
- if(draftShop){draftChoiceThumbs.stop();main.innerHTML=`<section class="outfit-library"><h1>${t('Shop')}</h1><button data-action="shop-return">${t(wardrobeDraft?'Back to outfit':'Back to Wardrobe')}</button><canvas id="wardrobe-draft-preview" class="preview" width="360" height="450" aria-label="${esc(t('Try-on preview'))}"></canvas>${shopPanel()}</section>`;drawWardrobeDraft();localize(main);shopThumbs.start(main);return;}
+ if(draftShop){draftChoiceThumbs.stop();main.innerHTML=`<section class="outfit-library wardrobe-shop"><h1>${t('Shop')}</h1><button data-action="shop-return" ${wardrobeDraft?'':'class="shop-back-wardrobe"'}>${t(wardrobeDraft?'Back to outfit':'Back to Wardrobe')}</button><canvas id="wardrobe-draft-preview" class="preview" width="360" height="450" aria-label="${esc(t('Try-on preview'))}"></canvas>${shopPanel()}</section>`;drawWardrobeDraft();localize(main);shopThumbs.start(main);return;}
  const keys=[...editorControls('Wardrobe',wardrobeCategory),...(wardrobeCategory==='Other'?['headwear']:[])];
- main.innerHTML=`<section class="outfit-library"><h1 class="sr-only">${wardrobeDraft.id?'Edit outfit':'Create outfit'}</h1><canvas id="wardrobe-draft-preview" class="preview" width="360" height="450" aria-label="Outfit draft preview"></canvas><div class="outfit-toolbar"><button data-action="wardrobe-zoom-out">Zoom out</button><button data-action="wardrobe-zoom-in">Zoom in</button></div><label>Category <select data-draft-category>${Object.keys(editorModes.Wardrobe).map(group=>`<option ${group===wardrobeCategory?'selected':''}>${esc(group)}</option>`).join('')}</select></label><div class="shape-sliders">${keys.map(key=>Object.hasOwn(shapeControls,key)?`<label>${esc(t(controlLabel(key)))} <input type="range" min="0" max="20" step="1" data-draft-key="${key}" value="${wardrobeDraft.look[key]}"></label>`:clothes[key]?`<label>${esc(t(controlLabel(key)))} <select data-draft-key="${key}">${clothes[key].map(([name],index)=>owned(key,index)?`<option value="${index}" ${wardrobeDraft.look[key]===index?'selected':''}>${esc(t(name))}</option>`:'').join('')}</select></label>`:'').join('')}</div><label>Name <select data-draft-name>${['My look','Everyday','Editorial','Party','Dreamy','Sporty'].map(name=>`<option ${name===wardrobeDraft.name?'selected':''}>${esc(name)}</option>`).join('')}</select></label><div class="outfit-toolbar"><button class="primary" data-action="save-wardrobe-draft">Save</button><button data-action="draft-shop">${t('Shop')}</button><button data-action="cancel-wardrobe-draft">Cancel</button></div></section>`;
+ main.innerHTML=`<section class="outfit-library"><h1 class="sr-only">${wardrobeDraft.id?'Edit outfit':'Create outfit'}</h1><div class="draft-preview-sticky"><canvas id="wardrobe-draft-preview" class="preview" width="360" height="450" aria-label="Outfit draft preview"></canvas><div class="draft-zoom"><button data-action="wardrobe-zoom-out" aria-label="Zoom out">&#8722;</button><button data-action="wardrobe-zoom-in" aria-label="Zoom in">+</button></div></div><label>Category <select data-draft-category>${Object.keys(editorModes.Wardrobe).map(group=>`<option ${group===wardrobeCategory?'selected':''}>${esc(group)}</option>`).join('')}</select></label><div class="shape-sliders">${keys.map(key=>Object.hasOwn(shapeControls,key)?`<label>${esc(t(controlLabel(key)))} <input type="range" min="0" max="20" step="1" data-draft-key="${key}" value="${wardrobeDraft.look[key]}"></label>`:clothes[key]?`<label>${esc(t(controlLabel(key)))} <select data-draft-key="${key}">${clothes[key].map(([name],index)=>owned(key,index)?`<option value="${index}" ${wardrobeDraft.look[key]===index?'selected':''}>${esc(t(name))}</option>`:'').join('')}</select></label>`:'').join('')}</div><label>Name <select data-draft-name>${['My look','Everyday','Editorial','Party','Dreamy','Sporty'].map(name=>`<option ${name===wardrobeDraft.name?'selected':''}>${esc(name)}</option>`).join('')}</select></label><div class="outfit-toolbar draft-actions"><button data-action="cancel-wardrobe-draft">Cancel</button><button data-action="draft-shop">${t('Shop')}</button><button class="primary" data-action="save-wardrobe-draft">Save</button></div></section>`;
  for(const select of main.querySelectorAll('select[data-draft-key]')){
   const key=select.dataset.draftKey;
-  if(!['top','bottom','shoes','bag','glasses','earrings','necklace','headwear','accessory'].includes(key))continue;
-  select.parentElement.insertAdjacentHTML('afterend',`<div class="draft-item-choices" role="group" aria-label="${esc(controlLabel(key))} choices">${[...select.options].map(option=>`<button type="button" data-action="draft-choice" data-key="${esc(key)}" data-id="${esc(option.value)}" aria-label="${esc(option.textContent)}" aria-pressed="${option.selected}"><canvas data-draft-thumb="${esc(key)}:${esc(option.value)}" width="80" height="100"></canvas><span>${esc(option.textContent)}</span></button>`).join('')}</div>`);
+  const garment=['top','bottom','shoes','bag','glasses','earrings','necklace','headwear','accessory'].includes(key);
+  const color=/Color$/.test(key);if(!garment&&!color)continue;
+  select.parentElement.hidden=true;
+  select.parentElement.insertAdjacentHTML('afterend',`<div class="draft-item-choices ${color?'draft-color-choices':''}" role="group" data-label="${esc(t(controlLabel(key)))}" aria-label="${esc(controlLabel(key))} choices">${[...select.options].map(option=>`<button type="button" data-action="draft-choice" data-key="${esc(key)}" data-id="${esc(option.value)}" aria-label="${esc(option.textContent)}" aria-pressed="${option.selected}">${garment?`<canvas data-draft-thumb="${esc(key)}:${esc(option.value)}" width="80" height="100"></canvas>`:`<i class="draft-swatch" style="background:${esc(clothes[key][Number(option.value)][1])}" aria-hidden="true"></i>`}<span>${esc(option.textContent)}</span></button>`).join('')}</div>`);
  }
  draftChoiceThumbs.start(main);
  const options=wardrobeBrandItems().filter(item=>keys.includes(item.slot));
@@ -1229,6 +1234,8 @@ function shopColor(hex){
  const h=(hue+360)%360;
  return h<25||h>=330?'Red and pink':h<75?'Warm':h<170?'Green':h<265?'Blue':'Purple';
 }
+let shopFiltersOpen=false;
+main.addEventListener('toggle',event=>{if(event.target.matches('.shop-filter-panel'))shopFiltersOpen=event.target.open;},true);
 function shopPanel(){
  ensureShopWishlist();
  const wishlist=shopWishlist(),credits=state.wardrobe?.coins??0,brands=shopBrandProducts();
@@ -1254,7 +1261,7 @@ function shopPanel(){
  return `<div class="shop-header"><b>${credits} ${t('Coins')}</b></div>
  ${tryItem?`<div class="try-controls"><strong>${t('Try-on preview')}</strong>${have(tryItem)?`<span>${t('Owned')}</span>`:`<button class="primary" data-action="confirm-shop-purchase">${t('Keep')}</button>`}<button class="secondary" data-action="cancel-try">${t('Discard')}</button></div>`:''}
  <div class="shop-filters" role="group" aria-label="${t('Category')}">${['All',...Object.keys(shopCategories),'Wishlist'].map(category=>`<button data-action="shop-category" data-id="${category}" aria-pressed="${shopCategory===category}">${t(category)}</button>`).join('')}</div>
- <div class="shop-refine" data-shop-filters>${filters}</div>
+ <details class="shop-filter-panel" ${shopFiltersOpen?'open':''}><summary>Filters</summary><div class="shop-refine" data-shop-filters>${filters}</div></details>
  <div class="shop-cards">${cards||`<p>${t('No matching items.')}</p>`}</div><div class="shop-pages"><button data-action="shop-previous" ${shopPage<=1?'disabled':''}>${t('Previous')}</button><span>${t('Page')} ${shopPage} / ${pages}</span><button data-action="shop-next" ${shopPage>=pages?'disabled':''}>${t('Next')}</button></div>`;
 }
 function savedLooksPanel(){
