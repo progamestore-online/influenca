@@ -1,4 +1,4 @@
-// Synthetic local-account browser smoke test. No production data is touched.
+﻿// Synthetic local-account browser smoke test. No production data is touched.
 import {spawn} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -36,7 +36,7 @@ try{
  const tap=async selector=>{const p=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
  await send('Runtime.enable');await send('Page.enable');
  for(const width of [320,390,1280]){
-  await send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<1280});
+  await send('Emulation.setDeviceMetricsOverride',{width,height:width===320?568:844,deviceScaleFactor:1,mobile:width<1280});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
   await send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/`});
   await waitFor("Boolean(document.querySelector('section[aria-label=\"Feed\"]'))");
@@ -95,6 +95,12 @@ try{
   if(width<1280){await tap('nav [data-id=profile]');await waitFor("Boolean(document.querySelector('#context-tabs [data-id=saved]'))");}
   await tap(width<620?'#context-tabs [data-id=saved]':'nav [data-id=saved]');await waitFor(`document.querySelector('nav [data-id=${width<620?'profile':'saved'}]')?.getAttribute('aria-current')==='page'`);
   await tap('nav [data-id=profile]');await waitFor("document.querySelector('nav [data-id=profile]')?.getAttribute('aria-current')==='page'");
+  await waitFor("Boolean(document.querySelector('[data-action=profile-settings]'))");
+  if(!await evaluate("document.documentElement.scrollWidth<=innerWidth && !document.querySelector('.profile-card [data-language]')"))throw Error('Profile overflow or language in hero');
+  await tap('[data-action=profile-settings]');await waitFor("document.querySelector('dialog[open] [data-language]')");
+  await evaluate("(()=>{const s=document.querySelector('dialog [data-language]');s.value='ja';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+  if(await evaluate("document.documentElement.lang")!=='ja')throw Error('Language setting did not apply');
+  await evaluate("(()=>{const s=document.querySelector('dialog [data-language]');s.value='auto';s.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('dialog').close()})()");
   console.log(`Home feed journey passed at ${width}px`);
  }
 

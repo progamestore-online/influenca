@@ -740,3 +740,36 @@ select:focus-visible { outline:2px solid var(--purple); outline-offset:3px; }
  .shoot-panel .wardrobe-header { margin-bottom:4px; }
 }
 @media (max-width:350px) { .studio-preview .stage { height:42dvh; } }
+/* Compact feed, discovery controls, and profile identity. */
+.post-header { gap:8px; }
+.post-header .person { flex:1; min-width:0; text-align:left; }
+.post-header .person span { min-width:0; }
+.post-header .person small { font-size:12px; line-height:1.3; overflow-wrap:anywhere; }
+.post-header .follow { flex:none; border-radius:999px; }
+.brand-feed-post .post-header { padding:4px 12px; }
+.brand-feed-post .post-header .subtle { background:var(--wash); border-radius:999px; padding:0 12px; }
+.brand-feed-link { gap:4px; padding:8px 12px 12px; }
+.brand-feed-link canvas { width:min(100%, 220px); }
+.brand-feed-cta { color:var(--purple); font-weight:700; font-size:13px; }
+.discover-search-row { grid-template-columns:minmax(0,1fr) 44px; }
+.discover-search-field { padding:0 0 0 10px; }
+.discover-clear,.discover-submit { display:grid; place-items:center; flex:none; width:44px; height:44px; padding:0; border-radius:999px; }
+.discover-submit { background:var(--wash); color:var(--purple); }
+.discover-filter-strip { display:flex; gap:8px; align-items:center; }
+.discover-filter-strip button,.discover-sort select { min-height:44px; border:1px solid var(--line); border-radius:999px; background:var(--card); color:var(--ink); padding:0 14px; font:inherit; }
+.discover-filter-strip button { font-weight:700; }
+.discover-filter-strip [data-filter-count] { color:var(--purple); }
+.discover-filters { grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr)); }
+.profile-handle { display:block; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
+.profile-creations button { flex:0 1 auto; padding:0 12px; color:var(--purple); background:transparent; }
+.profile-empty p { margin:0 0 8px; }
+.profile-empty button { min-height:44px; }
+@media(max-width:620px) {
+ .discover-filters:not(.is-open) { display:none; }
+ #main .profile-actions { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ #main .profile-actions [data-action=profile-open] { grid-column:1/-1; }
+ .brand-feed-link canvas { width:min(100%, 160px); }
+}
+@media(min-width:621px) { .discover-filter-strip button { display:none; } }
+
+#main:has(.feed-tools) { overflow-anchor:none; }

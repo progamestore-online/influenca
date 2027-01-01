@@ -803,14 +803,14 @@ async function loadMorePosts(button) {
 }
 
 function postCard(post) {
-  if(post.kind==='brand')return `<article class="post brand-feed-post" data-post="${esc(post.id)}"><div class="post-header"><button class="subtle" data-action="brand" data-id="${esc(post.item.brand)}">${esc(post.brandName)}</button><span class="feed-attribution">New release</span></div><button class="brand-feed-link" data-action="try-brand-item" data-id="${esc(post.item.id)}">${productThumb(post.item)}<strong>${esc(post.item.name)}</strong></button></article>`;
+  if(post.kind==='brand')return `<article class="post brand-feed-post" data-post="${esc(post.id)}"><div class="post-header"><button class="subtle" data-action="brand" data-id="${esc(post.item.brand)}">${esc(post.brandName)}</button><span class="feed-attribution">New release</span></div><button class="brand-feed-link" data-action="try-brand-item" data-id="${esc(post.item.id)}">${productThumb(post.item)}<strong>${esc(post.item.name)}</strong><span class="brand-feed-cta">${t('Try on')} ?</span></button></article>`;
   const person = profileFor(post.author) ?? { id: post.author, name: post.name, handle: post.handle };
   const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Fashion editorial" loading="lazy">`
     : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="${post.recipe.style?.finish==='Magazine finish'?720:540}" height="${post.recipe.style?.finish==='Magazine finish'?896:672}" aria-label="${post.recipe.kind==='clip'?'Fashion clip':'Fashion photo'}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
     : '<p class="empty">Photo unavailable.</p>';
   return `<article class="post" data-post="${esc(post.id)}">
-    <div class="post-header">${post.suggested?'<span class="feed-attribution">Trending creator</span>':''}<button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}</small></span></button>
-    ${post.suggested?`<span class="feed-attribution">${person.followers} followers</span>${followButton(person)}`:''}${post.brief_score !== null && post.brief_score !== undefined ? `<span class="score-chip">${post.brief_score}/100 · BRIEF</span>` : ''}${post.author === state.me.id ? `<button class="subtle" data-action="delete" data-id="${esc(post.id)}">Delete</button>` : ''}</div>
+    <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}${post.suggested?` ? ${t('Trending creator')} ? ${person.followers} ${t('followers')}`:''}</small></span></button>
+    ${post.suggested?followButton(person):''}${post.brief_score !== null && post.brief_score !== undefined ? `<span class="score-chip">${post.brief_score}/100 · BRIEF</span>` : ''}${post.author === state.me.id ? `<button class="subtle" data-action="delete" data-id="${esc(post.id)}">Delete</button>` : ''}</div>
     <div class="post-media ${post.recipe?.photos?.length?'has-carousel':''}">${visual}${post.recipe?.photos?.length?`<div class="carousel-controls" aria-label="Photo navigation"><button data-action="carousel-previous" data-id="${esc(post.id)}" aria-label="${esc(t('Previous photo'))}">&lt;</button>${post.recipe.photos.map((_,index)=>`<button data-action="carousel-page" data-id="${esc(post.id)}" data-page="${index}" aria-label="${esc(t('Photo'))} ${index+1}" aria-pressed="${index===0}"><span aria-hidden="true"></span></button>`).join('')}<button data-action="carousel-next" data-id="${esc(post.id)}" aria-label="${esc(t('Next photo'))}">&gt;</button></div>`:''}</div>
     <div class="post-body">
       <div class="post-actions">
@@ -973,10 +973,9 @@ function renderExplore() {
   const filterControl=options?`<label>${t(discoverFilterLabels[category])}<select name="filter" data-discover-select><option value="">${t('All')}</option>${options.map(([value,label])=>`<option value="${esc(value)}" ${value===filter?'selected':''}>${esc(t(label))}</option>`).join('')}</select></label>`:'';
   main.innerHTML=heading('','Discover')+`<section class="discover-catalogue">
     <form role="search" data-discover-search aria-label="${t('Discover search')}">
-      <div class="discover-search-row"><label class="discover-search-field">${icon('search')}<span class="sr-only">${t('Search Discover')}</span><input type="search" name="q" value="${esc(q)}" maxlength="80" placeholder="${t('Search Discover')}" autocomplete="off" spellcheck="false"></label>
-      <button type="button" class="secondary discover-clear" data-action="discover-clear" aria-label="${t('Clear search')}">${icon('x')}</button><button class="primary" type="submit">${t('Search')}</button></div>
+      <div class="discover-search-row"><div class="discover-search-field"><label class="sr-only" for="discover-query">${t('Search Discover')}</label><input id="discover-query" type="search" name="q" value="${esc(q)}" maxlength="80" placeholder="${t('Search Discover')}" autocomplete="off" spellcheck="false"><button type="button" class="discover-clear" data-action="discover-clear" aria-label="${t('Clear search')}">${icon('x')}</button></div><button class="discover-submit" type="submit" aria-label="${t('Search')}">${icon('search')}</button></div>
       <div class="discover-tabs" aria-label="${t('Discover sections')}">${tabs}</div>
-      <div class="discover-filters">${filterControl}<label>${t('Sort by')}<select name="sort" data-discover-select><option value="recent" ${sort==='recent'?'selected':''}>${t('Recent')}</option><option value="name" ${sort==='name'?'selected':''}>${t('Name A–Z')}</option></select></label>
+      <div class="discover-filter-strip"><button type="button" data-action="discover-filters" aria-expanded="false" aria-controls="discover-filters">${t('Filters')} <span data-filter-count>${Number(Boolean(filter))+Number(Boolean(category==='items'&&brand))}</span></button><label class="discover-sort"><span class="sr-only">${t('Sort by')}</span><select name="sort" data-discover-select><option value="recent" ${sort==='recent'?'selected':''}>${t('Recent')}</option><option value="name" ${sort==='name'?'selected':''}>${t('Name A–Z')}</option></select></label></div><div class="discover-filters" id="discover-filters">${filterControl}
       ${category==='items'?`<label>${t('Brand')}<input type="text" name="brand" value="${esc(brand)}" placeholder="${t('Any brand')}" maxlength="80" autocomplete="off"></label>`:''}</div>
     </form>
     <p class="sr-only" role="status" data-discover-status></p><div data-discover-results></div>
@@ -1042,6 +1041,7 @@ async function searchDiscover({append=false,focus=false}={}) {
 function readDiscoverForm(form) {
   const values=new FormData(form);
   for(const key of ['q','brand','filter','sort'])if(values.has(key))discover[key]=values.get(key).trim();
+  const count=form.querySelector('[data-filter-count]');if(count)count.textContent=Number(Boolean(discover.filter))+Number(Boolean(discover.category==='items'&&discover.brand));
 }
 
 function renderDiscoverItem() {
@@ -1126,7 +1126,7 @@ function renderProfile() {
     if(typeof ResizeObserver==='function'){profileResize=new ResizeObserver(()=>queuePreview(drawProfileAvatar));profileResize.observe(canvas);}
     drawProfileAvatar();paintOutfitThumbnails();if(wardrobeGroup==='Shop')shopThumbs.start(main);void pollProfileMcp();return;
   }
-  main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button><button class="follow" data-action="edit-pet">Pet</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}${postPager()}`;
+  main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="profile-handle">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button><button class="follow" data-action="edit-pet">Pet</button><button class="follow" data-action="profile-settings">${t('Settings')}</button></div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||(own?`<div class="empty profile-empty"><p>${t('Your story starts here.')}</p><button class="secondary" data-action="profile-studio">${t('Open Studio')}</button></div>`:'<p class="empty">No posts yet.</p>')}${postPager()}`;
   queueMicrotask(paintRecipes);queueMicrotask(paintAvatars);localize(main);
 }
 function autoProfileFocus(){return wardrobeGroup==='Nails'?'hands':['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Brows','Lashes','Lower lashes','Nose','Mouth','Expression','Makeup','Eyeliner','Lips','Glasses','Jewelry'].includes(wardrobeGroup)?'face':wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
@@ -1527,7 +1527,7 @@ main.addEventListener('input',event=>{
  if(Object.hasOwn(shapeControls,key)&&Number.isInteger(value)&&value>=0&&value<=20){wardrobeDraft.look[key]=value;retainDraftTags();drawWardrobeDraft();}
 });
 main.addEventListener('change', async event => {
-  if(page==='explore'&&event.target.matches('[data-discover-select]')){releaseTouchSelect(event.target);readDiscoverForm(event.target.form);void searchDiscover();return;}
+  if(page==='explore'&&event.target.matches('[data-discover-select]')){releaseTouchSelect(event.target);readDiscoverForm(event.target.form);const count=main.querySelector('[data-filter-count]');if(count)count.textContent=Number(Boolean(discover.filter))+Number(Boolean(discover.category==='items'&&discover.brand));void searchDiscover();return;}
   if(page==='outfits'&&event.target.matches('[data-closet-category]')){closetCategory=event.target.value;renderOutfits();return;}
   if(event.target.matches('[data-shop-filter]')){
     const key=event.target.dataset.shopFilter;
@@ -1864,6 +1864,7 @@ dialog.addEventListener('input',event=>{
  if(gradeKeys.includes(key)){draft.style.grade[key]=Number(el.value);drawWizardPreview();autosaveStudioDraft();}
 });
 dialog.addEventListener('change',event=>{
+ if(event.target.matches('select[data-language]')){selectLanguage(event.target.value);localize(dialog);return;}
  if(!draft?.wizard)return;
  const el=event.target;
  if(el.matches('#wizard-publish [name=caption]')&&captionChoices[Number(el.value)]!==undefined){draft.caption=Number(el.value);autosaveStudioDraft();return;}
@@ -2026,6 +2027,9 @@ document.addEventListener('click', async event => {
   button.disabled = true;
   try {
     switch (action) {
+      case 'profile-settings': modal(t('Settings'),languageControl());break;
+      case 'profile-studio': await navigate('studio');break;
+      case 'discover-filters': {const panel=main.querySelector('#discover-filters');const open=button.getAttribute('aria-expanded')!=='true';button.setAttribute('aria-expanded',String(open));panel.classList.toggle('is-open',open);break;}
       case 'discover-tab':
         if(page!=='explore'||!Object.hasOwn(discoverCategories,id)||id===discover.category)break;
         readDiscoverForm(main.querySelector('[data-discover-search]'));

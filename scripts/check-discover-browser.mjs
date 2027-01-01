@@ -36,11 +36,20 @@ try{
  const tap=async selector=>{const p=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
  await send('Runtime.enable');await send('Page.enable');
  for(const width of [320,390,1280]){
-  await send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<1280});
+  await send('Emulation.setDeviceMetricsOverride',{width,height:width===320?568:844,deviceScaleFactor:1,mobile:width<1280});
   await send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/?category=items&q=cherry#explore`});
   await waitFor("Boolean(document.querySelector('[data-discover-results] a'))");
   const audit=await evaluate(`({overflow:document.documentElement.scrollWidth>innerWidth,query:document.querySelector('[name=q]').value,card:!!document.querySelector('[data-discover-target=item]')})`);
   if(audit.overflow||audit.query!=='cherry'||!audit.card)throw Error(`Discover audit ${width}: ${JSON.stringify(audit)}`);
+  if(width<620){
+   if(await evaluate("getComputedStyle(document.querySelector('#discover-filters')).display!=='none'"))throw Error('Filters should start collapsed');
+   await tap('[data-action=discover-filters]');
+   if(!await evaluate("document.querySelector('[data-action=discover-filters]').getAttribute('aria-expanded')==='true' && getComputedStyle(document.querySelector('#discover-filters')).display!=='none'"))throw Error('Filters did not expand');
+   await evaluate("(()=>{const s=document.querySelector('[name=filter]');s.selectedIndex=1;s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+   if(await evaluate("document.querySelector('[data-filter-count]').textContent")!=='1')throw Error('Filter count did not update');
+   await evaluate("(()=>{const s=document.querySelector('[name=filter]');s.selectedIndex=0;s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+   await waitFor("Boolean(document.querySelector('[data-discover-target=item]'))");
+  }
   await evaluate("document.querySelector('[data-discover-target=item]').focus();document.activeElement.click()");
   await waitFor("Boolean(document.querySelector('.discover-item-detail'))");
   await evaluate('history.back()');
