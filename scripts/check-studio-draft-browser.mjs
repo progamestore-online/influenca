@@ -46,7 +46,12 @@ try{
   const design=Object.fromEntries(designSlots.top.map(key=>[key,defaultLook[key]]));
   design.top=2;
   const {id}=await call('design-item',{slot:'top',design});
-  await call('wear-brand-item',{item:id});
+  const beforeWear=await call('state');
+  await call('wear-brand-item',{
+   item:id,
+   expectedLook:beforeWear.me.look,
+   expectedWorn:beforeWear.creations.worn.map(item=>item.id),
+  });
   const current=await call('state'),outfit=randomUUID();
   await call('outfits',{id:outfit,name:'Everyday',look:current.me.look,revision:0});
   const saved=await call('outfits');
