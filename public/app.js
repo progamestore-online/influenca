@@ -234,7 +234,7 @@ async function navigate(target, profile) {
   if(page==='outfits'&&target!=='outfits'&&wardrobeDraft){if(!confirm('Discard your unsaved outfit draft?'))return;wardrobeDraft=undefined;}
   if(target!==page){tryItem=undefined;draftShop=false;shopThumbs.stop();}
   if(target==='studio'){includePet=false;petCapture={...defaultPetCapture};}
-  if(target!=='profile'){tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
+  if(target!=='profile'){profileEditing=false;tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
   else if(!profile||profile===state?.me?.id){profileEditing=false;profileFraming='auto';profileZoom=1;profilePan={x:0,y:0};profileControlsVisible=true;}
   if(target==='brand'){brandPanel='collection';brandFilter='All';brandPage=1;brandSort='newest';showRetired=false;}
   page = target;
