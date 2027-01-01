@@ -10,6 +10,16 @@ import {morph,lookColor} from '../public/studio.js';
 import {smoothSeamNormals} from './mesh-normals.js';
 const models=[waves,ponytail,longBob,curls],bytes=x=>Uint8Array.from(atob(x),c=>c.charCodeAt(0)),s16=x=>new Int16Array(bytes(x).buffer),u16=x=>new Uint16Array(bytes(x).buffer);
 const cache=new Map();
+export function fitHairCollar(positions,look){
+ const collared=look.neckline>=4||[0,1,4,5,8].includes(look.top);
+ if(!collared||![0,2,5,6,8,9,11,12].includes(look.hairstyle))return;
+ for(let i=0;i<positions.length;i+=3){
+  const y=positions[i+1],weight=THREE.MathUtils.smoothstep(-y,.28,.54);
+  positions[i]+=Math.sign(positions[i])*.030*weight;
+  positions[i+1]+=.025*weight;
+  if(positions[i+2]<-.22)positions[i+2]-=.026*weight;
+ }
+}
 const cubic=(a,b,c,d,t)=>.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t*t+(-a+3*b-3*c+d)*t*t*t);
 function sample(a,t,dim){
  const x=t*(a.length/dim-1),i=Math.floor(x),f=x-i,count=a.length/dim;
@@ -64,6 +74,7 @@ function fitPosition(p,look,headScale=1,bodyWidth=1){
 
   if(y<-.3){const t=Math.max(0,Math.min(1,(-y-.30)/.42)),f=t*t*(3-2*t);p[i+1]=-.3+(p[i+1]+.3)*(1+.34*length*f);if(look.hairstyle===9||look.hairstyle===10){p[i]*=1+(bodyWidth/headScale-1)*f;p[i+1]=-.3+(p[i+1]+.3)*(1+(bodyWidth/headScale-1)*f);}}
  }
+ fitHairCollar(p,look);
  return p;
 }
 function tex(){

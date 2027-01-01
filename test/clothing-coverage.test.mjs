@@ -1,11 +1,13 @@
 import test from 'node:test';import assert from 'node:assert/strict';import * as THREE from 'three';import {defaultLook} from '../public/studio.js';import {bootShaftHeight,topHem,legCoverage,exposedMidriff} from '../src/clothing-coverage.js';import {makeMidriff,makeTop} from '../src/garments.js';import {makeFootwear} from '../src/accessories.js';
 import {necklaceChainPoints} from '../src/necklace-fit.js';
 import {makeHandbag} from '../src/accessories.js';
-test('handbag moves outward for the requested skirt styles',()=>{
+test('the neutral handbag handle stays centered at the grip for any skirt',()=>{
  const grip=[-.3,1.45,.1];
  for(const bottom of [0,3,4,5]){
   const bag=makeHandbag(new THREE.Group(),grip,{...defaultLook,bag:1,bottom});
-  assert.ok(Math.abs((grip[0]-bag.position.x)-([3,4].includes(bottom)?.06:0))<1e-9);
+  const {grasp,handleTop}=bag.userData.skirtFit;
+  assert.ok(bag.position.clone().add(handleTop).distanceTo(grasp)<1e-9);
+  assert.equal(grasp.x,grip[0]);
  }
 });
 test('cropped garments expose a connected midriff and higher boots remove only covered leg surfaces',()=>{const hip=[.12,1.58,0],knee=[.14,.91,.015],ankle=[.19,.29,.1],high={...defaultLook,shoes:3,bootHeightMorph:20,bottom:4},low={...high,bootHeightMorph:0};const a=legCoverage(low,hip,knee,ankle),b=legCoverage(high,hip,knee,ankle);assert.ok(a.lower(.09,.06));assert.equal(b.lower(.09,.06),null);assert.equal(b.kneeVisible,false);assert.ok(b.upper(.125,.084).point[1]>knee[1]);const group=new THREE.Group(),skin=new THREE.MeshStandardMaterial({color:'#b88976'});assert.equal(makeMidriff(group,skin,{...defaultLook,topLengthMorph:20}),null);const belly=makeMidriff(group,skin,{...defaultLook,top:6,topLengthMorph:0,bottom:4});assert.ok(belly);assert.ok(exposedMidriff({...defaultLook,top:6,topLengthMorph:0}));assert.ok(Array.from(belly.geometry.attributes.position.array).every(Number.isFinite));const upper=new THREE.Group(),lower=new THREE.Group();makeFootwear(lower,ankle,1,high,{upper,hip,knee});assert.ok(upper.getObjectByName('articulated-upper-boot'));for(const mesh of [upper,lower])mesh.traverse(x=>{if(x.isMesh)assert.ok(Array.from(x.geometry.attributes.position.array).every(Number.isFinite));});});

@@ -21,7 +21,8 @@ test('two guest-created brands and photo venues are discoverable but only contai
  assert.equal((await call(a,'save-venue',{first:0,last:0,design:{...recipe,wall:999}})).status,400);
  let state=await data(b,'state');assert.equal(state.creations.brands.find(x=>x.id===brand.id).mine,false);assert.equal(state.creations.venues.find(x=>x.id===venue.id).mine,false);
  assert.ok(!('owner' in state.creations.brands[0]));assert.equal((await data(b,'brand-items?brand='+brand.id)).items[0].id,item.id);
- await data(b,'wear-brand-item',{item:item.id});state=await data(b,'state');assert.equal(state.me.look.topColor,2);assert.equal(state.creations.worn[0].id,item.id);
+ await data(b,'collect-brand-item',{item:item.id,collect:true});
+ await data(b,'wear-brand-item',{item:item.id,expectedLook:state.me.look,expectedWorn:[]});state=await data(b,'state');assert.equal(state.me.look.topColor,2);assert.equal(state.creations.worn[0].id,item.id);
  const post=await data(b,'post',{kind:'photo',look:state.me.look,shot:defaultShot,filter:0,effect:0,light:0,caption:0,venue:venue.id,tagItems:true,tags:[{name:'forged free text'}]},201);
  state=await data(b,'state');const captured=state.posts.find(p=>p.id===post.id);
  assert.deepEqual(captured.recipe.style.venue,recipe);assert.equal(captured.recipe.venue.id,venue.id);assert.equal(captured.recipe.tags.length,1);assert.equal(captured.recipe.tags[0].id,item.id);assert.equal(captured.recipe.tags[0].brand,brand.id);assert.ok(!JSON.stringify(captured).includes('forged free text'));

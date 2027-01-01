@@ -5,11 +5,25 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
 import {createGame} from '../server.mjs';
+import {defaultLook,defaultShot} from '../public/studio.js';
+import {designSlots} from '../public/creations.js';
 
 const browser=process.env.CHROME_PATH??'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
 const dir=await mkdtemp(join(tmpdir(),'influenca-browser-'));
 const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');
-const child=spawn(browser,['--headless=new','--disable-gpu','--no-first-run','--remote-debugging-port=0',`--user-data-dir=${dir}`,'about:blank'],{stdio:['ignore','ignore','pipe']});
+const origin=`http://127.0.0.1:${server.address().port}`;
+const author=(await fetch(origin+'/api/state')).headers.get('set-cookie').split(';')[0];
+async function authorAction(path,data){
+ const response=await fetch(origin+'/api/'+path,{method:'POST',headers:{cookie:author,origin,'content-type':'application/json'},body:JSON.stringify(data)});
+ if(!response.ok)throw Error(await response.text());
+ return response.json();
+}
+await authorAction('save-brand',{first:1,last:2,style:0});
+const taggedDesign={...Object.fromEntries(designSlots.top.map(key=>[key,defaultLook[key]])),top:4,topColor:0};
+const {id:taggedItem}=await authorAction('design-item',{slot:'top',design:taggedDesign});
+const taggedLook=await authorAction('wear-item',{item:taggedItem,expectedLook:defaultLook,expectedWorn:[]});
+const {id:post}=await authorAction('post',{kind:'photo',look:taggedLook.look,shot:defaultShot,light:0,filter:0,effect:0,caption:0,tagItems:true});
+const child=spawn(browser,['--headless=new','--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-first-run','--remote-debugging-port=0',`--user-data-dir=${dir}`,'about:blank'],{stdio:['ignore','ignore','pipe']});
 let errorText='';child.stderr.on('data',chunk=>errorText+=chunk);
 const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 let ws;
@@ -22,14 +36,15 @@ try{
  ws.addEventListener('message',event=>{const msg=JSON.parse(event.data);if(msg.id){const p=pending.get(msg.id);pending.delete(msg.id);msg.error?p.reject(new Error(msg.error.message)):p.resolve(msg.result);}else if(msg.method==='Runtime.exceptionThrown')errors.push(msg.params.exceptionDetails.text);});
  const send=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.text);return result.result.value;};
- const waitFor=async expression=>{for(let i=0;i<120;i++){if(await evaluate(expression))return;await pause(100);}throw new Error(`Timed out: ${expression}`);};
+ const waitFor=async expression=>{for(let i=0;i<120;i++){if(await evaluate(expression))return;await pause(100);}const debug=await evaluate("({previewError:[...document.querySelectorAll('[data-current-look-error],.closet-viewer-error')].find(element=>!element.hidden)?.textContent,dialog:document.querySelector('#dialog[open]')?.innerText,toast:document.querySelector('#toast')?.innerText})");throw new Error(`Timed out: ${expression} · ${JSON.stringify(debug)}`);};
  const tap=async selector=>{const p=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
  await send('Runtime.enable');await send('Page.enable');
  await send('Network.enable');
- for(const width of [320,390,1280]){
+ for(const width of (process.env.WARDROBE_QA_WIDTHS??'320,390,1280').split(',').map(Number)){
   await send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<1280});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
-  await send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/`});
+  await send('Network.clearBrowserCookies');
+  await send('Page.navigate',{url:origin+'/'});
   await waitFor("Boolean(document.querySelector('nav button[data-id=outfits]'))");
   await tap('nav button[data-id=outfits]');
   await waitFor("Boolean(document.querySelector('[data-action=create-wardrobe-draft]:not(:disabled)'))");
@@ -43,6 +58,9 @@ try{
   const beforeCloset=await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>JSON.stringify(s.me.look))");
   await tap('[data-action=wardrobe-view][data-id="My items"]');
   await waitFor("Boolean(document.querySelector('[data-closet-id]'))");
+  await waitFor("Boolean(document.querySelector('#current-look-preview')?.dataset.camera)");
+  const wardrobeLayout=await evaluate("(()=>{scrollTo(0,0);const model=document.querySelector('#current-look-preview').getBoundingClientRect();const items=document.querySelector('.closet-grid').getBoundingClientRect();return model.x<items.x&&model.bottom<innerHeight&&items.top<innerHeight&&document.documentElement.scrollWidth<=innerWidth})()");
+  if(!wardrobeLayout)throw Error('Current look and inventory are not visible together at '+width);
   const actual=await evaluate("[...document.querySelectorAll('[data-closet-id]')].map(e=>e.dataset.closetId).sort()");
   const expected=bought.items.filter(i=>!i.starter).map(i=>i.id).sort();
   if(JSON.stringify(actual)!==JSON.stringify(expected))throw Error('Closet ownership mismatch '+JSON.stringify({actual,expected}));
@@ -57,8 +75,11 @@ try{
   if(canvasRect.width<200||canvasRect.height<200)throw Error('Interactive preview too small');
   const beforeCamera=await evaluate("document.querySelector('#closet-preview').dataset.camera");
   const beforePixels=await evaluate("document.querySelector('#closet-preview').toDataURL()");
+  await waitFor(`document.elementFromPoint(${canvasRect.x},${canvasRect.y})?.id==='closet-preview'`);
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:canvasRect.x,y:canvasRect.y}]});
+  await pause(60);
   await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:canvasRect.x+45,y:canvasRect.y+10}]});
+  await pause(60);
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await waitFor(`document.querySelector('#closet-preview').dataset.camera!==${JSON.stringify(beforeCamera)}`);
   const dragged=await evaluate("JSON.parse(document.querySelector('#closet-preview').dataset.camera)");
@@ -67,7 +88,9 @@ try{
   if(beforePixels===afterPixels)throw Error('Orbit did not change rendered geometry');
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:2});
   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:canvasRect.x-30,y:canvasRect.y},{x:canvasRect.x+30,y:canvasRect.y}]});
+  await pause(60);
   await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:canvasRect.x-45,y:canvasRect.y+10},{x:canvasRect.x+55,y:canvasRect.y+10}]});
+  await pause(60);
   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await waitFor("JSON.parse(document.querySelector('#closet-preview').dataset.camera).zoom>1");
   const pinched=await evaluate("JSON.parse(document.querySelector('#closet-preview').dataset.camera)");
@@ -93,8 +116,40 @@ try{
   const draftMetrics=await evaluate("(()=>{const m=document.querySelector('#wardrobe-draft-preview').getBoundingClientRect();return {width:m.width,height:m.height,heading:!!document.querySelector('h1.sr-only'),overflow:document.documentElement.scrollWidth>innerWidth,controls:!!document.querySelector('[data-draft-category]')&&!!document.querySelector('[data-draft-name]')&&!!document.querySelector('[data-action=save-wardrobe-draft]')}})()");
   if(draftMetrics.width<150||draftMetrics.height<150||!draftMetrics.heading||draftMetrics.overflow||!draftMetrics.controls)throw Error('Draft layout failed: '+JSON.stringify(draftMetrics));
   await tap('[data-action=cancel-wardrobe-draft]');
-  console.log(`${width}px: geometry orbit, pinch, reset, retry, try-on and private draft passed`);
+  await waitFor("Boolean(document.querySelector('#current-look-preview')?.dataset.camera)");
+  const model=await evaluate("document.querySelector('#current-look-preview').toDataURL()");
+  const standardWear='[data-closet-id="top:6"] [data-action=closet-wear]';
+  await tap(standardWear);
+  await waitFor(`document.querySelector(${JSON.stringify(standardWear)})?.disabled`);
+  await waitFor(`document.querySelector('#current-look-preview').toDataURL()!==${JSON.stringify(model)}`);
+  if(await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>s.me.look.top)")!==6)throw Error('Standard wear did not apply');
+  await send('Page.navigate',{url:origin+'/?post='+post});
+  await waitFor("Boolean(document.querySelector('[data-action=tagged-wardrobe-item]'))");
+  const tag='[data-action=tagged-wardrobe-item][data-id="'+taggedItem+'"]';
+  await tap(tag);
+  await waitFor("Boolean(document.querySelector('#closet-preview')?.dataset.camera)");
+  if(await evaluate("Boolean(document.querySelector('#dialog [data-action=closet-wear]'))"))throw Error('Uncollected post item offers Wear');
+  await tap('#dialog [data-action=close]');
+  if(await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>s.me.look.top)")!==6)throw Error('Tagged try-on changed active look');
+  await tap(tag);
+  await waitFor("Boolean(document.querySelector('#dialog [data-action=wardrobe-context]'))");
+  await tap('#dialog [data-action=wardrobe-context]');
+  await waitFor("location.hash==='#outfits'&&Boolean(document.querySelector('#dialog:modal [data-action=wardrobe-collect]'))&&!document.querySelector('#dialog [data-action=wardrobe-context]')&&Boolean(document.querySelector('#closet-preview')?.dataset.camera)");
+  await tap('#dialog [data-action=wardrobe-collect]');
+  await waitFor("Boolean(document.querySelector('#dialog [data-action=closet-wear]'))");
+  if(await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>s.me.look.top)")!==6)throw Error('Collect equipped the item');
+  await tap('#dialog [data-action=closet-wear]');
+  await waitFor("!document.querySelector('#dialog').open&&Boolean(document.querySelector('#current-look-preview')?.dataset.camera)");
+  const equipped=await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>({top:s.me.look.top,worn:s.creations.worn[0]?.id}))");
+  if(equipped.top!==taggedDesign.top||equipped.worn!==taggedItem)throw Error('Tagged Wear did not apply exact owned item');
+  console.log(`${width}px: current look, orbit, pinch, reset, retry, draft, standard wear and tagged item flow passed`);
  }
+ await authorAction('retire-brand-item',{item:taggedItem,retired:true});
+ await send('Page.navigate',{url:origin+'/?post='+post});
+ await waitFor("Boolean(document.querySelector('[data-action=tagged-wardrobe-item]'))");
+ await tap('[data-action=tagged-wardrobe-item]');
+ await waitFor("document.querySelector('#dialog p[role=alert]:not([hidden])')?.textContent.includes('unavailable')");
+ if(await evaluate("Boolean(document.querySelector('#dialog [data-action=closet-wear]'))"))throw Error('Retired tag offers Wear');
  if(errors.length)throw new Error(`Browser exceptions: ${errors.join(', ')}`);
 }finally{
  ws?.close();child.kill();await new Promise(resolve=>server.close(resolve));await pause(500);await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:100});

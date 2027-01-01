@@ -208,7 +208,20 @@ export function makeSkirt(parent,mat,trim,{length=.42,flare=0,fold=0,kind=3}={})
    const slope=Math.min(1.45,Math.abs(leg.side*dx+leg.forward*dz));
    return leg.x*dx+leg.z*dz+leg.radius*Math.sqrt(1+slope*slope);
  }
- return {mesh:skirt,update(left,right,leftFoot,rightFoot){
+ return {mesh:skirt,leftEdgeAt(y){
+   const ring=sides+1,end=rows*ring;
+   if(y>p.getY(0)||y<p.getY(end))return null;
+   let prev=0;
+   for(let row=1;row<=rows;row++){
+    const at=row*ring;
+    if(y>=p.getY(at)){
+     const fraction=(p.getY(prev)-y)/(p.getY(prev)-p.getY(at));
+     return mix(p.getX(prev+sides*.75),p.getX(at+sides*.75),fraction);
+    }
+    prev=at;
+   }
+   return null;
+ },update(left,right,leftFoot,rightFoot){
    // Account for the whole tilted leg cross-section at each ring. Testing
    // the front and sides independently leaves the diagonal panels exposed.
    for(let row=1;row<=rows;row++){

@@ -139,9 +139,10 @@ export function makeDetailedHandbag(parent,hand,look){
  const flap=fabric(color.clone().lerp(new THREE.Color(kind==='couture'?'#f1bdb0':'#453342'),kind==='couture'?.18:.12),look.bagMaterial||(kind==='mini'?5:1));
  const seam=fabric(color.clone().lerp(new THREE.Color(look.bagPrint===3?'#f1ddc5':'#342433'),look.bagPrint===3?.48:.19),1),hardware=metal(kind==='mini'?'#d3d5e0':'#e1bb78');
  const w=c.w*(1+v(look,'bagWidthMorph')*.4),h=c.h*(1+v(look,'bagHeightMorph')*.4),d=c.d*(1+v(look,'bagDepthMorph')*.45),handle=c.handle*(1+v(look,'bagHandleMorph')*.7),shape=v(look,'bagShapeMorph'),print=look.bagPrint||(kind==='tote'||kind==='chain'?1:0);
- // Issue #35: move the left-hand bag outward for the two selected skirts.
- const skirtOffset=[3,4].includes(look.bottom)?.06:0;
- g.position.set(hand[0]-skirtOffset,hand[1]-(h*.5+handle)+.012,hand[2]+.021);g.name='fitted-detailed-handbag';parent.add(g);
+ const grasp=new THREE.Vector3(hand[0],hand[1]+.012,hand[2]+.021);
+ const handleTop=new THREE.Vector3(0,h*(kind==='cherry'?.53:.5)+handle,0);
+ g.position.copy(grasp).sub(handleTop);g.name='fitted-detailed-handbag';parent.add(g);
+ g.userData.skirtFit={grasp,handleTop,width:w,height:h};
  const opts={kind,w,h,d,handle,shape,body,flap,seam,hardware,print,look};
  if(kind==='cherry'){cherry(g,opts);return g;}
  const front=kind==='envelope'?envelope(g,opts):donor(g,models[c.source],kind,opts);

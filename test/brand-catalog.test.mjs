@@ -26,7 +26,7 @@ test('catalog migrates old rows, pages a full collection and preserves retired s
   assert.equal((await call(visitor,`brand-items?brand=${brand.id}`)).pageSize,12);
   assert.equal((await call(visitor,`brand-items?brand=${brand.id}&category=shoes`)).total,0);
   assert.equal((await call(visitor,'state')).creations.brands.find(x=>x.id===brand.id).items.length,0);
-  const id=page1.items[0].id;await call(visitor,'collect-brand-item',{item:id,collect:true});await call(visitor,'wear-brand-item',{item:id});
+  const id=page1.items[0].id;await call(visitor,'collect-brand-item',{item:id,collect:true});await call(visitor,'wear-brand-item',{item:id,expectedLook:defaultLook,expectedWorn:[]});
   await call(visitor,'retire-brand-item',{item:id,retired:true},404);await call(owner,'retire-brand-item',{item:id,retired:true});
   assert.equal((await call(visitor,`brand-items?brand=${brand.id}`)).total,119);
   await call(visitor,`brand-items?brand=${brand.id}&retired=true`,null,403);

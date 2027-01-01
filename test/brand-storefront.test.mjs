@@ -28,7 +28,12 @@ test('all fashion slots can be designed by the linked owner, collected privately
   const saved=await api(b,'state');assert.equal(saved.creations.collection.length,1);assert.equal(saved.creations.collection[0].id,first.id);assert.equal((await api(b,'brand-items?brand='+brand.id)).items.find(x=>x.id===first.id).collected,true);
   assert.equal((await api(a,'state')).creations.collection.length,0);assert.equal((await api(c,'state')).creations.collection.length,0);
   assert.equal(saved.wardrobe.coins,b.state.wardrobe.coins);assert.deepEqual(saved.me.look,b.state.me.look);
-  for(const item of items)await api(b,'wear-brand-item',{item:item.id});const worn=await api(b,'state');assert.equal(worn.me.look.earrings,3);assert.equal(worn.me.look.necklace,2);assert.equal(worn.creations.worn.length,7);assert.equal(worn.wardrobe.coins,b.state.wardrobe.coins);
-  await api(b,'collect-brand-item',{item:first.id,collect:false});assert.equal((await api(b,'state')).creations.collection.length,0);assert.equal((await api(b,'state')).me.look.earrings,3);
+  let equipped={look:saved.me.look,worn:saved.creations.worn};
+  for(const item of items){
+   await api(b,'collect-brand-item',{item:item.id,collect:true});
+   equipped=await api(b,'wear-brand-item',{item:item.id,expectedLook:equipped.look,expectedWorn:equipped.worn.map(item=>item.id)});
+  }
+  const worn=await api(b,'state');assert.equal(worn.me.look.earrings,3);assert.equal(worn.me.look.necklace,2);assert.equal(worn.creations.worn.length,7);assert.equal(worn.wardrobe.coins,b.state.wardrobe.coins);
+  await api(b,'collect-brand-item',{item:first.id,collect:false});assert.equal((await api(b,'state')).creations.collection.length,6);assert.equal((await api(b,'state')).me.look.earrings,3);
  }finally{await new Promise(r=>s.close(r));}
 });

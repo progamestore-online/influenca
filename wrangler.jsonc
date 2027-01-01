@@ -34,6 +34,11 @@
     {
       "binding": "AUTH",
       "service": "progamestore-auth"
+    },
+    {
+      "binding": "COMMUNITY",
+      "service": "progamestore-mcp",
+      "entrypoint": "InfluencaCommunity"
     }
   ]
 }

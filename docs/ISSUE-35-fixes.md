@@ -42,34 +42,19 @@ views at 390 × 844; they are not an exhaustive collision audit.
   uses skin material instead of garment material. Runway/editorial motion
   offsets are applied once rather than twice.
 
-## Placement adjustments and outstanding checks
+## Follow-up fit checks
 
-The selected down, bob, braid and curly hair styles now have a 0.025-unit
-upward root offset. This moves the complete authored hair, including its fitted
-hairline; a position test verifies the offset but does not measure collar
-intersections or establish visual fit across face shapes.
+The hairline remains fitted to the head. Tapered clearance moves the lower
+locks around the collar on jackets and high necklines. The regression compares
+cap coordinates and the displacement of individual lower vertices.
 
-Bags worn with bottoms 3 or 4 now move 0.06 units outward in the hand's local
-coordinates. This also moves the handle 0.06 units from its prior grip position;
-the test verifies placement, not surface clearance or finger contact. Other
-skirts and posed intersections still need visual and surface-level checks.
+Handbags pivot from the top of the handle. The angle uses the nearest ring of
+the posed skirt and is capped at 0.48 radians. The regression measures the
+distance between the handle and the grip across all four skirt cuts in the
+sitting pose, including wide maxi silhouettes.
 
-Full finger self-intersection and necklace/body clearances have not been
-measured across the required poses and body variations. The existing tests and
-contact sheets do not establish zero clipping.
-
-The distal portions of the four non-thumb fingers were grouped by dominant
-skinning weight and compared using lateral vertex bounds. In the neutral-sized
-hand, their minimum sampled gap is approximately 0.00421 units in the bag grip;
-the relaxed and phone grips also exceed 0.004. No finger geometry was changed.
-These bounds exclude the shared palm and finger roots and do not prove that the
-entire hand mesh is free of intersections.
-
-The diagnostic `node scripts/measure-bag-extent.mjs` compares bag and skirt
-extents in lower-body coordinates at rest, with maximum hip and skirt flare.
-For skirt 6 and bag 1, the estimated handle grip has x = −0.2218, while the
-skirt's overall minimum x is −0.6307; a ±0.03 vertical slice around the grip
-has minimum x = −0.4278. An overall AABB-side requirement would move the grip
-at least 0.4189 units to the left for a 0.01 gap, detaching it from the hand.
-These AABB comparisons do not measure actual surface penetration. A targeted
-pose-aware solution still needs surface-level clearance and grip checks.
+Finger separation is checked in relaxed, phone, and bag poses. Short-sleeve
+elbows, wrist bracelets, and articulated tall boots have dedicated coverage
+tests. The fit matrix covers representative silhouettes and poses. The
+clearance remains an approximation for extreme combinations of morphs and
+poses, and the browser checks use Chrome emulation.

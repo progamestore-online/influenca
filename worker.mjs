@@ -1,5 +1,6 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import { gameApi } from './game.mjs';
+import { flushCommunity,nextCommunityDelivery } from './community-outbox.mjs';
 import { creativeStore,browserCreator } from './creator-assets.mjs';
 import { characterMcp } from './character-mcp.mjs';
 
@@ -17,16 +18,36 @@ export class InfluencaWorld extends DurableObject {
       }),
       transaction: run => storage.transactionSync(run),
     };
-    this.handle = gameApi(db);
+    this.db = db;
+    this.handle = gameApi(db,{communityEnabled:Boolean(env.COMMUNITY)});
+    if(env.COMMUNITY)ctx.blockConcurrencyWhile(()=>this.scheduleCommunity());
     this.design = creativeStore(db);
     this.characters = characterMcp(db);
   }
 
   creatorAction(owner,input){return ['character','character-link','brand-item','pet'].includes(input?.category)?this.characters.action(owner,input):this.design(owner,input); }
 
-  fetch(request) {
-    if(new URL(request.url).pathname==='/api/character-connect')return this.characters.browser(request);
-    return this.handle(request);
+  async fetch(request) {
+    const {pathname}=new URL(request.url);
+    if(pathname==='/api/character-connect')return this.characters.browser(request);
+    const response=await this.handle(request);
+    if(this.env.COMMUNITY&&response.ok&&request.method==='POST'&&['/api/post','/api/delete'].includes(pathname)){
+      this.ctx.waitUntil(this.scheduleCommunity());
+    }
+    return response;
+  }
+
+  async scheduleCommunity(){
+    const due=nextCommunityDelivery(this.db);
+    if(due===null)return;
+    const alarm=await this.ctx.storage.getAlarm(),next=Math.max(Date.now()+250,due);
+    if(alarm===null||alarm>next)await this.ctx.storage.setAlarm(next);
+  }
+
+  async alarm(){
+    if(!this.env.COMMUNITY)return;
+    await flushCommunity(this.db,this.env.COMMUNITY);
+    await this.scheduleCommunity();
   }
 }
 
@@ -40,6 +61,11 @@ export class CreativeAssets extends WorkerEntrypoint {
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
+    if(pathname==='/api/community-status'&&request.method==='GET'){
+      let ready=false;
+      try{ready=Boolean((await env.COMMUNITY?.status())?.ok);}catch{}
+      return Response.json({ready},{headers:{'Cache-Control':'no-store'}});
+    }
     if(pathname === '/api/creative'){
       if(request.method!=='GET')return new Response(null,{status:405});
       const owner=await browserCreator(request,env.AUTH);

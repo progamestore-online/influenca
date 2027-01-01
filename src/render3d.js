@@ -130,9 +130,8 @@ function hairStyle(root,look,faceCenter,proportions){
  const reflected=new THREE.Color(selected('hair',look)).lerp(new THREE.Color('#a28c79'),.09);
  const shine=surface(reflected,.48,0,.25), dark=surface(new THREE.Color(selected('hair',look)).multiplyScalar(.67),.35);
  const [x,y,z]=faceCenter;
- // Issue #35: give the down and curled hair roots a small collar lift.
  const hairRoot=new THREE.Group();hairRoot.name='collar-clearance-hair';
- hairRoot.position.y=[0,2,5,6,8,9,11,12].includes(look.hairstyle)?.025:0;root.add(hairRoot);
+ root.add(hairRoot);
  renderAuthoredLongHair(hairRoot,look,proportions?.head??1,proportions?.bodyWidth??1);
  // Glossy bow on the side for high-extra looks.
  if(look.fringe>0){for(let i=0;i<10;i++){const px=(i-4.5)*.065;if(look.fringe===3&&Math.abs(px)<.1)continue;line(root,hair,[[px,y+.34,z+.20],[px,y+.20,z+.31],[px+(look.fringe===2?.13:0),y+.08,z+.29]],.043);}}
@@ -288,7 +287,7 @@ export function createCharacter(scene,look,shot,productSlot=null){
    wristPivot.joint.userData.updateHand=fittedHand.updateWrist;
    const grip=fittedHand.grip;
    if(side===1 && look.phone>0){const ph=surface(selected('phone',look),.20,.32,.8);box(handRoot,ph,[grip[0]+.026,grip[1]+.015,grip[2]+.032],[.126,.206,.022],[0,0,-.18]);box(handRoot,black,[grip[0]+.026,grip[1]+.015,grip[2]+.046],[.108,.182,.008],[0,0,-.18]);}
-   if(side===-1&&look.bag>0){const at=handRoot.children.length;makeHandbag(handRoot,[grip[0],grip[1]-.012,grip[2]-.021],look);markProduct(handRoot,at,'bag',productSlot);}
+   if(side===-1&&look.bag>0){const at=handRoot.children.length;root.userData.handbag=makeHandbag(handRoot,[grip[0],grip[1]-.012,grip[2]-.021],look);markProduct(handRoot,at,'bag',productSlot);}
  }
  // Game accessory selections; each uses the same character identity.
  const glassesStart=headRoot.children.length;
@@ -705,6 +704,16 @@ export function animateDoll(b,shot,time,turn){
    const left=lowerBody.worldToLocal(rig.leftKnee.getWorldPosition(new THREE.Vector3())),right=lowerBody.worldToLocal(rig.rightKnee.getWorldPosition(new THREE.Vector3()));
    const [leftFoot,rightFoot]=skirt.ankles.map(({group,point})=>lowerBody.worldToLocal(group.localToWorld(point.clone())));
    skirt.update(left,right,leftFoot,rightFoot);
+   const bag=b.doll.userData.handbag;
+   if(bag){
+    const {grasp,handleTop,width,height}=bag.userData.skirtFit;
+    const point=grasp.clone();point.y-=handleTop.y-height*.35;
+    lowerBody.worldToLocal(bag.parent.localToWorld(point));
+    const edge=skirt.leftEdgeAt(point.y);
+    const swing=edge===null?0:Math.min(.48,Math.max(0,(point.x+width*.48-edge+.012)/handleTop.y));
+    bag.rotation.z=-swing;
+    bag.position.copy(grasp).sub(handleTop.clone().applyQuaternion(bag.quaternion));
+   }
  }
 }
 export function poseHandles(){
@@ -811,32 +820,41 @@ export function drawBrandProduct(canvas,slot,input){
 
 // A single, on-demand scene for the selected wardrobe item. Thumbnails continue
 // to use the shared capture renderer and never create interactive contexts.
-export function createClosetViewer(canvas, slot, input, tryOn, onError){
- let r, scene, frame=0, disposed=false;
+export function createClosetViewer(canvas, slot, input, tryOn, onError, pet){
+ let r, scene, model, frame=0, disposed=false;
  const pointers=new Map();
  try {
   r=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'low-power'});
   r.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
   r.outputColorSpace=THREE.SRGBColorSpace;
   scene=new THREE.Scene();scene.background=new THREE.Color('#f3e8e7');
-  const root=createCharacter(scene,{...defaultLook,...input},defaultShot,tryOn?undefined:slot);
-  root.rotation.set(0,0,0);root.updateMatrixWorld(true);
-  const bounds=new THREE.Box3();let count=0;
-  root.traverse(o=>{if(o.isMesh){if(!tryOn)o.visible=o.userData.productSlot===slot;if(o.visible){bounds.union(new THREE.Box3().setFromObject(o));count++;}}});
-  if(!count||bounds.isEmpty())throw new Error('Item geometry unavailable');
-  const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
-  const span=Math.max(size.x,size.y,size.z,.001)*1.35;
+  const center=new THREE.Vector3(),size=new THREE.Vector3();
+  let span;
+  function replaceModel(look,companion){
+   if(model){scene.remove(model);disposeScene(model);}
+   model=new THREE.Group();scene.add(model);
+   const character=createCharacter(model,{...defaultLook,...look},defaultShot,tryOn?undefined:slot);
+   character.rotation.set(0,0,0);
+   if(tryOn&&companion){const petModel=createPet(companion,'standing');petModel.position.set(.86,0,.16);model.add(petModel);}
+   model.updateMatrixWorld(true);
+   const bounds=new THREE.Box3();
+   model.traverse(o=>{if(o.isMesh){if(!tryOn)o.visible=o.userData.productSlot===slot;if(o.visible)bounds.union(new THREE.Box3().setFromObject(o));}});
+   if(bounds.isEmpty())throw new Error('Item geometry unavailable');
+   bounds.getCenter(center);bounds.getSize(size);span=Math.max(size.x,size.y,size.z,.001)*1.35;
+  }
+  replaceModel(input,pet);
   const cam=new THREE.OrthographicCamera(-1,1,1,-1,.001,span*30);
   scene.add(new THREE.HemisphereLight('#ffffff','#b8a6a1',1.5));
   const key=new THREE.DirectionalLight('#fff9f4',3.4);key.position.set(-3,5,5);scene.add(key);
   const fill=new THREE.DirectionalLight('#ffffff',1.5);fill.position.set(3,0,4);scene.add(fill);
   let yaw=0,pitch=.08,zoom=1,panX=0,panY=0;
   const schedule=()=>{if(!frame&&!disposed)frame=requestAnimationFrame(render);};
+  const viewHeight=aspect=>Math.max(size.y,Math.hypot(size.x,size.z)/aspect)*1.20;
   function render(){
    frame=0;if(disposed)return;
    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),aspect=w/h;
-   r.setSize(w,h,false);const half=span/2/zoom;
-   cam.left=-half*Math.max(1,aspect);cam.right=-cam.left;cam.top=half*Math.max(1,1/aspect);cam.bottom=-cam.top;cam.updateProjectionMatrix();
+   r.setSize(w,h,false);const half=viewHeight(aspect)/2/zoom;
+   cam.left=-half*aspect;cam.right=-cam.left;cam.top=half;cam.bottom=-half;cam.far=span*30;cam.updateProjectionMatrix();
    const target=center.clone();
    const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
    const up=new THREE.Vector3(-Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),-Math.cos(yaw)*Math.sin(pitch));
@@ -848,12 +866,14 @@ export function createClosetViewer(canvas, slot, input, tryOn, onError){
    const old=zoom;zoom=Math.max(.5,Math.min(5,zoom*factor));
    const rect=canvas.getBoundingClientRect(), aspect=rect.width/rect.height;
    const dx=(x-rect.left)/rect.width-.5,dy=.5-(y-rect.top)/rect.height;
-   panX+=dx*span*Math.max(1,aspect)*(1/old-1/zoom);panY+=dy*span*Math.max(1,1/aspect)*(1/old-1/zoom);schedule();
+   const height=viewHeight(aspect);
+   panX+=dx*height*aspect*(1/old-1/zoom);panY+=dy*height*(1/old-1/zoom);schedule();
   }
   const down=e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});};
   const move=e=>{if(!pointers.has(e.pointerId))return;e.preventDefault();const before=[...pointers.values()].map(p=>({...p}));pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const after=[...pointers.values()];
-   if(after.length===1){const dx=after[0].x-before[0].x,dy=after[0].y-before[0].y;if(e.buttons===2||e.shiftKey){const rect=canvas.getBoundingClientRect();panX-=dx/rect.width*span*Math.max(1,rect.width/rect.height)/zoom;panY+=dy/rect.height*span*Math.max(1,rect.height/rect.width)/zoom;}else{yaw-=dx*.01;pitch=Math.max(-1.5,Math.min(1.5,pitch+dy*.01));}schedule();}
-   else if(after.length===2){const dist=a=>Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);const mid=a=>({x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2});const a=mid(before),b=mid(after),rect=canvas.getBoundingClientRect();panX-=(b.x-a.x)/rect.width*span*Math.max(1,rect.width/rect.height)/zoom;panY+=(b.y-a.y)/rect.height*span*Math.max(1,rect.height/rect.width)/zoom;zoomAt(dist(after)/Math.max(1,dist(before)),b.x,b.y);}
+   const rect=canvas.getBoundingClientRect(),distancePerPixel=viewHeight(rect.width/rect.height)/rect.height/zoom;
+   if(after.length===1){const dx=after[0].x-before[0].x,dy=after[0].y-before[0].y;if(e.buttons===2||e.shiftKey){panX-=dx*distancePerPixel;panY+=dy*distancePerPixel;}else{yaw-=dx*.01;pitch=Math.max(-1.5,Math.min(1.5,pitch+dy*.01));}schedule();}
+   else if(after.length===2){const dist=a=>Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);const mid=a=>({x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2});const a=mid(before),b=mid(after);panX-=(b.x-a.x)*distancePerPixel;panY+=(b.y-a.y)*distancePerPixel;zoomAt(dist(after)/Math.max(1,dist(before)),b.x,b.y);}
   };
   const up=e=>pointers.delete(e.pointerId);
   const wheel=e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*.001),e.clientX,e.clientY);};
@@ -861,6 +881,6 @@ export function createClosetViewer(canvas, slot, input, tryOn, onError){
   const lost=e=>{e.preventDefault();onError('3D preview lost its graphics context. Retry to reopen it.');};
   canvas.addEventListener('contextmenu',menu);canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);canvas.addEventListener('wheel',wheel,{passive:false});canvas.addEventListener('webglcontextlost',lost);
   const resize=new ResizeObserver(schedule);resize.observe(canvas);schedule();
-  return {reset(){yaw=0;pitch=.08;zoom=1;panX=0;panY=0;schedule();},dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(frame);resize.disconnect();canvas.removeEventListener('contextmenu',menu);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('wheel',wheel);canvas.removeEventListener('webglcontextlost',lost);disposeScene(scene);r.dispose();r.forceContextLoss();}};
+  return {update(look,companion){if(!disposed){replaceModel(look,companion);schedule();}},reset(){yaw=0;pitch=.08;zoom=1;panX=0;panY=0;schedule();},dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(frame);resize.disconnect();canvas.removeEventListener('contextmenu',menu);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('wheel',wheel);canvas.removeEventListener('webglcontextlost',lost);disposeScene(scene);r.dispose();r.forceContextLoss();}};
  }catch(error){if(scene)disposeScene(scene);if(r)r.dispose();onError('3D preview unavailable. Retry to reopen it.');return null;}
 }

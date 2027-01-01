@@ -12,6 +12,9 @@ import {directControl,lookChoiceButtons,updateLookChoices} from './profile-palet
 import {installPageZoomGuard} from './app-gestures.js';
 import {defaultPetCapture,petCanSitOnLap,petChoices,petPoses,petPositions} from './pets.js';
 import {defaultGrade,gradeKeys} from './photo-grade.js';
+import {styles as venueStyles} from './venue-assets.js';
+import {validStudioDraftRecipe} from './studio-draft-recipe.js';
+import {createStudioDraftBuffer} from './studio-draft-buffer.js';
 installPageZoomGuard(document);
 const appHost=document.querySelector('#app-host');
 if(appHost)appHost.textContent=location.host;
@@ -69,6 +72,8 @@ const poseHandles=()=>rendererModule?.poseHandles()??{};
 const main = document.querySelector('#main');
 const right = document.querySelector('#right');
 const navigation = document.querySelector('#navigation');
+const mobileContext=matchMedia('(max-width:620px)');
+mobileContext.addEventListener('change',renderContextTabs);
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const languageKey='influenca.language';
@@ -128,6 +133,7 @@ const icons = {
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   clip: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
   edit: '<path d="M4 20l4-.8L19 8.2 15.8 5 4.8 16zM14.5 6.3l3.2 3.2"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
   link: '<path d="M10 13a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-2 2m3 4a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l2-2"/>',
@@ -138,9 +144,11 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&am
 const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['outfits', 'Wardrobe'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
 const lookLabels = { bodyStyle:'Body style',proportionStyle:'Proportions',faceModel:'Face model',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',lowerLashStyle:'Lower lash style',lowerLashColor:'Lower lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',eyeShadow:'Eyeshadow',eyeLiner:'Eyeliner style',eyeLinerColor:'Eyeliner color',lowerLiner:'Lower liner',lowerLinerColor:'Lower liner color',lipFinish:'Lip finish',lipLiner:'Lip outline',lipLinerColor:'Lip outline color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails',nailColor:'Nail color',nailShape:'Nail shape',nailFinish:'Nail finish', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint',earringColor:'Earring color',necklaceColor:'Necklace color', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
-const initialPost=new URLSearchParams(location.search).get('post');
-let page = initialPost!==null ? 'post' : location.hash==='#pet' ? 'pet' : 'home';
-let profileId=initialPost??undefined;
+const detailParams={post:'post',brand:'brand',venue:'venue',item:'item',profile:'creator'};
+const initialParams=new URLSearchParams(location.search);
+const initialDetail=Object.entries(detailParams).find(([,param])=>initialParams.has(param));
+let page = initialDetail?.[0]??({ '#pet':'pet','#explore':'explore' }[location.hash]??'home');
+let profileId=initialDetail?initialParams.get(initialDetail[1]):undefined;
 let profileReturnPage;
 let state;
 let search = '';
@@ -151,16 +159,18 @@ function applyLook(next){
 }
 const owned=(key,index)=>!shopPrice(key,index)||Boolean(state?.wardrobe?.owned?.includes(itemKey(key,index)));
 let tryItem,profileTurn=0,dragPose,dragOrbit,profileDraft,previewFrame=0;
-let discoverTab='Brands',selectedVenue,venueDraft,venueDraftId,designSlot='top',designDraft,brandPanel='collection',brandFilter='All';
+let selectedVenue,venueDraft,venueDraftId,designSlot='top',designDraft,brandPanel='collection',brandFilter='All';
+const discover={category:'items',q:'',brand:'',sort:'recent',filter:'',records:[],loaded:false,loading:false,error:false,nextCursor:null,scroll:0};
+let discoverRequest;
 let brandPage=1,brandSort='newest',showRetired=false,brandPageData={items:[],total:0,page:1,totalPages:0};
 const catalog=()=>state.creations??{brands:[],venues:[],worn:[]};
 const currentVenue=()=>catalog().venues.find(venue=>venue.id===selectedVenue);
 let petProfile={pet:null,revision:0},includePet=false,petCapture={...defaultPetCapture};
 const venueStyle=()=>({...photoStyle,...(currentVenue()?.asset?{venueAsset:currentVenue().asset}:currentVenue()?{venue:currentVenue().design}:{}),...(includePet&&petProfile.pet?{pet:petProfile.pet,petCapture:{...petCapture}}:{})});
 const brandById=id=>catalog().brands.find(b=>b.id===id);
-const itemById=id=>catalog().brands.flatMap(b=>b.items).find(i=>i.id===id)??catalog().collection?.find(i=>i.id===id)??state?.posts?.find(p=>p.kind==='brand'&&p.item.id===id)?.item;
+const itemById=id=>catalog().brands.flatMap(b=>b.items).find(i=>i.id===id)??catalog().collection?.find(i=>i.id===id)??state?.posts?.find(p=>p.kind==='brand'&&p.item.id===id)?.item??(state?.discoverItem?.id===id?state.discoverItem:undefined)??discover.records.find(record=>record.id===id&&record.design&&record.slot)??discover.records.find(record=>record.item?.id===id)?.item;
 const productThumbs=createProductThumbnails({lookup:itemById,render:drawBrandProduct});
-const venueById=id=>catalog().venues.find(v=>v.id===id);
+const venueById=id=>catalog().venues.find(v=>v.id===id)??(discover.category==='venues'?discover.records.find(v=>v.id===id):undefined);
 const ownBrand=()=>catalog().brands.find(b=>b.mine);
 const venueThumbs=createProductThumbnails({
  attribute:'data-venue-thumb',datasetKey:'venueThumb',limit:16,
@@ -195,38 +205,198 @@ async function selectEditorGroup(group) {
 let outfitLibrary=[],outfitsOnline=false,outfitsLoaded=false,outfitOwner,outfitLoadError=false;
 let outfitSelectMode=false,outfitSelected=new Set(),outfitBusy=false,outfitLoadVersion=0;
 let wardrobeDraft,wardrobeView='My outfits',wardrobeCategory='Outfit',wardrobeZoom=1,wardrobeSearch='';
-let closetItems=[],closetLoaded=false,closetError=false,closetOwner,closetFilter='Purchased',closetCategory='All';
+let closetItems=[],closetLoaded=false,closetError=false,closetOwner,closetFilter='Purchased',closetCategory='All',closetLoadVersion=0;
 const closetThumbs=createProductThumbnails({attribute:'data-closet-thumb',datasetKey:'closetThumb',lookup:id=>closetItems.find(item=>item.id===id&&!item.missing),render:drawBrandProduct});
 async function loadCloset(){
- const owner=state.me.id;closetOwner=owner;closetLoaded=false;closetError=false;
- try{const result=await api('my-closet');if(state.me.id!==owner||closetOwner!==owner)return;closetItems=result.items;}
- catch{if(state.me.id!==owner||closetOwner!==owner)return;closetItems=[];closetError=true;}
+ const owner=state.me.id,version=++closetLoadVersion;closetOwner=owner;closetLoaded=false;closetError=false;
+ const current=()=>state.me.id===owner&&version===closetLoadVersion;
+ try{
+  const result=await api('my-closet');if(!current())return;
+  closetItems=result.items;
+  state.creations.wardrobeItems=closetItems.filter(item=>item.brand&&!item.missing).map(item=>({...item,brand:item.brand.id,brandName:item.brand.name}));
+ }catch{if(!current())return;closetItems=[];closetError=true;}
  closetLoaded=true;if(page==='outfits'&&wardrobeView==='My items'&&!wardrobeDraft)renderOutfits();
 }
 function closetPanel(){
  const categories=[...new Set(closetItems.map(item=>item.slot))].sort();
  const filtered=closetItems.filter(item=>(closetFilter==='All owned'||(closetFilter==='Starter'?item.starter:!item.starter))&&(closetCategory==='All'||item.slot===closetCategory)&&`${item.name} ${item.slot} ${item.brand?.name??''} ${item.id}`.toLowerCase().includes(wardrobeSearch.toLowerCase()));
- return `<div class="closet-filters"><label>Search items <input type="search" data-wardrobe-search value="${esc(wardrobeSearch)}"></label><label>Category <select data-closet-category><option>All</option>${categories.map(category=>`<option value="${esc(category)}" ${closetCategory===category?'selected':''}>${esc(controlLabel(category))}</option>`).join('')}</select></label><div class="outfit-toolbar">${['Purchased','All owned','Starter'].map(filter=>`<button data-action="closet-filter" data-id="${filter}" aria-pressed="${closetFilter===filter}">${filter}</button>`).join('')}</div></div>${!closetLoaded?'<p>Loading your items...</p>':closetError?'<p role="alert">Could not load your closet. Please try again.</p><button data-action="closet-reload">Retry</button>':`<p role="status">${filtered.length} items</p><div class="closet-grid">${filtered.map(item=>`<article class="closet-card" data-closet-id="${esc(item.id)}"><button data-action="closet-item" data-id="${esc(item.id)}" aria-label="View ${esc(item.name)}">${item.missing?`<span class="closet-missing">Item unavailable<br>${esc(item.id)}</span>`:`<canvas data-closet-thumb="${esc(item.id)}" width="120" height="150" aria-label="${esc(item.name)}"></canvas><span class="closet-render-fallback">Preview unavailable ? ${esc(item.id)}</span>`}<strong>${esc(item.name)}</strong><small>${esc(controlLabel(item.slot))}${item.brand?` · ${esc(item.brand.name)}`:''}</small><small>${item.missing?'Owned · details unavailable':item.starter?'Starter':item.brand?'Owned brand item':`Owned · ${item.price} coins`}${item.retired?' · Retired':''}</small></button></article>`).join('')}</div>${filtered.length?'':'<p>No matching items.</p>'}`}`;
+ const filters=`<div class="closet-filters">
+  <label>Search items <input type="search" data-wardrobe-search value="${esc(wardrobeSearch)}"></label>
+  <label>Category <select data-closet-category><option>All</option>${categories.map(category=>`<option value="${esc(category)}" ${closetCategory===category?'selected':''}>${esc(controlLabel(category))}</option>`).join('')}</select></label>
+  <div class="outfit-toolbar">${['Purchased','All owned','Starter'].map(filter=>`<button data-action="closet-filter" data-id="${filter}" aria-pressed="${closetFilter===filter}">${filter}</button>`).join('')}</div>
+ </div>`;
+ if(!closetLoaded)return filters+'<p>Loading your items...</p>';
+ if(closetError)return filters+'<p role="alert">Could not load your closet. Please try again.</p><button data-action="closet-reload">Retry</button>';
+ return `${filters}<p role="status">${filtered.length} items</p><div class="closet-grid">${filtered.map(closetCard).join('')}</div>${filtered.length?'':'<p>No matching items.</p>'}`;
 }
-let closetViewer,closetViewerVersion=0;
+function closetCard(item){
+ const id=esc(item.id),name=esc(item.name);
+ const preview=item.missing?`<span class="closet-missing">Item unavailable<br>${id}</span>`:
+  `<canvas data-closet-thumb="${id}" width="120" height="150" aria-label="${name}"></canvas><span class="closet-render-fallback">Preview unavailable · ${id}</span>`;
+ const source=item.missing?'Owned · details unavailable':item.starter?'Starter':item.brand?'Owned brand item':`Owned · ${item.price} coins`;
+ return `<article class="closet-card" data-closet-id="${id}">
+  <button data-action="closet-item" data-id="${id}" aria-label="View ${name}">${preview}<strong>${name}</strong>
+   <small>${esc(controlLabel(item.slot))}${item.brand?` · ${esc(item.brand.name)}`:''}</small><small>${source}${item.retired?' · Retired':''}</small>
+  </button>${closetWearButton(item)}
+ </article>`;
+}
+function closetWearButton(item){
+ if(!item.owned||item.missing)return '';
+ const tagged=catalog().worn.find(entry=>entry.slot===item.slot);
+ const wearing=item.brand?tagged?.id===item.id:!tagged&&look[item.slot]===item.index;
+ return `<button class="secondary closet-wear" data-action="closet-wear" data-id="${esc(item.id)}" aria-label="${esc(t(wearing?'Wearing':'Wear')+' '+item.name)}" ${wearing?'disabled':''}>${t(wearing?'Wearing':'Wear')}</button>`;
+}
+let closetViewer,closetViewerVersion=0,closetContext;
+let currentLookViewer,currentLookVersion=0,currentLookKey;
 function disposeClosetViewer(){closetViewerVersion++;closetViewer?.dispose();closetViewer=undefined;}
-dialog.addEventListener('close',disposeClosetViewer);
-function showClosetItem(id,preview=false){
- const item=closetItems.find(entry=>entry.id===id);if(!item)return;
- disposeClosetViewer();
- modal(esc(item.name),`<p>${esc(controlLabel(item.slot))}${item.brand?` ? ${esc(item.brand.name)}`:''} ? ${item.starter?'Starter':item.missing?'Owned ? details unavailable':'Owned'}${item.retired?' ? Retired':''}</p>${item.missing?`<p>Item details unavailable: ${esc(item.id)}</p>`:`<canvas id="closet-preview" class="closet-interactive" aria-label="Interactive ${preview?'try-on':'item'} preview"></canvas><p class="closet-viewer-error" role="alert" hidden></p><div class="outfit-toolbar"><button data-action="closet-reset">Reset view</button><button data-action="${preview?'closet-item':'closet-try'}" data-id="${esc(id)}">${preview?'View item':'Try on'}</button><button data-action="closet-add" data-id="${esc(id)}" ${outfitsOnline?'':'disabled'}>Add to outfit (private draft)</button></div><button data-action="${preview?'closet-try':'closet-item'}" data-id="${esc(id)}" data-viewer-retry hidden>Retry 3D preview</button>`}<button data-action="close">Cancel</button>`);
+dialog.addEventListener('close',()=>{
+ if(dialog.open)return;
+ disposeClosetViewer();closetContext=undefined;updateCurrentLookViewer();
+});
+function releaseCurrentLookViewer(){
+ const canvas=main.querySelector('#current-look-preview');
+ if(currentLookKey&&canvas){const clean=canvas.cloneNode();delete clean.dataset.camera;canvas.replaceWith(clean);}
+ currentLookVersion++;currentLookViewer?.dispose();currentLookViewer=undefined;currentLookKey=undefined;
+}
+function updateCurrentLookViewer(){
+ const canvas=main.querySelector('#current-look-preview');
+ if(!canvas||!look||(dialog.open&&dialog.querySelector('#closet-preview')))return;
+ const pet=state.petProfile?.pet??null,key=JSON.stringify([look,pet]);
+ if(currentLookKey===key)return;
+ currentLookKey=key;
+ const fallback=canvas.parentElement.querySelector('[data-current-look-fallback]');
+ const drawFallback=()=>drawFlat(fallback,{...look,scene:0,car:0},0,defaultShot);
+ if(canvas.hidden){drawFallback();return;}
+ const version=++currentLookVersion;
+ const fail=message=>{
+  const error=canvas.parentElement?.querySelector('[data-current-look-error]');
+  if(!error)return;
+  canvas.hidden=true;fallback.hidden=false;drawFallback();
+  error.hidden=false;error.textContent=t(message);
+  canvas.parentElement.querySelector('[data-action=current-look-retry]').hidden=false;
+  canvas.parentElement.querySelector('[data-action=current-look-reset]').hidden=true;
+ };
+ if(currentLookViewer){currentLookViewer.update(look,pet);return;}
+ void loadRenderer().then(()=>{
+  if(version!==currentLookVersion||!canvas.isConnected)return;
+  if(rendererModule)currentLookViewer=rendererModule.createClosetViewer(canvas,undefined,look,true,fail,pet);
+  else fail('3D preview unavailable. Retry to reopen it.');
+ });
+}
+function showClosetItem(id,preview=false,context=closetContext?.id===id?closetContext:undefined){
+ const item=context?.item??closetItems.find(entry=>entry.id===id);if(!item)return;
+ const mode=preview?'closet-item':'closet-try',privateDraft=page==='outfits'&&item.owned;
+ if(!item.missing)releaseCurrentLookViewer();
+ const brandLabel=context?.brandName??item.brand?.name;
+ const safeId=esc(id),detail=item.missing?`<p>Item details unavailable: ${safeId}</p>`:`
+  <canvas id="closet-preview" class="closet-interactive" aria-label="Interactive ${preview?'try-on':'item'} preview"></canvas>
+  <p class="closet-viewer-error" role="alert" hidden></p>
+  <div class="outfit-toolbar">
+   ${closetWearButton(item)}
+   ${!item.owned&&item.brand?`<button data-action="wardrobe-collect" data-id="${safeId}">Collect</button>`:''}
+   ${page!=='outfits'?'<button data-action="wardrobe-context">Open Wardrobe</button>':''}
+   <button data-action="${mode}" data-id="${safeId}">${preview?'View item':'Try on'}</button>
+   <button data-action="closet-reset">Reset view</button>
+   ${privateDraft?`<button data-action="closet-add" data-id="${safeId}" ${outfitsOnline?'':'disabled'}>Add to outfit (private draft)</button>`:''}
+  </div>
+  <button data-action="${preview?'closet-try':'closet-item'}" data-id="${safeId}" data-viewer-retry hidden>Retry 3D preview</button>`;
+ modal(esc(context?.title??item.name),`<p>${esc(controlLabel(item.slot))}${brandLabel?` · ${esc(brandLabel)}`:''}${item.starter?' · Starter':item.owned?' · Owned':''}${item.retired?' · Retired':''}</p>${detail}<button data-action="close">Cancel</button>`);
+ closetContext=context;
  const version=closetViewerVersion;
- if(!item.missing)void loadRenderer().then(()=>{const canvas=dialog.querySelector('#closet-preview');if(version!==closetViewerVersion||!dialog.open||!canvas)return;const fail=message=>{const error=dialog.querySelector('.closet-viewer-error');if(error){error.textContent=message;error.hidden=false;dialog.querySelector('[data-viewer-retry]').hidden=false;}};if(!rendererModule){fail('3D preview unavailable. Retry to reopen it.');return;}closetViewer=rendererModule.createClosetViewer(canvas,item.slot,preview?{...look,...item.design}:item.design,preview,fail);});
+ if(item.missing)return;
+ void loadRenderer().then(()=>{
+  const canvas=dialog.querySelector('#closet-preview');if(version!==closetViewerVersion||!dialog.open||!canvas)return;
+  const fail=message=>{
+   const error=dialog.querySelector('.closet-viewer-error');
+   if(error){error.textContent=t(message);error.hidden=false;dialog.querySelector('[data-viewer-retry]').hidden=false;}
+  };
+  if(!rendererModule){fail('3D preview unavailable. Retry to reopen it.');return;}
+  closetViewer=rendererModule.createClosetViewer(canvas,item.slot,preview?{...look,...item.design}:item.design,preview,fail,context?.pet??state.petProfile?.pet);
+ });
+}
+async function openWardrobeItem(id,{post,title,brandName}={}){
+ const context={id,post,title,brandName},params=new URLSearchParams({item:id});
+ if(post)params.set('post',post);
+ modal(esc(title??t('Try on')),`<p role="status">${t('Loading item…')}</p><button data-action="close">Cancel</button>`);
+ closetContext=context;
+ try{
+  const result=await api('wardrobe-item?'+params);
+  if(closetContext!==context||!dialog.open)return;
+  context.item=result.item;context.pet=result.petProfile.pet;
+  showClosetItem(id,true,context);
+ }catch(error){
+  if(closetContext===context&&dialog.open)modal(esc(title??t('Try on')),`<p role="alert">${esc(t(error.message))}</p><button data-action="close">Close</button>`);
+ }
+}
+async function wearClosetItem(id){
+ const item=closetContext?.id===id?closetContext.item:closetItems.find(entry=>entry.id===id);
+ if(!item?.owned||item.missing)return;
+ const inWardrobe=page==='outfits',scrollTop=window.scrollY;
+ outfitBusy=true;
+ try{
+  const result=await write('wear-item',{item:id,expectedLook:look,expectedWorn:catalog().worn.map(entry=>entry.id)});
+  applyLook(result.look);state.creations.worn=result.worn;
+  if(dialog.open)dialog.close();
+  if(inWardrobe){
+   renderOutfits();
+   main.querySelector(`[data-action=closet-item][data-id="${CSS.escape(id)}"]`)?.focus({preventScroll:true});
+   window.scrollTo(0,scrollTop);
+  }else{
+   wardrobeView='My items';await navigate('outfits');
+  }
+  announce(t('Look updated'));
+ }catch(error){
+  if(error.status===409)await refresh().catch(()=>{});
+  throw error;
+ }finally{outfitBusy=false;}
 }
 
 let draftShop=false,shopCategory='All',shopPage=1;
+let shopWishlistOwner,serverWishlist=[];
+let wishlistWrites=Promise.resolve(),wishlistVersion=0;
+const pendingWishlist=new Map();
+const shopFilters={ownership:'All',price:'All',color:'All',brand:'All'};
 const shopCategories={Clothing:['top','bottom'],Shoes:['shoes'],Bags:['bag'],Accessories:['glasses','earrings','necklace','headwear','accessory']};
-const shopCatalog=Object.values(shopCategories).flat().flatMap(key=>clothes[key].map((_,index)=>({key,index,price:shopPrice(key,index)})));
-const shopWishlistKey=()=>`influenca.shop.wishlist.${state.me.id}`;
-function shopWishlist(){try{const value=JSON.parse(localStorage.getItem(shopWishlistKey())||'[]');return new Set(Array.isArray(value)?value:[]);}catch{return new Set();}}
-function shopRender(){const active=document.activeElement,action=active?.dataset?.action,id=active?.dataset?.id,key=active?.dataset?.key;if(page==='outfits'&&draftShop)renderWardrobeDraft();else if(editorActive())renderProfile();if(action){const match=[...main.querySelectorAll('[data-action]')].find(button=>button.dataset.action===action&&button.dataset.id===id&&button.dataset.key===key);match?.focus({preventScroll:true});}}
-const shopThumbs=createProductThumbnails({attribute:'data-shop-thumb',datasetKey:'shopThumb',lookup:id=>{const item=shopCatalog.find(x=>itemKey(x.key,x.index)===id);return item?{slot:item.key,design:{[item.key]:item.index}}:undefined;},render:drawBrandProduct});
+const shopCatalog=Object.values(shopCategories).flat().flatMap(key=>clothes[key].map(([name,color],index)=>({
+ id:itemKey(key,index),key,index,name,color,price:shopPrice(key,index),design:{[key]:index},
+})));
 const wardrobeBrandItems=()=>catalog().wardrobeItems??[];
+const shopWishlistKey=()=>`influenca.shop.wishlist.${state.me.id}`;
+function olderWishlist(){
+ try{
+  const value=JSON.parse(localStorage.getItem(shopWishlistKey())||'[]');
+  return Array.isArray(value)?value.filter(id=>shopCatalog.some(item=>item.id===id)):[];
+ }catch{return [];}
+}
+function shopWishlist(){
+ const items=new Set([...(shopWishlistOwner===state.me.id?serverWishlist:[]),...olderWishlist()]);
+ for(const [id,{owner,active}] of pendingWishlist){if(owner===state.me.id){if(active)items.add(id);else items.delete(id);}}
+ return items;
+}
+function ensureShopWishlist(){
+ const owner=state.me.id;
+ if(shopWishlistOwner===owner)return;
+ shopWishlistOwner=owner;
+ serverWishlist=[];
+ const version=wishlistVersion;
+ void api('shop-wishlist').then(({items})=>{
+  if(state.me.id!==owner||shopWishlistOwner!==owner||version!==wishlistVersion)return;
+  serverWishlist=items;
+  if(main.querySelector('[data-shop-filters]'))shopRender();
+ }).catch(()=>{});
+}
+function shopRender(){const active=document.activeElement,action=active?.dataset?.action,id=active?.dataset?.id,key=active?.dataset?.key;if(page==='outfits'&&draftShop)renderWardrobeDraft();else if(editorActive())renderProfile();if(action){const match=[...main.querySelectorAll('[data-action]')].find(button=>button.dataset.action===action&&button.dataset.id===id&&button.dataset.key===key);match?.focus({preventScroll:true});}}
+function shopBrandProducts(){
+ return wardrobeBrandItems().map(item=>({
+  id:item.id,key:item.slot,index:item.design[item.slot],name:item.name,price:0,brand:item.brand,brandName:item.brandName,design:item.design,
+  color:item.design[designColors[item.slot]]?clothes[designColors[item.slot]][item.design[designColors[item.slot]]][1]:clothes[item.slot][item.design[item.slot]][1],
+ }));
+}
+const shopThumbs=createProductThumbnails({attribute:'data-shop-thumb',datasetKey:'shopThumb',lookup:id=>{
+ const item=shopCatalog.find(item=>item.id===id)??shopBrandProducts().find(item=>item.id===id);
+ return item?{slot:item.key,design:item.design}:undefined;
+},render:drawBrandProduct});
+
 function retainDraftTags(){if(wardrobeDraft){const before=wardrobeDraft.tags.length;wardrobeDraft.tags=wardrobeDraft.tags.filter(tag=>{const item=wardrobeBrandItems().find(i=>i.id===tag.id&&i.slot===tag.slot);return item&&Object.entries(item.design).every(([key,value])=>wardrobeDraft.look[key]===value);});if(wardrobeDraft.tags.length<before){wardrobeDraft.removedTags=true;const notice=main.querySelector('[data-draft-tag-notice]');if(notice)notice.hidden=false;}}}
 const outfitThumbCache=new Map();let outfitThumbGeneration=0,outfitThumbObserver;
 function paintOutfitThumbnails(){
@@ -316,14 +486,16 @@ window.addEventListener('offline',()=>{outfitsOnline=false;outfitLoadError=false
 const historySession=crypto.randomUUID();
 let historyIndex=1,restoringHistory=false;
 const historyEntry=(index,target,profile)=>({influencaSession:historySession,index,page:target,...(profile?{profile}:{})});
-const postPath=id=>location.pathname+'?'+new URLSearchParams({post:id??''});
-const pagePath=(target,profile)=>target==='post'?postPath(profile):location.pathname+'#'+target;
+const detailPath=(target,id)=>location.pathname+'?'+new URLSearchParams({[detailParams[target]]:id??''});
+const postPath=id=>detailPath('post',id);
+const pagePath=(target,profile)=>target==='post'||(profile&&Object.hasOwn(detailParams,target))?detailPath(target,profile):location.pathname+'#'+target;
 history.replaceState(historyEntry(0,page,profileId),'',pagePath(page,profileId));
 history.pushState(historyEntry(historyIndex,page,profileId),'',pagePath(page,profileId));
 
 async function navigate(target, profile, {fromHistory=false}={}) {
   if (recording) return false;
   if(page==='outfits'&&target!=='outfits'&&wardrobeDraft){if(!confirm('Discard your unsaved outfit draft?'))return false;wardrobeDraft=undefined;}
+  if(page==='explore'&&target!=='explore')discover.scroll=window.scrollY;
   if(!fromHistory&&(target!==page||profile!==profileId))history.pushState(historyEntry(++historyIndex,target,profile),'',pagePath(target,profile));
   profileReturnPage=undefined;
   if(target!==page){tryItem=undefined;draftShop=false;shopThumbs.stop();}
@@ -336,7 +508,7 @@ async function navigate(target, profile, {fromHistory=false}={}) {
   search = '';
   await refresh();
   if(target==='outfits' && page==='outfits'){if(wardrobeView==='My items')void loadCloset();outfitsLoaded=false;renderOutfits();await loadOutfits();if(page==='outfits')renderOutfits();}
-  window.scrollTo(0, 0);
+  window.scrollTo(0,target==='explore'?discover.scroll:0);
   main.focus({ preventScroll: true });
   return true;
 }
@@ -348,7 +520,7 @@ window.addEventListener('popstate',async event=>{
   const restore=()=>{restoringHistory=true;history.go(historyIndex-entry.index);};
   if(recording||submitting||creating||outfitBusy||(lookWriting&&!profileEdits.busy)){restore();return;}
   if(dialog.open){
-    if((draft?.wizard||dialog.querySelector('form'))&&!confirm('Discard unsaved changes and close this dialog?')){restore();return;}
+    if(!draft?.wizard&&dialog.querySelector('form')&&!confirm('Discard unsaved changes and close this dialog?')){restore();return;}
     dialog.close();restore();return;
   }
   if(profileEdits.busy)await profileEdits.wait();
@@ -361,28 +533,56 @@ window.addEventListener('popstate',async event=>{
 const profileFor = id => state.profiles.find(person => person.id === id);
 const initials = name => name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('');
 function avatar(person, extra = '') {
-  if(person.profile_picture)return '<span class="avatar '+extra+'" data-avatar-post="'+esc(person.profile_picture)+'">'+esc(initials(person.name))+'</span>';
+  if(person.profile_picture)return `<span class="avatar ${extra}" ${avatarAttributes(person.profile_picture,person.profile_picture_photo)}>${esc(initials(person.name))}</span>`;
   const art = demoArt[person.id];
   if (art) return '<span class="avatar ' + extra + '"><img src="/art/' + art + '" alt=""></span>';
   return '<span class="avatar ' + extra + '">' + esc(initials(person.name)) + '</span>';
 }
 
 const avatarCache=new Map(),avatarPending=new Map(),pickerRecipes=new Map();let avatarObserver;
-function avatarData(id,recipe){
- if(avatarCache.has(id))return Promise.resolve(avatarCache.get(id));if(avatarPending.has(id))return avatarPending.get(id);
- const task=(async()=>{const photo=recipe??(await api('avatar?post='+encodeURIComponent(id))).recipe;if(!photo?.look||!photo.shot)return null;
+const avatarKey=(id,photo)=>photo==null?id:id+':'+photo;
+const avatarAttributes=(id,photo)=>`data-avatar-post="${esc(id)}"${photo==null?'':` data-avatar-photo="${photo}"`}`;
+const avatarElementKey=el=>avatarKey(el.dataset.avatarPost,el.dataset.avatarPhoto);
+const pictureSelected=(id,photo=null)=>state.me.profile_picture===id&&(state.me.profile_picture_photo??(photo===0?0:null))===photo;
+function avatarData(id,photoIndex,recipe){
+ const key=avatarKey(id,photoIndex);
+ if(avatarCache.has(key))return Promise.resolve(avatarCache.get(key));if(avatarPending.has(key))return avatarPending.get(key);
+ const task=(async()=>{
+  let photo=recipe;
+  if(!photo){
+   const result=await api('avatar?post='+encodeURIComponent(id));
+   if((result.photo??null)!==photoIndex)return null;
+   photo=result.recipe;
+  }
+  if(!photo?.look||!photo.shot)return null;
   await loadRenderer();
   const source=document.createElement('canvas');source.width=240;source.height=300;drawPhoto(source,storedPhotoLook(photo.look),0,photo.shot,photo.style);
   const out=document.createElement('canvas');out.width=out.height=144;const frame=photo.shot.frame??0,side=source.width*(frame===2?.88:frame===1?.48:.62),top=frame===2?5:frame===1?source.height*.15:source.height*.065;
-  out.getContext('2d').drawImage(source,(source.width-side)/2,top,side,side,0,0,144,144);const value=out.toDataURL('image/webp',.85);avatarCache.set(id,value);if(avatarCache.size>96)avatarCache.delete(avatarCache.keys().next().value);return value;
- })().catch(()=>null).finally(()=>avatarPending.delete(id));avatarPending.set(id,task);return task;
+  out.getContext('2d').drawImage(source,(source.width-side)/2,top,side,side,0,0,144,144);const value=out.toDataURL('image/webp',.85);avatarCache.set(key,value);if(avatarCache.size>96)avatarCache.delete(avatarCache.keys().next().value);return value;
+ })().catch(()=>null).finally(()=>avatarPending.delete(key));avatarPending.set(key,task);return task;
 }
-async function showAvatar(el){const id=el.dataset.avatarPost;if(!id)return;const value=await avatarData(id,pickerRecipes.get(id));if(!value||!el.isConnected||el.dataset.avatarPost!==id)return;const image=document.createElement('img');image.alt='';image.src=value;el.replaceChildren(image);}
-function paintAvatars(){avatarObserver?.disconnect();const elements=document.querySelectorAll('[data-avatar-post]');avatarObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){avatarObserver?.unobserve(e.target);void showAvatar(e.target);}}):null;for(const el of elements){if(avatarCache.has(el.dataset.avatarPost))void showAvatar(el);else if(avatarObserver)avatarObserver.observe(el);else void showAvatar(el);}}
+async function showAvatar(el){
+ const id=el.dataset.avatarPost;
+ if(!id)return;
+ const photo=el.dataset.avatarPhoto===undefined?null:Number(el.dataset.avatarPhoto),key=avatarElementKey(el);
+ const value=await avatarData(id,photo,pickerRecipes.get(key));
+ if(!value||!el.isConnected||avatarElementKey(el)!==key)return;
+ const image=document.createElement('img');image.alt='';image.src=value;el.replaceChildren(image);
+}
+function paintAvatars(){avatarObserver?.disconnect();const elements=document.querySelectorAll('[data-avatar-post]');avatarObserver=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{for(const e of entries)if(e.isIntersecting){avatarObserver?.unobserve(e.target);void showAvatar(e.target);}}):null;for(const el of elements){if(avatarCache.has(avatarElementKey(el)))void showAvatar(el);else if(avatarObserver)avatarObserver.observe(el);else void showAvatar(el);}}
 let pictureOffset=0;
 async function showProfilePictures(offset=0){
- const result=await api('own-post-pictures?offset='+offset);pictureOffset=offset;pickerRecipes.clear();for(const post of result.posts)pickerRecipes.set(post.id,post.recipe);
- const choices=result.posts.map(post=>`<button class="profile-picture-choice" data-action="use-profile-picture" data-id="${esc(post.id)}" aria-pressed="${state.me.profile_picture===post.id}" aria-label="${esc(t('Use as profile picture')+' '+post.caption)}"><span class="profile-picture-thumb" data-avatar-post="${esc(post.id)}"></span><small>${esc(post.caption)}</small></button>`).join('');
+ const result=await api('own-post-pictures?offset='+offset);
+ pictureOffset=offset;pickerRecipes.clear();
+ const choices=result.posts.flatMap(post=>{
+  const photos=post.recipe.photos??[post.recipe];
+  return photos.map((recipe,index)=>{
+   const photo=post.recipe.photos?index:null;
+   pickerRecipes.set(avatarKey(post.id,photo),recipe);
+   const title=photo===null?post.caption:post.caption+' · '+t('Photo')+' '+(photo+1);
+   return `<button class="profile-picture-choice" data-action="use-profile-picture" data-id="${esc(post.id)}" ${photo===null?'':`data-photo="${photo}"`} aria-pressed="${pictureSelected(post.id,photo)}" aria-label="${esc(t('Use as profile picture')+' '+title)}"><span class="profile-picture-thumb" ${avatarAttributes(post.id,photo)}></span><small>${esc(title)}</small></button>`;
+  });
+ }).join('');
  modal('Profile picture',`<div class="picture-picker"><p class="muted">Choose one of your own photos or clips.</p>${choices?`<div class="picture-picker-grid">${choices}</div>`:'<p class="empty">Make a post in Studio first.</p>'}<div class="profile-picture-actions">${offset>0?`<button class="secondary" data-action="picture-more" data-id="${Math.max(0,offset-24)}">Previous</button>`:''}${result.next!==null?`<button class="secondary" data-action="picture-more" data-id="${result.next}">Next</button>`:''}${state.me.profile_picture?'<button class="secondary" data-action="clear-profile-picture">Remove profile picture</button>':''}</div></div>`);paintAvatars();
 }
 function followButton(person) {
@@ -394,10 +594,36 @@ function creatorRow(person) {
   return `<div class="creator-row"><button class="person" data-action="person" data-id="${esc(person.id)}">${avatar(person)}<span><strong>${esc(person.name)}</strong><small>@${esc(person.handle)}</small></span></button>${followButton(person)}</div>`;
 }
 
+function renderContextTabs(){
+ const tabs=navigation.querySelector('#context-tabs');
+ if(!tabs)return;
+ let label,entries=[];
+ if(page==='outfits'&&!wardrobeDraft){
+  label='Wardrobe sections';
+  entries=[['wardrobe-view','My items','Items',!draftShop&&wardrobeView==='My items'],
+    ['wardrobe-view','My outfits','Outfits',!draftShop&&wardrobeView==='My outfits'],['wardrobe-shop','Shop','Shop',draftShop]];
+ }else if(page==='explore'){
+  label='Discover sections';
+  entries=Object.entries(discoverCategories).map(([id,name])=>['discover-tab',id,name,discover.category===id]);
+ }else if(page==='studio'||page==='star'){
+  label='Studio sections';
+  entries=[['page','studio','Studio',page==='studio'],['page','star','Briefs',page==='star'],['studio-drafts','drafts','Drafts',false]];
+ }else if((page==='profile'&&profileOwn()&&!editorActive())||['saved','heart','pet'].includes(page)){
+  label='Profile sections';
+  entries=[['page','profile','Posts',page==='profile'],['page','saved','Saved',page==='saved'],['page','heart','Activity',page==='heart'],['page','pet','Pet',page==='pet']];
+ }
+ tabs.hidden=!mobileContext.matches||!entries.length;
+ if(tabs.hidden){tabs.replaceChildren();return;}
+ tabs.setAttribute('aria-label',t(label));
+ const focused=tabs.contains(document.activeElement)?document.activeElement.dataset.id:null;
+ tabs.innerHTML=entries.map(([action,id,name,active])=>`<button type="button" data-action="${action}" data-id="${esc(id)}" aria-pressed="${Boolean(active)}">${esc(t(name))}</button>`).join('');
+ if(focused)tabs.querySelector('[data-id="'+CSS.escape(focused)+'"]')?.focus({preventScroll:true});
+}
+
 function renderChrome() {
   navigation.innerHTML = `<div class="nav-inner">
     <button class="brand" data-action="page" data-id="home">${icon('star')}<span>influenca<span class="brand-dot">.</span></span></button>
-    <div class="mobile-top-actions" aria-label="Top bar actions">${menu.filter(([key]) => ['star','heart','saved'].includes(key)).map(([key,title]) => `<button data-action="page" data-id="${key}" aria-label="${title}" ${key === page ? 'aria-current="page"' : ''}>${icon(key)}</button>`).join('')}</div>
+    <div id="context-tabs" role="group" hidden></div>
     <nav aria-label="Main navigation">${menu.map(([key, title]) => `<button data-action="page" data-id="${key}" aria-label="${t(title)}" ${key === page ? 'aria-current="page"' : ''}>${icon(key)}<span>${title}</span></button>`).join('')}</nav>
     <button class="primary create" data-action="page" data-id="studio">${icon('plus')} Create a post</button>
     <button class="identity person" data-action="page" data-id="profile">${avatar(state.me)}<span><strong>${esc(state.me.name)}</strong><small>@${esc(state.me.handle)}</small></span></button>
@@ -471,10 +697,10 @@ function postCard(post) {
         <button class="icon-button like" data-action="like" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.liked)}" aria-label="Like post">${icon('heart')}</button><b class="like-count">${post.likes}</b>
         <button class="icon-button" data-action="comments" data-id="${esc(post.id)}" aria-label="View comments">${icon('comment')}</button><span data-comment-count>${post.comments.length}</span>
         ${page==='post'&&post.id===profileId?`<button class="icon-button post-link" data-action="copy-post-link" data-id="${esc(post.id)}" aria-label="${t('Copy post link')}">${icon('link')}</button>`:`<a class="icon-button post-link" data-post-link="${esc(post.id)}" href="${esc(postPath(post.id))}" aria-label="${t('Open post')}">${icon('link')}</a>`}
-        ${post.author===state.me.id&&post.recipe?`<button class="icon-button" data-action="use-profile-picture" data-id="${esc(post.id)}" aria-label="${t('Use as profile picture')}" title="${t('Use as profile picture')}" aria-pressed="${state.me.profile_picture===post.id}">${icon('profile')}</button>`:''}<button class="icon-button save" data-action="save" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.saved)}" aria-label="Save post">${icon('saved')}</button>
+        ${post.author===state.me.id&&post.recipe?`<button class="icon-button" data-action="use-profile-picture" data-id="${esc(post.id)}" aria-label="${t('Use as profile picture')}" title="${t('Use as profile picture')}" aria-pressed="${pictureSelected(post.id,post.recipe.photos?.length?0:null)}">${icon('profile')}</button>`:''}<button class="icon-button save" data-action="save" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.saved)}" aria-label="Save post">${icon('saved')}</button>
       </div>
       ${post.caption ? `<p><strong>@${esc(post.handle)}</strong> ${esc(post.caption)}</p>` : ''}
-      ${post.recipe?.tags?.length||post.recipe?.venue?`<div class="creation-tags">${(post.recipe.tags??[]).map(tag=>`<button data-action="brand" data-id="${esc(tag.brand)}">#${esc(tag.brandName)} · ${esc(tag.name)}</button>`).join('')}${post.recipe.venue?`<button data-action="venue" data-id="${esc(post.recipe.venue.id)}">📍 ${esc(post.recipe.venue.name)}</button>`:''}</div>`:''}
+      ${post.recipe?.tags?.length||post.recipe?.venue?`<div class="creation-tags">${(post.recipe.tags??[]).map(tag=>`<button data-action="tagged-wardrobe-item" data-id="${esc(tag.id)}" data-post-id="${esc(post.id)}" data-tag-title="${esc(tag.name)}" data-tag-brand="${esc(tag.brandName)}">#${esc(tag.brandName)} · ${esc(tag.name)}</button>`).join('')}${post.recipe.venue?`<button data-action="venue" data-id="${esc(post.recipe.venue.id)}">📍 ${esc(post.recipe.venue.name)}</button>`:''}</div>`:''}
 
     </div>
   </article>`;
@@ -516,7 +742,7 @@ function showRecipe(canvas,time=0) {
     if(recipeThumbnails.size>8)recipeThumbnails.delete(recipeThumbnails.keys().next().value);
   }
 }
-function setCarouselPage(id,index){const post=state.posts.find(p=>p.id===id),card=main.querySelector('[data-post="'+CSS.escape(id)+'"]'),canvas=card?.querySelector('canvas[data-recipe]'),count=post?.recipe?.photos?.length;if(!canvas||!count)return;const page=Math.max(0,Math.min(count-1,index));canvas.dataset.page=page;stopRecipePreview(canvas);showRecipe(canvas);for(const button of card.querySelectorAll('[data-action="carousel-page"]')){const selected=Number(button.dataset.page)===page;button.setAttribute('aria-pressed',String(selected));}canvas.setAttribute('aria-label',`Fashion photo ${page+1} of ${count}`);}
+function setCarouselPage(id,index){const post=state.posts.find(p=>p.id===id),card=main.querySelector('[data-post="'+CSS.escape(id)+'"]'),canvas=card?.querySelector('canvas[data-recipe]'),count=post?.recipe?.photos?.length;if(!canvas||!count)return;const page=Math.max(0,Math.min(count-1,index));canvas.dataset.page=page;stopRecipePreview(canvas);showRecipe(canvas);for(const button of card.querySelectorAll('[data-action="carousel-page"]')){const selected=Number(button.dataset.page)===page;button.setAttribute('aria-pressed',String(selected));}canvas.setAttribute('aria-label',`Fashion photo ${page+1} of ${count}`);card.querySelector('[data-action=use-profile-picture]')?.setAttribute('aria-pressed',String(pictureSelected(id,page)));}
 let carouselTouch;
 main.addEventListener('touchstart',event=>{const canvas=event.target.closest('canvas[data-recipe]');if(canvas&&event.touches.length===1)carouselTouch={canvas,x:event.touches[0].clientX,y:event.touches[0].clientY};},{passive:true});
 main.addEventListener('touchend',event=>{if(!carouselTouch||!event.changedTouches.length)return;const {canvas,x,y}=carouselTouch;carouselTouch=undefined;const dx=event.changedTouches[0].clientX-x,dy=event.changedTouches[0].clientY-y;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy))setCarouselPage(canvas.dataset.recipe,(Number(canvas.dataset.page)||0)+(dx<0?1:-1));},{passive:true});
@@ -564,16 +790,19 @@ function render() {
   queueMicrotask(paintAvatars);
 }
 function renderPage() {
+  if(page!=='outfits')releaseCurrentLookViewer();
   productThumbs.stop();
   venueThumbs.stop();
   document.body.classList.toggle('editing-look',Boolean(editorActive()));
   queueMicrotask(paintRecipes);
   renderChrome();
+  renderContextTabs();
   if (page === 'outfits') return renderOutfits();
   if (page === 'pet') return renderPetPage();
   if (page === 'studio') return renderStudio();
   if (page === 'star') return renderBrief();
   if (page === 'explore') return renderExplore();
+  if (page === 'item') return renderDiscoverItem();
   if (page === 'brand') return renderBrand();
   if (page === 'venue') return renderVenue();
   if (page === 'profile') return renderProfile();
@@ -604,32 +833,107 @@ function renderPostDetail(){
 }
 
 const brandColors=['#ef9fc6','#bbaccf','#93bfaf','#c69f83','#9abbdf','#945f95','#b5b8bf'];
-function productThumb(item){
+function productThumb(item,decorative=false){
  const colorKey=designColors[item.slot],color=item.design[colorKey]?clothes[colorKey][item.design[colorKey]][1]:clothes[item.slot][item.design[item.slot]][1];
- return `<canvas class="product-thumb" width="240" height="240" data-product-thumb="${esc(item.id)}" style="--product-color:${esc(color)}" aria-label="${esc(item.name)}"></canvas>`;
+ return `<canvas class="product-thumb" width="240" height="240" data-product-thumb="${esc(item.id)}" style="--product-color:${esc(color)}" ${decorative?'aria-hidden="true"':`aria-label="${esc(item.name)}"`}></canvas>`;
 }
 function productCard(item,showBrand=false,manage=false){
  return `<article class="product-card"><button class="product-view" data-action="try-brand-item" data-id="${esc(item.id)}">${productThumb(item)}<strong>${esc(item.name)}</strong><small>${esc(showBrand?(item.brandName??brandById(item.brand)?.name??''):(designCategoryLabels[item.slot]??item.slot))}</small></button><div class="product-actions"><button class="product-try" data-action="try-brand-item" data-id="${esc(item.id)}">${t('Try on')}</button><button class="product-collect" data-action="collect-brand-item" data-id="${esc(item.id)}" aria-pressed="${Boolean(item.collected)}" aria-label="${esc(t(item.collected?'Remove from collection':'Collect')+' '+item.name)}">${item.collected?'✓':icon('saved')}</button>${manage?`<details class="card-menu"><summary aria-label="Manage ${esc(item.name)}">&#8943;</summary><div><button data-action="retire-brand-item" data-id="${esc(item.id)}">${showRetired?'Restore':'Retire'}</button></div></details>`:''}</div></article>`;
 }
-function categoryChips(items){
- const slots=Object.keys(designCategoryLabels).filter(slot=>items.some(i=>i.slot===slot));
- return `<div class="brand-filters" aria-label="Collection categories">${['All',...slots].map(slot=>`<button data-action="brand-filter" data-id="${slot}" aria-pressed="${brandFilter===slot}">${t(slot==='All'?'All':designCategoryLabels[slot])}</button>`).join('')}</div>`;
-}
-function collectionGrid(items,showBrand=false){
- if(brandFilter!=='All'&&!items.some(i=>i.slot===brandFilter))brandFilter='All';
- const list=brandFilter==='All'?items:items.filter(i=>i.slot===brandFilter);
- return categoryChips(items)+`<div class="product-grid">${list.map(item=>productCard(item,showBrand)).join('')}</div>`+(list.length?'':`<p class="empty">${t('No items yet.')}</p>`);
-}
+const discoverCategories={items:'Items',creators:'Creators',brands:'Brands',venues:'Venues'};
+const discoverOptions={items:Object.entries(designCategoryLabels),brands:brandStyles.map(style=>[style,style]),venues:[...venueStyles,'Community'].map(style=>[style,style])};
+const discoverFilterLabels={items:'Item type',brands:'Brand style',venues:'Venue style'};
+const detailLink=(target,id)=>`href="${esc(detailPath(target,id))}" data-discover-target="${target}" data-id="${esc(id)}"`;
+
 function renderExplore() {
-  const c=catalog(),tabs=['Brands','Collection','Venues','Creators'];
-  const actions=`<div class="discover-tabs" aria-label="Discover sections">${tabs.map(tab=>`<button data-action="discover-tab" data-id="${tab}" aria-pressed="${discoverTab===tab}">${t(tab)}</button>`).join('')}</div>`;
-  let contents;
-  if(discoverTab==='Brands')contents=`<div class="discover-brand-tools"><button class="primary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button><button class="secondary" data-action="discover-tab" data-id="Collection">${t('My collection')}</button></div><div class="brand-directory">${c.brands.map(b=>`<button class="brand-directory-card" data-action="brand" data-id="${esc(b.id)}">${b.items.length?productThumb(b.items[0]):`<span class="brand-logo" style="--brand-color:${brandColors[b.style]??'#ef9fc6'}">${esc(initials(b.name))}</span>`}<strong>${esc(b.name)}</strong><small>${b.count} ${t('Items')} · ${t(brandStyles[b.style])}</small></button>`).join('')}</div>`;
-  else if(discoverTab==='Collection')contents=`<div class="section-title"><h2>${t('My collection')}</h2><span>${c.collection?.length??0} ${t('Items')}</span></div>${collectionGrid(c.collection??[],true)}`;
-  else if(discoverTab==='Venues')contents=venueCards(c.venues,'venue');
-  else contents='<section class="creator-list" id="creator-list">'+state.profiles.filter(person=>person.id!==state.me.id).map(creatorRow).join('')+'</section>';
-  main.innerHTML=heading('','Discover')+actions+contents;productThumbs.start(main);
-  if(discoverTab==='Venues')venueThumbs.start(main);
+  renderContextTabs();
+  const {category,q,brand,sort,filter}=discover;
+  const tabs=Object.entries(discoverCategories).map(([value,label])=>`<button type="button" data-action="discover-tab" data-id="${value}" aria-pressed="${value===category}">${t(label)}</button>`).join('');
+  const options=discoverOptions[category];
+  const filterControl=options?`<label>${t(discoverFilterLabels[category])}<select name="filter" data-discover-select><option value="">${t('All')}</option>${options.map(([value,label])=>`<option value="${esc(value)}" ${value===filter?'selected':''}>${esc(t(label))}</option>`).join('')}</select></label>`:'';
+  main.innerHTML=heading('','Discover')+`<section class="discover-catalogue">
+    <form role="search" data-discover-search aria-label="${t('Discover search')}">
+      <div class="discover-search-row"><label class="discover-search-field">${icon('search')}<span class="sr-only">${t('Search Discover')}</span><input type="search" name="q" value="${esc(q)}" maxlength="80" placeholder="${t('Search Discover')}" autocomplete="off" spellcheck="false"></label>
+      <button type="button" class="secondary discover-clear" data-action="discover-clear" aria-label="${t('Clear search')}">${icon('x')}</button><button class="primary" type="submit">${t('Search')}</button></div>
+      <div class="discover-tabs" aria-label="${t('Discover sections')}">${tabs}</div>
+      <div class="discover-filters">${filterControl}<label>${t('Sort by')}<select name="sort" data-discover-select><option value="recent" ${sort==='recent'?'selected':''}>${t('Recent')}</option><option value="name" ${sort==='name'?'selected':''}>${t('Name A–Z')}</option></select></label>
+      ${category==='items'?`<label>${t('Brand')}<input type="text" name="brand" value="${esc(brand)}" placeholder="${t('Any brand')}" maxlength="80" autocomplete="off"></label>`:''}</div>
+    </form>
+    <p class="sr-only" role="status" data-discover-status></p><div data-discover-results></div>
+  </section>`;
+  if(!discover.loaded&&!discover.loading) void searchDiscover();
+  else renderDiscoverResults();
+}
+
+function renderDiscoverResults() {
+  const root=main.querySelector('[data-discover-results]');
+  if(!root||page!=='explore')return;
+  const {category,records,loading,error,nextCursor}=discover;
+  const cards=records.map(record=>{
+    if(category==='items')return `<article class="product-card"><a class="product-view" ${detailLink('item',record.id)}>${productThumb(record,true)}<strong>${esc(record.name)}</strong><small>${esc(record.brandName)}</small></a></article>`;
+    if(category==='creators')return `<a class="discover-creator-card" ${detailLink('profile',record.id)}>${avatar(record,'large')}<strong>${esc(record.name)}</strong><small>@${esc(record.handle)}</small></a>`;
+    if(category==='brands')return `<a class="brand-directory-card" ${detailLink('brand',record.id)}>${record.item?productThumb(record.item,true):`<span class="brand-logo" aria-hidden="true" style="--brand-color:${brandColors[record.style]??'#ef9fc6'}">${esc(initials(record.name))}</span>`}<strong>${esc(record.name)}</strong><small>${record.count} ${t('Items')} · ${t(brandStyles[record.style])}</small></a>`;
+    return venueCard(record,`<a ${detailLink('venue',record.id)} class="creation-card">`,'</a>');
+  }).join('');
+  const className={items:'product-grid',creators:'discover-creator-grid',brands:'brand-directory',venues:'creative-grid venue-gallery'}[category];
+  root.setAttribute('aria-busy',String(loading));
+  root.innerHTML=(cards?`<div class="${className}">${cards}</div>`:'')+`
+    ${loading?`<p class="${records.length?'discover-status':'empty'}">${t('Searching…')}</p>`:error?`<p class="empty">${t('Couldn’t load Discover results.')} <button type="button" class="secondary" data-action="discover-retry">${t('Try again')}</button></p>`:!records.length?`<p class="empty">${t('No results found.')}</p>`:''}
+    ${nextCursor&&!loading&&!error?`<div class="discover-more"><button type="button" class="secondary" data-action="discover-more">${t('Show more')}</button></div>`:''}`;
+  main.querySelector('[data-discover-status]').textContent=loading?t('Searching…'):error?t('Couldn’t load Discover results.'):!records.length?t('No results found.'):`${records.length} ${t('results shown')}`;
+  productThumbs.start(root);
+  venueThumbs.start(root);
+  queueMicrotask(paintAvatars);
+}
+
+async function searchDiscover({append=false,focus=false}={}) {
+  const cursor=append?discover.nextCursor:null;
+  if(append&&(!cursor||discover.loading))return;
+  discoverRequest?.abort();
+  const request=new AbortController(), previousLength=discover.records.length;
+  discoverRequest=request;
+  if(!append){discover.records=[];discover.nextCursor=null;}
+  Object.assign(discover,{loading:true,error:false});
+  renderDiscoverResults();
+  const params=new URLSearchParams(Object.fromEntries(['category','q','brand','filter','sort'].filter(key=>discover[key]&&(key!=='brand'||discover.category==='items')).map(key=>[key,discover[key]])));
+  if(cursor)params.set('cursor',cursor);
+  try {
+    const result=await api('discover?'+params,{signal:request.signal});
+    if(request!==discoverRequest)return;
+    const seen=new Set(discover.records.map(record=>record.id));
+    discover.records.push(...result.records.filter(record=>!seen.has(record.id)));
+    discover.nextCursor=result.nextCursor;
+  } catch {
+    if(request!==discoverRequest)return;
+    discover.error=true;
+  } finally {
+    if(request===discoverRequest){
+      Object.assign(discover,{loaded:true,loading:false});
+      renderDiscoverResults();
+      if(focus&&page==='explore'){
+        const next=discover.error?main.querySelector('[data-action=discover-retry]'):main.querySelectorAll('[data-discover-results] a')[previousLength];
+        next?.focus({preventScroll:true});
+      }
+    }
+  }
+}
+
+function readDiscoverForm(form) {
+  const values=new FormData(form);
+  for(const key of ['q','brand','filter','sort'])if(values.has(key))discover[key]=values.get(key).trim();
+}
+
+function renderDiscoverItem() {
+  const item=state.discoverItem;
+  const back=`<button class="subtle" data-action="page" data-id="explore">← ${t('Discover')}</button>`;
+  if(!item){main.innerHTML=heading('','Item')+back+`<p class="empty">${t('Item unavailable.')}</p>`;return;}
+  main.innerHTML=heading('',esc(item.name))+back+`<section class="discover-item-detail">
+    ${productThumb(item,true)}<div><h2>${esc(item.name)}</h2><p><a ${detailLink('brand',item.brand)}>${esc(item.brandName)}</a></p>
+      <div class="brand-try-actions"><button class="primary" data-action="try-brand-item" data-id="${esc(item.id)}">${t('Try on')}</button>
+      <button class="secondary" data-action="collect-brand-item" data-id="${esc(item.id)}" aria-pressed="${Boolean(item.collected)}">${t(item.collected?'Remove from collection':'Collect')}</button></div></div>
+  </section>`;
+  productThumbs.start(main);
+
 }
 function nameForm(kind,value){
  const brand=kind==='brand',first=brand?brandWords:venueWords,last=brand?brandEndings:venueEndings;
@@ -663,12 +967,15 @@ function renderBrand(){
  localize(main);if(brandPanel==='design')drawDesign();else productThumbs.start(main);
 }
 const venueLighting = {'Art Deco':'Jewel-tone lighting',Japanese:'Soft window light',Parisian:'Open-air daylight',Victorian:'Warm chandelier light'};
-function venueCards(venues, action){
- return `<div class="creative-grid venue-gallery">${venues.map(venue=>`<button type="button" class="creation-card" data-action="${action}" data-id="${esc(venue.id)}" ${action==='pick-venue'?`aria-pressed="${selectedVenue===venue.id}"`:''}>
+function venueCard(venue,open,close){
+ return `${open}
   <canvas class="venue-thumb" data-venue-thumb="${esc(venue.id)}" width="216" height="152" aria-hidden="true"></canvas>
   <strong>${esc(venue.name)}</strong>
   ${venue.category?`<small>${esc(t(venue.category))}${venueLighting[venue.theme]?' · '+esc(t(venueLighting[venue.theme])):''}</small>`:''}
- </button>`).join('')}</div>`;
+ ${close}`;
+}
+function venueCards(venues, action){
+ return `<div class="creative-grid venue-gallery">${venues.map(venue=>venueCard(venue,`<button type="button" class="creation-card" data-action="${action}" data-id="${esc(venue.id)}" ${action==='pick-venue'?`aria-pressed="${selectedVenue===venue.id}"`:''}>`,'</button>')).join('')}</div>`;
 }
 function showVenuePicker(){
  modal(t('Photo locations'),`<div data-venue-picker>${venueCards(catalog().venues,'pick-venue')}</div>`);
@@ -688,11 +995,6 @@ function renderVenue(){
  drawVenuePreview();
 }
 const venueLabels={wall:'Walls',floor:'Floor',furniture:'Furniture',decor:'Decor',lighting:'Lighting',counter:'Counter',layout:'Layout'};
-function showBrandTryOn(id){
- const item=itemById(id);if(!item)return;
- modal(esc(item.name),`<canvas class="preview" id="brand-try" width="540" height="672" aria-label="Try-on preview"></canvas><div class="brand-try-actions"><button class="primary" data-action="wear-brand-item" data-id="${esc(item.id)}">${t('Wear item')}</button><button class="secondary" data-action="collect-brand-item" data-id="${esc(item.id)}" aria-pressed="${Boolean(item.collected)}">${t(item.collected?'Remove from collection':'Collect')}</button></div>`);
- drawPhoto(dialog.querySelector('#brand-try'),{...look,...item.design,scene:0,car:0},0,defaultShot,{profileFocus:productFocus[item.slot]});
-}
 
 function renderProfile() {
   const person=profileFor(profileId??state.me.id);profileResize?.disconnect();
@@ -709,7 +1011,7 @@ function renderProfile() {
 function autoProfileFocus(){return wardrobeGroup==='Nails'?'hands':['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Brows','Lashes','Lower lashes','Nose','Mouth','Expression','Makeup','Eyeliner','Lips','Glasses','Jewelry'].includes(wardrobeGroup)?'face':wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
 function drawProfileAvatar(){
   const canvas=main.querySelector('#profile-avatar');if(!canvas||!editorActive())return;
-  const actual=profileDraft??look,shown=tryItem?{...actual,[tryItem.key]:tryItem.index}:actual;
+  const actual=profileDraft??look,shown=tryItem?{...actual,...tryItem.design}:actual;
   const bounds=canvas.getBoundingClientRect(),ratio=Math.min(1.6,window.devicePixelRatio||1),w=Math.min(1400,Math.round(bounds.width*ratio)),h=Math.min(1400,Math.round(bounds.height*ratio));
   if(w>1&&h>1&&(canvas.width!==w||canvas.height!==h)){canvas.width=w;canvas.height=h;}
   const focus=profileFraming==='auto'?autoProfileFocus():profileFraming;
@@ -756,20 +1058,24 @@ function showOutfit(id){
  drawPhoto(dialog.querySelector('#outfit-preview'),{...item.look,scene:0,car:0},0,defaultShot,{profileFocus:'full'});
 }
 function renderOutfits(){
+ renderContextTabs();
  const disabled=outfitsOnline?'':'disabled';
- if(wardrobeDraft||draftShop){renderWardrobeDraft();return;}
+ if(wardrobeDraft||draftShop){releaseCurrentLookViewer();renderWardrobeDraft();return;}
+ const currentLook=main.querySelector('.wardrobe-current-look');
  draftChoiceThumbs.stop();
  const cards=outfitLibrary.map(item=>`<article class="outfit-card">${outfitSelectMode?`<label class="outfit-select"><input type="checkbox" data-outfit-select="${esc(item.id)}" ${outfitSelected.has(item.id)?'checked':''}> Select ${esc(item.name)}</label>`:''}<button class="outfit-thumb" data-action="preview-outfit" data-id="${esc(item.id)}" aria-label="Preview ${esc(item.name)}"><canvas data-outfit-thumb="${esc(item.id)}" width="120" height="150" aria-hidden="true"></canvas></button><strong>${esc(item.name)}</strong><div class="outfit-actions"><button data-action="edit-wardrobe-draft" data-id="${esc(item.id)}" ${disabled}>Edit</button><details class="card-menu"><summary aria-label="Manage ${esc(item.name)}">&#8943;</summary><div><button data-action="wear-outfit" data-id="${esc(item.id)}" ${disabled}>Wear outfit</button><button data-action="post-outfit" data-id="${esc(item.id)}" ${disabled}>Post this outfit</button><button data-action="edit-outfit-name" data-id="${esc(item.id)}" ${disabled}>Rename</button><button data-action="duplicate-outfit" data-id="${esc(item.id)}" ${disabled}>Duplicate</button><button data-action="preview-outfit" data-id="${esc(item.id)}">Full look&#8230;</button><button data-action="remove-outfit" data-id="${esc(item.id)}" ${disabled}>Remove</button></div></details></div></article>`).join('');
  const items=closetPanel();
- main.innerHTML=`<section class="outfit-library"><h1 class="sr-only">Wardrobe</h1><div class="outfit-toolbar"><button data-action="wardrobe-view" data-id="My items" aria-pressed="${wardrobeView==='My items'}">My items</button><button data-action="wardrobe-view" data-id="My outfits" aria-pressed="${wardrobeView==='My outfits'}">My outfits</button><button class="primary" data-action="create-wardrobe-draft" ${disabled}>Create outfit</button><button data-action="wardrobe-shop">Shop</button></div>${wardrobeView==='My items'?items:`<p>${outfitsLoaded?(outfitsOnline?`${outfitLibrary.length} outfits saved`:"Offline. Reconnect to make changes."):'Loading your looks...'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${disabled}>Save current look</button><button class="secondary" data-action="reload-outfits">Refresh</button><button class="secondary" data-action="select-outfits" aria-pressed="${outfitSelectMode}">${outfitSelectMode?'Done selecting':'Select'}</button>${outfitSelectMode?`<button class="secondary" data-action="remove-selected-outfits" ${outfitSelected.size&&outfitsOnline?'':'disabled'}>${t('Delete selected')} (${outfitSelected.size})</button>`:''}</div><div class="outfit-grid">${cards|| (outfitsLoaded&&!outfitLoadError?'<p>No saved looks yet.</p>':'')}</div>`}</section>`;
- if(outfitsLoaded&&outfitLoadError&&wardrobeView==='My outfits')main.querySelector('.outfit-library > p').textContent='Could not load your outfits. Showing cached looks; refresh to try again.';
+ main.innerHTML=`<section class="outfit-library"><h1 class="sr-only">Wardrobe</h1><div class="outfit-toolbar"><button data-action="wardrobe-view" data-id="My items" aria-pressed="${wardrobeView==='My items'}">My items</button><button data-action="wardrobe-view" data-id="My outfits" aria-pressed="${wardrobeView==='My outfits'}">My outfits</button><button class="primary" data-action="create-wardrobe-draft" ${disabled}>Create outfit</button><button data-action="wardrobe-shop">Shop</button></div><div class="wardrobe-layout"><section class="wardrobe-current-look"><h2>Current look</h2><canvas id="current-look-preview" aria-label="Your current character"></canvas><canvas data-current-look-fallback width="180" height="240" aria-label="Your current character in 2D" hidden></canvas><p data-current-look-error role="status" hidden></p><button data-action="current-look-retry" hidden>Retry 3D preview</button><button data-action="current-look-reset">Reset view</button></section><div class="wardrobe-items-panel">${wardrobeView==='My items'?items:`<p>${outfitsLoaded?(outfitsOnline?`${outfitLibrary.length} outfits saved`:"Offline. Reconnect to make changes."):'Loading your looks...'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${disabled}>Save current look</button><button class="secondary" data-action="reload-outfits">Refresh</button><button class="secondary" data-action="select-outfits" aria-pressed="${outfitSelectMode}">${outfitSelectMode?'Done selecting':'Select'}</button>${outfitSelectMode?`<button class="secondary" data-action="remove-selected-outfits" ${outfitSelected.size&&outfitsOnline?'':'disabled'}>${t('Delete selected')} (${outfitSelected.size})</button>`:''}</div><div class="outfit-grid">${cards|| (outfitsLoaded&&!outfitLoadError?'<p>No saved looks yet.</p>':'')}</div>`}</div></div></section>`;
+ if(currentLook)main.querySelector('.wardrobe-current-look').replaceWith(currentLook);
+ if(outfitsLoaded&&outfitLoadError&&wardrobeView==='My outfits')main.querySelector('.wardrobe-items-panel > p').textContent='Could not load your outfits. Showing cached looks; refresh to try again.';
  const legacy=localLooks().slice(0,6).filter(Boolean).length;
  if(wardrobeView==='My outfits'&&legacy)main.querySelector('[data-action=reload-outfits]').insertAdjacentHTML('beforebegin',`<button data-action="import-outfits" ${disabled}>Import ${legacy} device looks</button>`);
 
- localize(main);paintOutfitThumbnails();if(wardrobeView==='My items')closetThumbs.start(main);else closetThumbs.stop();
+ localize(main);updateCurrentLookViewer();paintOutfitThumbnails();if(wardrobeView==='My items')closetThumbs.start(main);else closetThumbs.stop();
 }
 const draftChoiceThumbs=createProductThumbnails({attribute:'data-draft-thumb',datasetKey:'draftThumb',lookup:id=>{const [slot,value]=id.split(':');const index=Number(value);return clothes[slot]?.[index]?{slot,design:{[slot]:index}}:undefined;},render:drawBrandProduct});
 function renderWardrobeDraft(){
+ renderContextTabs();
  if(draftShop){draftChoiceThumbs.stop();main.innerHTML=`<section class="outfit-library"><h1>${t('Shop')}</h1><button data-action="shop-return">${t(wardrobeDraft?'Back to outfit':'Back to Wardrobe')}</button><canvas id="wardrobe-draft-preview" class="preview" width="360" height="450" aria-label="${esc(t('Try-on preview'))}"></canvas>${shopPanel()}</section>`;drawWardrobeDraft();localize(main);shopThumbs.start(main);return;}
  const keys=[...editorControls('Wardrobe',wardrobeCategory),...(wardrobeCategory==='Other'?['headwear']:[])];
  main.innerHTML=`<section class="outfit-library"><h1 class="sr-only">${wardrobeDraft.id?'Edit outfit':'Create outfit'}</h1><canvas id="wardrobe-draft-preview" class="preview" width="360" height="450" aria-label="Outfit draft preview"></canvas><div class="outfit-toolbar"><button data-action="wardrobe-zoom-out">Zoom out</button><button data-action="wardrobe-zoom-in">Zoom in</button></div><label>Category <select data-draft-category>${Object.keys(editorModes.Wardrobe).map(group=>`<option ${group===wardrobeCategory?'selected':''}>${esc(group)}</option>`).join('')}</select></label><div class="shape-sliders">${keys.map(key=>Object.hasOwn(shapeControls,key)?`<label>${esc(t(controlLabel(key)))} <input type="range" min="0" max="20" step="1" data-draft-key="${key}" value="${wardrobeDraft.look[key]}"></label>`:clothes[key]?`<label>${esc(t(controlLabel(key)))} <select data-draft-key="${key}">${clothes[key].map(([name],index)=>owned(key,index)?`<option value="${index}" ${wardrobeDraft.look[key]===index?'selected':''}>${esc(t(name))}</option>`:'').join('')}</select></label>`:'').join('')}</div><label>Name <select data-draft-name>${['My look','Everyday','Editorial','Party','Dreamy','Sporty'].map(name=>`<option ${name===wardrobeDraft.name?'selected':''}>${esc(name)}</option>`).join('')}</select></label><div class="outfit-toolbar"><button class="primary" data-action="save-wardrobe-draft">Save</button><button data-action="draft-shop">${t('Shop')}</button><button data-action="cancel-wardrobe-draft">Cancel</button></div></section>`;
@@ -786,25 +1092,49 @@ function renderWardrobeDraft(){
  if(!outfitsOnline){const message=outfitLoadError?'Your draft stays here. Refresh the wardrobe connection before saving.':'You are offline. Your draft stays here; reconnect before saving.';main.querySelector('.outfit-library h1').insertAdjacentHTML('afterend',`<p role="status">${esc(message)}</p>${outfitLoadError?'<button data-action="reload-outfits">Refresh</button>':''}`);for(const button of main.querySelectorAll('[data-action=save-wardrobe-draft],[data-action=save-wardrobe-copy]'))button.disabled=true;}
  drawWardrobeDraft();localize(main);
 }
-function drawWardrobeDraft(){const canvas=main.querySelector('#wardrobe-draft-preview');if(canvas)drawPhoto(canvas,{...(wardrobeDraft?.look??look),...(draftShop&&tryItem?{[tryItem.key]:tryItem.index}:{}),scene:0,car:0},0,defaultShot,{profileFocus:'full',profileZoom:wardrobeZoom});}
+function drawWardrobeDraft(){const canvas=main.querySelector('#wardrobe-draft-preview');if(canvas)drawPhoto(canvas,{...(wardrobeDraft?.look??look),...(draftShop?tryItem?.design:{}),scene:0,car:0},0,defaultShot,{profileFocus:'full',profileZoom:wardrobeZoom});}
 function tryOnItem(key,index){
   if(!shopCatalog.some(item=>item.key===key&&item.index===index))return false;
-  tryItem={key,index};
+  tryItem=shopCatalog.find(item=>item.key===key&&item.index===index);
   if(page==='outfits'&&draftShop)renderWardrobeDraft();
   else {editorMode='Wardrobe';wardrobeGroup='Shop';renderProfile();}
   return true;
 }
+function shopColor(hex){
+ if(!/^#[a-f0-9]{6}$/i.test(hex))return 'Neutral';
+ const [r,g,b]=hex.slice(1).match(/../g).map(channel=>parseInt(channel,16)/255);
+ const low=Math.min(r,g,b),high=Math.max(r,g,b),spread=high-low;
+ if(spread<.12||high<.25||low>.88)return 'Neutral';
+ const hue=(high===r?(g-b)/spread:high===g?(b-r)/spread+2:(r-g)/spread+4)*60;
+ const h=(hue+360)%360;
+ return h<25||h>=330?'Red and pink':h<75?'Warm':h<170?'Green':h<265?'Blue':'Purple';
+}
 function shopPanel(){
- const wishlist=shopWishlist(),credits=state.wardrobe?.coins??0;
- const filtered=shopCatalog.filter(item=>shopCategory==='All'||(shopCategory==='Wishlist'?wishlist.has(itemKey(item.key,item.index)):shopCategories[shopCategory]?.includes(item.key)));
+ ensureShopWishlist();
+ const wishlist=shopWishlist(),credits=state.wardrobe?.coins??0,brands=shopBrandProducts();
+ const have=item=>Boolean(item.brand)||owned(item.key,item.index);
+ const filtered=[...shopCatalog,...brands].filter(item=>{
+  if(shopCategory==='Wishlist'?!wishlist.has(item.id):shopCategory!=='All'&&!shopCategories[shopCategory]?.includes(item.key))return false;
+  if(shopFilters.ownership!=='All'&&have(item)!==(shopFilters.ownership==='Owned'))return false;
+  if(shopFilters.price!=='All'&&item.price>Number(shopFilters.price))return false;
+  if(shopFilters.color!=='All'&&shopColor(item.color)!==shopFilters.color)return false;
+  return shopFilters.brand==='All'||(item.brand??'game')===shopFilters.brand;
+ });
  const pages=Math.max(1,Math.ceil(filtered.length/12));shopPage=Math.min(shopPage,pages);
- const cards=filtered.slice((shopPage-1)*12,shopPage*12).map(({key,index,price})=>{
-  const [name,color]=clothes[key][index],have=owned(key,index),item=itemKey(key,index),saved=wishlist.has(item);
-  return `<article class="shop-card"><canvas data-shop-thumb="${esc(item)}" width="120" height="150" aria-hidden="true" style="background:${esc(color)}"></canvas><strong>${esc(t(name))}</strong><span>${have?t('Owned'):`${price} ${t('Coins')}`}</span><div><button data-action="shop-item" data-key="${esc(key)}" data-id="${index}" aria-label="${esc(t('Try on')+' '+t(name))}" aria-pressed="${tryItem?.key===key&&tryItem?.index===index}">${t('Try on')}</button>${have?'':`<button data-action="shop-buy" data-key="${esc(key)}" data-id="${index}" aria-label="${esc(t('Buy')+' '+t(name))}">${t('Buy')}</button>`}<button data-action="shop-wishlist" data-key="${esc(key)}" data-id="${index}" aria-pressed="${saved}" aria-label="${esc(t(saved?'Remove from wishlist':'Add to wishlist')+' '+t(name))}">${saved?'&#9829;':'&#9825;'}</button></div></article>`;
+ const cards=filtered.slice((shopPage-1)*12,shopPage*12).map(item=>{
+  const {id,key,index,name,color,price,brand,brandName}=item,saved=wishlist.has(id),isOwned=have(item);
+  const tryAction=brand?'shop-try-brand':'shop-item',tryId=brand?id:index;
+  return `<article class="shop-card"><canvas data-shop-thumb="${esc(id)}" width="120" height="150" aria-hidden="true" style="background:${esc(color)}"></canvas><strong>${esc(t(name))}</strong><span>${brandName?esc(brandName)+' · ':''}${isOwned?t('Owned'):`${price} ${t('Coins')}`}</span><div><button data-action="${tryAction}" data-key="${esc(key)}" data-id="${esc(tryId)}" aria-label="${esc(t('Try on')+' '+t(name))}" aria-pressed="${tryItem?.id===id}">${t('Try on')}</button>${isOwned?'':`<button data-action="shop-buy" data-key="${esc(key)}" data-id="${index}" aria-label="${esc(t('Buy')+' '+t(name))}">${t('Buy')}</button>`}${brand?'':`<button data-action="shop-wishlist" data-key="${esc(key)}" data-id="${index}" aria-pressed="${saved}" aria-label="${esc(t(saved?'Remove from wishlist':'Add to wishlist')+' '+t(name))}">${saved?'&#9829;':'&#9825;'}</button>`}</div></article>`;
  }).join('');
+ const filter=(key,label,options)=>`<label>${t(label)}<select data-shop-filter="${key}">${options.map(([value,title])=>`<option value="${esc(value)}" ${shopFilters[key]===value?'selected':''}>${esc(t(title))}</option>`).join('')}</select></label>`;
+ const filters=filter('ownership','Availability',[['All','All'],['Owned','Owned'],['Available','Available to buy']])+
+  filter('price','Max price',[['All','Any price'],['50','50'],['75','75'],['100','100']])+
+  filter('color','Color family',['All','Neutral','Red and pink','Warm','Green','Blue','Purple'].map(color=>[color,color]))+
+  filter('brand','Brand',[['All','All'],['game','Influenca'],...new Map(brands.map(item=>[item.brand,item.brandName]))]);
  return `<div class="shop-header"><b>${credits} ${t('Coins')}</b></div>
- ${tryItem?`<div class="try-controls"><strong>${t('Try-on preview')}</strong>${owned(tryItem.key,tryItem.index)?`<span>${t('Owned')}</span>`:`<button class="primary" data-action="confirm-shop-purchase">${t('Keep')}</button>`}<button class="secondary" data-action="cancel-try">${t('Discard')}</button></div>`:''}
+ ${tryItem?`<div class="try-controls"><strong>${t('Try-on preview')}</strong>${have(tryItem)?`<span>${t('Owned')}</span>`:`<button class="primary" data-action="confirm-shop-purchase">${t('Keep')}</button>`}<button class="secondary" data-action="cancel-try">${t('Discard')}</button></div>`:''}
  <div class="shop-filters" role="group" aria-label="${t('Category')}">${['All',...Object.keys(shopCategories),'Wishlist'].map(category=>`<button data-action="shop-category" data-id="${category}" aria-pressed="${shopCategory===category}">${t(category)}</button>`).join('')}</div>
+ <div class="shop-refine" data-shop-filters>${filters}</div>
  <div class="shop-cards">${cards||`<p>${t('No matching items.')}</p>`}</div><div class="shop-pages"><button data-action="shop-previous" ${shopPage<=1?'disabled':''}>${t('Previous')}</button><span>${t('Page')} ${shopPage} / ${pages}</span><button data-action="shop-next" ${shopPage>=pages?'disabled':''}>${t('Next')}</button></div>`;
 }
 function savedLooksPanel(){
@@ -925,7 +1255,7 @@ function renderStudio() {
     </section>` : ''}
     <div class="studio-grid">
       <div class="studio-preview"><div class="stage"><div class="viewfinder"><span>${esc(shots.frame[shot.frame])}</span></div><div class="pose-canvas"><canvas id="stage" data-orbit="studio" width="540" height="672" aria-label="Your 3D character in the photo studio"></canvas><div id="pose-handles" aria-label="Pose editor"></div></div><p class="render-note" id="render-note" hidden>The 3D preview is unavailable. Showing the 2D preview.</p></div>${capture}</div>
-      <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2></div>
+      <section class="wardrobe shoot-panel"><div class="wardrobe-header"><h2>Camera & set</h2><button class="secondary studio-draft-entry" data-action="studio-drafts">Drafts</button></div>
       ${studioPetControls()}
       <div class="camera-controls">${Object.entries(shots).map(([key, options]) => `<label>${key==='pose'?'Pose':'Framing'}<select data-shot="${key}">${options.map((option,index) => `<option value="${index}" ${shot[key]===index?'selected':''}>${esc(option)}</option>`).join('')}</select></label>`).join('')}
       <label>Venue<select data-venue-select><option value="">${t('No venue')}</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${selectedVenue===v.id?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>
@@ -1050,7 +1380,14 @@ main.addEventListener('input',event=>{
  if(Object.hasOwn(shapeControls,key)&&Number.isInteger(value)&&value>=0&&value<=20){wardrobeDraft.look[key]=value;retainDraftTags();drawWardrobeDraft();}
 });
 main.addEventListener('change', async event => {
+  if(page==='explore'&&event.target.matches('[data-discover-select]')){releaseTouchSelect(event.target);readDiscoverForm(event.target.form);void searchDiscover();return;}
   if(page==='outfits'&&event.target.matches('[data-closet-category]')){closetCategory=event.target.value;renderOutfits();return;}
+  if(event.target.matches('[data-shop-filter]')){
+    const key=event.target.dataset.shopFilter;
+    shopFilters[key]=event.target.value;shopPage=1;shopRender();
+    main.querySelector('[data-shop-filter="'+CSS.escape(key)+'"]')?.focus({preventScroll:true});
+    return;
+  }
   if(page==='outfits'&&event.target.matches('[data-wardrobe-search]')){wardrobeSearch=event.target.value;renderOutfits();return;}
   if(page==='outfits'&&wardrobeDraft&&event.target.matches('[data-draft-category]')){wardrobeCategory=event.target.value;renderWardrobeDraft();return;}
   if(page==='outfits'&&wardrobeDraft&&event.target.matches('[data-draft-name]')){wardrobeDraft.name=event.target.value;return;}
@@ -1122,6 +1459,7 @@ main.addEventListener('change', async event => {
 
 function modal(title, contents) {
   disposeClosetViewer();
+  closetContext=undefined;
   dialog.innerHTML = `<div class="modal-heading"><h2>${title}</h2><button class="icon-button" data-action="close" aria-label="Close dialog">${icon('x')}</button></div><p class="form-error" role="alert" hidden></p>${contents}`;
   localize(dialog);
   if (!dialog.open) dialog.showModal();
@@ -1129,47 +1467,217 @@ function modal(title, contents) {
 }
 
 let outfitWizardStage='Shoot',outfitWizardTab='Filter',outfitWizardAdjustment='brightness';
-let studioDraftSession,studioDraftPending,studioDraftTimer,studioDraftEnabled=false,studioDraftWrites=Promise.resolve();
+let studioDraftPending,studioDraftTimer,studioDraftAccess,studioDraftPreview,studioDraftPet;
+const studioDraftRevisions=new Map();
+const studioDraftBuffer=createStudioDraftBuffer({
+ storage:{getItem:key=>localStorage.getItem(key),setItem:(key,value)=>localStorage.setItem(key,value),removeItem:key=>localStorage.removeItem(key)},
+ owner:()=>state?.me?.id,
+ send:(entry,keepalive)=>api('studio/draft',{method:'POST',keepalive,signal:AbortSignal.timeout?.(8000),headers:{'Content-Type':'application/json'},body:JSON.stringify(entry)}),
+ onResult:(owner,id,result,error)=>{
+  if(state?.me?.id!==owner)return;
+  if(result){
+   studioDraftRevisions.set(id,result.revision);
+   if(draft?.studioId===id)draft.studioRevision=result.revision;
+  }
+  const note=dialog.querySelector('[data-studio-draft-status]');
+  if(draft?.studioId!==id||!note)return;
+  note.classList.toggle('sr-only',Boolean(result));
+  note.textContent=localizedText(result?'Draft saved.':error?.status===409||error?.status===404?'Draft needs attention. Check Drafts before retrying.':'Draft saved on this device. It will sync when you reconnect.');
+ },
+});
 function studioDraftKey(){return draft?.outfitId??'current';}
-function studioDraftRecipe(){return {...(draft.photos?.length?{photos:draft.photos,...(Number.isInteger(draft.photoIndex)?{photoIndex:draft.photoIndex}:{})}:{}),outfitId:studioDraftKey(),name:draft.outfitName,look:draft.look,shot:draft.shot,photoStyle:draft.style.filter,effect:draft.style.effect,light:draft.style.light,...(draft.style.finish?{finish:draft.style.finish}:{}),kind:draft.kind,requestId:draft.requestId,...(draft.petRevision?{petRevision:draft.petRevision,petCapture:draft.style.petCapture}:{}),grading:draft.style.grade,revisions:{outfit:draft.outfitRevision??0},outfitWizardStage,outfitWizardTab,outfitWizardAdjustment,venue:draft.venue??null};}
-function validStudioRecovery(recipe){
- if(recipe?.photos&&(!Array.isArray(recipe.photos)||recipe.photos.length>4||recipe.photos.some(photo=>photo.photos||!validStudioRecovery(photo))))return false;
- if(!recipe||recipe.outfitId!==studioDraftKey()||!sameLook(recipe.look,draft.look)||recipe.revisions?.outfit!==(draft.outfitRevision??0))return false;
- const s=recipe.shot;
- if(!s||!Number.isInteger(s.pose)||!shots.pose[s.pose]||!Number.isInteger(s.frame)||!shots.frame[s.frame]||!Number.isInteger(s.motion)||!motions[s.motion])return false;
- if(Object.keys(s).some(key=>!['pose','frame','motion','manual','turn','sequence','expression','easing','loop'].includes(key))||(s.turn!==undefined&&(!Number.isInteger(s.turn)||Math.abs(s.turn)>180))||(s.easing!==undefined&&!['smooth','linear'].includes(s.easing))||(s.loop!==undefined&&typeof s.loop!=='boolean'))return false;
- if(!s.manual||Object.entries(poseControls).some(([key,p])=>!Number.isInteger(s.manual[key])||s.manual[key]<p.min||s.manual[key]>p.max))return false;
- if(s.sequence!==undefined&&(!Array.isArray(s.sequence)||s.sequence.length<2||s.sequence.length>3||s.sequence.some(frame=>!frame||Object.entries(poseControls).some(([key,p])=>!Number.isInteger(frame[key])||frame[key]<p.min||frame[key]>p.max))))return false;
- if(s.expression!==undefined&&(!s.expression||Object.keys(s.expression).some(key=>!Object.hasOwn(expressionControls,key))||Object.keys(expressionControls).some(key=>!Number.isInteger(s.expression[key])||s.expression[key]<0||s.expression[key]>20)))return false;
- if(!photoFilters.includes(recipe.photoStyle)||!recipe.grading||!gradeKeys.every(key=>Number.isInteger(recipe.grading[key])&&recipe.grading[key]>=(key==='intensity'?0:-100)&&recipe.grading[key]<=100)||![1,2].includes(recipe.grading.version))return false;
- if(!photoEffects.includes(recipe.effect)||!lightPresets.includes(recipe.light)||(recipe.finish!==undefined&&!photoFinishes.includes(recipe.finish))||!['photo','clip'].includes(recipe.kind)||typeof recipe.requestId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(recipe.requestId))return false;
- if(recipe.petRevision!==undefined&&(recipe.petRevision!==draft.petProfile?.revision||!draft.petProfile?.pet||!recipe.petCapture||!Object.hasOwn(petPositions,recipe.petCapture.position)||!Object.hasOwn(petPoses,recipe.petCapture.pose)||(recipe.petCapture.position==='lap'&&(recipe.petCapture.pose!=='sitting'||!petCanSitOnLap(s,recipe.kind)))))return false;
- return ['Shoot','Edit','Share'].includes(recipe.outfitWizardStage)&&['Filter','Adjust'].includes(recipe.outfitWizardTab)&&gradeKeys.includes(recipe.outfitWizardAdjustment)&&(!recipe.venue||!!venueById(recipe.venue));
+function studioDraftRecipe(){
+ const {filter,effect,light,finish,petCapture,grade}=draft.style;
+ return {
+  ...(draft.photos?.length?{photos:draft.photos,...(Number.isInteger(draft.photoIndex)?{photoIndex:draft.photoIndex}:{})}:{}),
+  outfitId:studioDraftKey(),name:draft.outfitName,look:draft.look,shot:draft.shot,photoStyle:filter,effect,light,
+  ...(finish?{finish}:{}),kind:draft.kind,requestId:draft.requestId,caption:draft.caption??0,tagItems:draft.tagItems??true,
+  ...(draft.petRevision?{petRevision:draft.petRevision,petCapture}:{}),grading:grade,
+  revisions:{outfit:draft.outfitRevision??0},outfitWizardStage,outfitWizardTab,outfitWizardAdjustment,venue:draft.venue??null,
+ };
+}
+function mergedStudioDrafts(owner,rows){
+ const entries=new Map(rows.map(row=>[row.id,row]));
+ for(const local of studioDraftBuffer.pending(owner)){
+  const remote=entries.get(local.id);
+  const conflict=remote&&remote.revision!==local.revision&&JSON.stringify(remote.recipe)!==JSON.stringify(local.attempt);
+  entries.set(local.id,{...local,outfitId:local.recipe.outfitId,name:local.recipe.name,local:true,conflict:Boolean(conflict)});
+ }
+ return [...entries.values()].sort((a,b)=>b.updatedAt-a.updatedAt);
+}
+async function fetchStudioDrafts(owner){
+ try{
+  const data=await api('studio/draft');
+  if(data.owner!==owner||state.me.id!==owner)return [];
+  studioDraftAccess=owner;
+  return mergedStudioDrafts(owner,data.drafts);
+ }catch(error){
+  if(error.status===401&&studioDraftAccess===owner)studioDraftAccess=undefined;
+  if(state.me.id!==owner||error.status===401)throw error;
+  // Cached private edits are visible only once this character is known.
+  const local=mergedStudioDrafts(owner,[]);
+  if(local.length){studioDraftAccess=owner;return local;}
+  throw error;
+ }
+}
+async function syncStudioDrafts(owner){
+ const rows=await fetchStudioDrafts(owner);
+ if(studioDraftAccess!==owner||!studioDraftBuffer.pending(owner).length)return rows;
+ await flushStudioDrafts();
+ return fetchStudioDrafts(owner);
 }
 async function loadStudioDraft(instance){
- try{const res=await fetch('/api/studio/draft');if(res.status===401)return;if(!res.ok)throw new Error('Draft unavailable');const data=await res.json();if(draft!==instance||!dialog.open)return;studioDraftEnabled=true;const match=data.drafts?.find(item=>item.outfitId===studioDraftKey());if(match&&validStudioRecovery(match.recipe)){studioDraftPending=match;renderOutfitWizard();}}catch(error){console.warn('Could not load Studio draft',error);}
+ const owner=instance.studioOwner;
+ try{
+  const rows=await syncStudioDrafts(owner);
+  if(instance.unsentRecipe&&!instance.studioPublished&&studioDraftAccess===owner&&state.me.id===owner){
+   studioDraftBuffer.put(owner,instance.studioId,instance.studioRevision,instance.unsentRecipe);
+   delete instance.unsentRecipe;
+   void studioDraftBuffer.flush(owner);
+   return;
+  }
+  if(draft!==instance||!dialog.open||instance.studioRevision||studioDraftBuffer.pending(owner).some(item=>item.id===instance.studioId))return;
+  const match=rows.find(item=>item.id!==instance.studioId&&item.outfitId===studioDraftKey()&&!studioDraftIssue(item,instance.petProfile));
+  if(match){studioDraftPending=match;renderOutfitWizard();}
+ }catch(error){
+  if(error.status!==401&&draft===instance&&dialog.open)console.warn('Could not load Studio drafts',error);
+ }
 }
 function autosaveStudioDraft(){
- if(!draft?.wizard||!studioDraftEnabled||studioDraftPending)return;
- const instance=draft;clearTimeout(studioDraftTimer);
- studioDraftTimer=setTimeout(()=>{if(draft!==instance||!dialog.open)return;if(Number.isInteger(draft.photoIndex))saveEditorialPhoto();const recipe=studioDraftRecipe();studioDraftWrites=studioDraftWrites.then(async()=>{try{const res=await fetch('/api/studio/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({recipe})});if(!res.ok&&res.status!==401)console.warn('Studio draft could not be saved',res.status);}catch(error){console.warn('Studio draft could not be saved',error);}});},1000);
+ if(!draft?.wizard||draft.studioPublished||studioDraftPending)return;
+ const owner=draft.studioOwner;
+ if(Number.isInteger(draft.photoIndex))saveEditorialPhoto();
+ const recipe=structuredClone(studioDraftRecipe());
+ if(studioDraftAccess!==owner){draft.unsentRecipe=recipe;return;}
+ if(!studioDraftBuffer.put(owner,draft.studioId,draft.studioRevision,recipe))return;
+ clearTimeout(studioDraftTimer);
+ studioDraftTimer=setTimeout(()=>void studioDraftBuffer.flush(owner),400);
 }
-async function deleteStudioDraft(key){await studioDraftWrites;try{await fetch('/api/studio/draft?outfitId='+encodeURIComponent(key),{method:'DELETE'});}catch(error){console.warn('Studio draft could not be deleted',error);}}
+function flushStudioDrafts(){
+ clearTimeout(studioDraftTimer);
+ const owner=state?.me?.id;
+ if(owner&&studioDraftAccess===owner)return studioDraftBuffer.flush(owner,{keepalive:true});
+}
+window.addEventListener('pagehide',flushStudioDrafts);
+window.addEventListener('online',async()=>{
+ const owner=state?.me?.id;
+ if(!owner)return;
+ try{await syncStudioDrafts(owner);}catch{}
+});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)void flushStudioDrafts();});
+async function discardStudioDraft(entry,{published=false}={}){
+ const owner=state.me.id;
+ if(entry.conflict){studioDraftBuffer.remove(owner,entry.id);return;}
+ await studioDraftBuffer.flush(owner);
+ if(state.me.id!==owner)return;
+ const row=studioDraftBuffer.pending(owner).find(item=>item.id===entry.id);
+ const revision=entry.local||published?studioDraftRevisions.get(entry.id)??entry.revision:entry.revision;
+ if(row?.attempt&&!revision&&!published)throw new Error('Reconnect to discard this draft.');
+ if(revision){
+  const query=new URLSearchParams({id:entry.id,revision,owner});
+  const response=await fetch('/api/studio/draft?'+query,{method:'DELETE'});
+  if(!response.ok&&response.status!==404)throw new Error(response.status===409?'This draft changed on another device.':'Could not discard this draft.');
+ }
+ studioDraftBuffer.remove(owner,entry.id);
+ studioDraftRevisions.delete(entry.id);
+}
+function studioDraftIssue(entry,petState){
+ const recipe=entry.recipe;
+ if(!validStudioDraftRecipe(recipe))return 'This older draft cannot be opened.';
+ if(entry.conflict)return 'This draft changed on another device.';
+ const item=outfitLibrary.find(item=>item.id===recipe.outfitId);
+ const source=recipe.outfitId==='current'?{look,revision:0}:item;
+ if(!source||source.revision!==recipe.revisions.outfit||!sameLook(source.look,recipe.look))return 'The look used in this draft changed.';
+ for(const photo of [recipe,...(recipe.photos??[])]){
+  if(photo.venue&&!venueById(photo.venue))return 'The location used in this draft is unavailable.';
+  if(photo.petRevision&&(!petState?.pet||petState.revision!==photo.petRevision))return 'The pet used in this draft changed.';
+ }
+}
+function studioRecipeStyle(recipe,petState){
+ const venue=venueById(recipe.venue);
+ return {filter:recipe.photoStyle,effect:recipe.effect,light:recipe.light,grade:structuredClone(recipe.grading),
+  ...(recipe.finish?{finish:recipe.finish}:{}),...(venue?.asset?{venueAsset:venue.asset}:venue?{venue:venue.design}:{}),
+  ...(recipe.petRevision&&petState?.pet&&recipe.petRevision===petState.revision?{pet:petState.pet,petCapture:{...recipe.petCapture}}:{}),
+ };
+}
+function restoreStudioDraft(entry,{copy=false,recover=false}={}){
+ const recipe=structuredClone(entry.recipe),petState=draft?.petProfile??studioDraftPet??petProfile;
+ if(!validStudioDraftRecipe(recipe))return;
+ const issue=studioDraftIssue(entry,petState);
+ if(issue&&!recover)return;
+ const currentLook={...look},currentTags=catalog().worn.map(({id,slot})=>({id,slot}));
+ const outfit=outfitLibrary.find(item=>item.id===recipe.outfitId);
+ const requestId=copy||recover?crypto.randomUUID():recipe.requestId;
+ const studioId=copy||recover?crypto.randomUUID():entry.id;
+ const upgrade=photo=>{
+  photo.requestId=requestId;
+  if(!recover)return;
+  photo.outfitId=outfit?.id??'current';
+  photo.revisions={outfit:outfit?.revision??0};
+  photo.look={...(outfit?.look??currentLook)};
+  photo.name=outfit?.name??'Current look';
+  if(photo.venue&&!venueById(photo.venue))photo.venue=null;
+  if(photo.petRevision&&(!petState?.pet||petState.revision!==photo.petRevision)){delete photo.petRevision;delete photo.petCapture;}
+ };
+ upgrade(recipe);
+ for(const photo of recipe.photos??[])upgrade(photo);
+ outfitWizardStage=recipe.outfitWizardStage;
+ outfitWizardTab=recipe.outfitWizardTab;
+ outfitWizardAdjustment=recipe.outfitWizardAdjustment;
+ studioDraftPending=undefined;
+ studioDraftPreview=undefined;
+ draft={wizard:true,lockedOutfit:false,studioOwner:state.me.id,studioId,studioRevision:copy||recover?0:entry.revision,
+  outfitId:recipe.outfitId==='current'?undefined:recipe.outfitId,outfitRevision:recipe.revisions.outfit||undefined,
+  outfitName:recipe.name??'Current look',outfitTags:outfit?.preview?.tags??currentTags,kind:recipe.kind,requestId,
+  currentLook,currentTags,look:recipe.look,shot:{...defaultShot,...recipe.shot,manual:{...neutralPose(),...recipe.shot.manual}},
+  style:studioRecipeStyle(recipe,petState),petProfile:petState,petRevision:recipe.petRevision,venue:recipe.venue??undefined,
+  photos:recipe.photos??[],photoIndex:recipe.photoIndex,caption:recipe.caption??0,tagItems:recipe.tagItems??true,
+ };
+ if(!state.entered&&scoreBrief(state.brief,draft.look,draft.shot,Boolean(draft.venue),draft.style)>0)draft.brief=state.brief.id;
+ renderOutfitWizard();
+ if(copy||recover)autosaveStudioDraft();
+}
+function renderStudioDrafts(rows,error){
+ const content=rows.map(entry=>{
+  const issue=studioDraftIssue(entry,studioDraftPet);
+  const id=esc(entry.id);
+  return `<li><strong>${esc(t(entry.name??'Current look'))}</strong> <time datetime="${new Date(entry.updatedAt).toISOString()}">${esc(new Date(entry.updatedAt).toLocaleString())}</time>
+    ${entry.local?'<p>Saved on this device</p>':''}${issue?`<p>${esc(t(issue))}</p>`:''}
+    <div class="outfit-toolbar">${validStudioDraftRecipe(entry.recipe)?`<button data-action="studio-draft-preview" data-id="${id}">Preview</button>${issue?`<button data-action="studio-draft-recover" data-id="${id}">Recover copy</button>`:`<button class="primary" data-action="studio-draft-resume" data-id="${id}">Resume</button><button data-action="studio-draft-duplicate" data-id="${id}">Duplicate</button>`}`:''}
+    <button data-action="studio-draft-discard" data-id="${id}">Discard</button></div></li>`;
+ }).join('');
+ modal('Drafts',`<p>${esc(t('Drafts are private.'))}</p>${error?`<p role="status">${esc(t(error))}</p>`:content?`<ul class="studio-draft-list">${content}</ul>`:'<p>No drafts yet.</p>'}`);
+}
+async function openStudioDrafts(){
+ const owner=state.me.id;
+ const wasOpen=dialog.open;
+ modal('Drafts','<p role="status">Loading drafts…</p>');
+ const list=dialog.querySelector('[role=status]');
+ let rows,error;
+ const tasks=await Promise.allSettled([syncStudioDrafts(owner),loadOutfits(),api('pet')]);
+ if(!list?.isConnected||!dialog.open||state.me.id!==owner||page!=='studio')return;
+ studioDraftPet=tasks[2].status==='fulfilled'?tasks[2].value:petProfile;
+ if(tasks[0].status==='fulfilled')rows=tasks[0].value;
+ else error=tasks[0].reason.status===401?'Link your character to use Studio drafts.':'Drafts are unavailable. Try again when you reconnect.';
+ studioDraftPreview=rows??[];
+ renderStudioDrafts(studioDraftPreview,error);
+ if(wasOpen)dialog.querySelector('[data-action=close]')?.focus();
+}
 function captureEditorialPhoto(){const recipe=structuredClone(studioDraftRecipe());delete recipe.photos;delete recipe.photoIndex;return recipe;}
 function saveEditorialPhoto(){if(Number.isInteger(draft.photoIndex))draft.photos[draft.photoIndex]=captureEditorialPhoto();}
 function loadEditorialPhoto(index){const photo=draft.photos[index];if(!photo)return;draft.photoIndex=index;draft.shot=structuredClone(photo.shot);draft.style.filter=photo.photoStyle;draft.style.effect=photo.effect;draft.style.light=photo.light;draft.style.grade=structuredClone(photo.grading);if(photo.finish)draft.style.finish=photo.finish;else delete draft.style.finish;draft.venue=photo.venue??undefined;const venue=venueById(draft.venue);delete draft.style.venue;delete draft.style.venueAsset;if(venue?.asset)draft.style.venueAsset=venue.asset;else if(venue)draft.style.venue=venue.design;if(photo.petRevision){draft.petRevision=photo.petRevision;draft.style.pet=draft.petProfile.pet;draft.style.petCapture=structuredClone(photo.petCapture);}else{delete draft.petRevision;delete draft.style.pet;delete draft.style.petCapture;}}
 function renderOutfitWizard(){
  if(!draft?.wizard)return;
- if(studioDraftSession!==draft){studioDraftSession=draft;studioDraftPending=undefined;studioDraftEnabled=false;void loadStudioDraft(draft);}
+ if(!draft.studioId){draft.studioId=crypto.randomUUID();draft.studioRevision=0;draft.studioOwner=state.me.id;studioDraftPending=undefined;void loadStudioDraft(draft);}
  const poseEditorOpen=Boolean(dialog.querySelector('[data-wizard-preset]')?.closest('details')?.open);
  const stage=outfitWizardStage,grade=draft.style.grade;
  const options=(list,value)=>list.map((label,index)=>`<option value="${index}" ${index===value?'selected':''}>${esc(label)}</option>`).join('');
  const controls=stage==='Shoot'?`<div class="wizard-controls"><label>Type <select data-wizard-kind><option value="photo" ${draft.kind==='photo'?'selected':''}>Photo</option><option value="clip" ${draft.kind==='clip'?'selected':''}>Clip</option></select></label><label>Pose <select data-wizard-shot="pose">${options(shots.pose,draft.shot.pose)}</select></label><label>Framing <select data-wizard-shot="frame">${options(shots.frame,draft.shot.frame)}</select></label><label>Venue <select data-wizard-venue><option value="">No venue</option>${catalog().venues.map(v=>`<option value="${esc(v.id)}" ${v.id===draft.venue?'selected':''}>${esc(v.name)}</option>`).join('')}</select></label>${draft.petProfile?.pet?`<label><input type="checkbox" data-wizard-pet ${draft.petRevision?'checked':''}> Include pet</label>`:''}</div>`:
  stage==='Edit'?`<div class="outfit-toolbar"><button data-action="wizard-tab" data-id="Filter" aria-pressed="${outfitWizardTab==='Filter'}">Filter</button><button data-action="wizard-tab" data-id="Adjust" aria-pressed="${outfitWizardTab==='Adjust'}">Adjust</button><button data-action="wizard-reset">Reset</button><button type="button" data-wizard-before>Hold for original</button></div>${outfitWizardTab==='Filter'?`<div class="filter-strip wizard-filters">${photoFilters.map((name,index)=>`<button data-action="wizard-filter" data-id="${esc(name)}" aria-pressed="${name===draft.style.filter}"><canvas data-wizard-thumb="${index}" width="90" height="112" aria-hidden="true"></canvas><span>${esc(name)}</span></button>`).join('')}</div><label>Intensity <input type="range" min="0" max="100" step="1" data-wizard-grade="intensity" value="${grade.intensity}"></label>`:`<label>Adjustment <select data-wizard-adjustment>${gradeKeys.filter(k=>k!=='intensity').map(key=>`<option value="${key}" ${outfitWizardAdjustment===key?'selected':''}>${esc(t(key))}${grade[key]?' •':''}</option>`).join('')}</select></label><label>${esc(t(outfitWizardAdjustment))} <input type="range" min="-100" max="100" step="1" data-wizard-grade="${outfitWizardAdjustment}" value="${grade[outfitWizardAdjustment]}"></label>`}`:
- `<form id="wizard-publish" data-submit="publish"><label>Caption <select name="caption">${captionChoices.map((text,i)=>`<option value="${i}">${esc(text)}</option>`).join('')}</select></label>${draft.outfitTags?.length?'<label><input type="checkbox" name="tagItems" checked> Tag brand items</label>':''}<p class="muted">${esc(draft.venue?venueById(draft.venue)?.name??'Venue':clothes.scene[draft.look.scene][0])}</p></form>`;
- modal(`${t(stage)} · ${esc(t(draft.outfitName))}`,`<p class="muted">Shoot / Edit / Share</p><canvas id="wizard-preview" class="preview recipe-preview" width="720" height="896" aria-label="Post preview"></canvas>${controls}<div class="outfit-toolbar wizard-footer">${stage!=='Shoot'?'<button data-action="wizard-back">Back</button>':''}${stage!=='Share'?`<button class="primary" data-action="wizard-next">${stage==='Shoot'?'Capture':'Next'}</button>`:`<button class="primary" type="submit" form="wizard-publish" value="post">Post</button>${draft.brief?'<button class="secondary" type="submit" form="wizard-publish" value="brief">Enter brief</button>':''}`}</div>`);
+ `<form id="wizard-publish" data-submit="publish">${state.communityEnabled?'<p class="muted">Posts are also shared to PGS Community.</p>':''}<label>Caption <select name="caption">${captionChoices.map((text,i)=>`<option value="${i}" ${i===(draft.caption??0)?'selected':''}>${esc(text)}</option>`).join('')}</select></label>${draft.outfitTags?.length?`<label><input type="checkbox" name="tagItems" ${draft.tagItems===false?'':'checked'}> Tag brand items</label>`:''}<p class="muted">${esc(draft.venue?venueById(draft.venue)?.name??'Venue':clothes.scene[draft.look.scene][0])}</p></form>`;
+ modal(`${t(stage)} · ${esc(t(draft.outfitName))}`,`<p class="muted">Shoot / Edit / Share</p><p class="sr-only" data-studio-draft-status role="status"></p><canvas id="wizard-preview" class="preview recipe-preview" width="720" height="896" aria-label="Post preview"></canvas>${controls}<div class="outfit-toolbar wizard-footer">${stage!=='Shoot'?'<button data-action="wizard-back">Back</button>':''}${stage!=='Share'?`<button class="primary" data-action="wizard-next">${stage==='Shoot'?'Capture':'Next'}</button>`:`<button class="primary" type="submit" form="wizard-publish" value="post">Post</button>${draft.brief?'<button class="secondary" type="submit" form="wizard-publish" value="brief">Enter brief</button>':''}`}</div>`);
  if(draft.kind==='photo'&&draft.photos?.length)dialog.querySelector('.form-error').insertAdjacentHTML('afterend',`<div class="editorial-sheet" aria-label="Editorial photos">${draft.photos.map((photo,index)=>`<div><canvas data-editorial-thumb="${index}" width="72" height="90"></canvas><span>${esc(t('Photo'))} ${index+1}</span><div class="editorial-actions"><button data-action="editorial-edit" data-id="${index}" aria-label="${esc(t('Edit photo'))} ${index+1}">${icon('edit')}</button><button data-action="editorial-move" data-id="${index}" ${index===0?'disabled':''} aria-label="${esc(t('Move photo earlier'))} ${index+1}">&lt;</button><button data-action="editorial-remove" data-id="${index}" aria-label="${esc(t('Remove photo'))} ${index+1}">${icon('trash')}</button></div></div>`).join('')}</div>${stage==='Edit'&&draft.photos.length<4?'<button data-action="editorial-add">Add another photo</button>':''}`);
- if(studioDraftPending)dialog.querySelector('.form-error').insertAdjacentHTML('afterend',`<div class="outfit-toolbar" role="status"><span>Unsaved draft from ${esc(new Date(studioDraftPending.updatedAt).toLocaleDateString())}. Restore?</span><button data-action="studio-draft-restore">Restore</button><button data-action="studio-draft-discard">Discard</button></div>`);
+ if(studioDraftPending)dialog.querySelector('.form-error').insertAdjacentHTML('afterend',`<div class="outfit-toolbar" role="status"><span>Unsaved draft from ${esc(new Date(studioDraftPending.updatedAt).toLocaleDateString())}. Restore?</span><button data-action="studio-draft-restore">Restore</button><button data-action="studio-draft-new">Start new</button><button data-action="studio-draft-discard">Discard</button></div>`);
  if(stage==='Shoot'){
   const extra=dialog.querySelector('.wizard-controls');
   if(!draft.lockedOutfit)extra.insertAdjacentHTML('afterbegin',`<label>Look <select data-wizard-outfit><option value="">Current look</option>${outfitsOnline?outfitLibrary.map(item=>`<option value="${esc(item.id)}" ${draft.outfitId===item.id?'selected':''}>${esc(item.name)}</option>`).join(''):''}</select></label>`);
@@ -1200,20 +1708,24 @@ function drawWizardPreview(before=false){if(!draft?.wizard)return;const canvas=d
 dialog.addEventListener('click',event=>{if(event.target.closest('[data-action^="wizard-"]'))queueMicrotask(autosaveStudioDraft);});
 dialog.addEventListener('input',event=>{
  if(!draft?.wizard)return;
- queueMicrotask(autosaveStudioDraft);
- const poseKey=event.target.dataset.wizardPose;
- if(Object.hasOwn(poseControls,poseKey)){const value=Number(event.target.value),bounds=poseControls[poseKey];if(Number.isInteger(value)&&value>=bounds.min&&value<=bounds.max){draft.shot.manual[poseKey]=value;if(draft.style.petCapture?.position==='lap'&&!petCanSitOnLap(draft.shot,draft.kind))draft.style.petCapture={...defaultPetCapture};drawWizardPreview();}return;}
- const key=event.target.dataset.wizardGrade;
- if(gradeKeys.includes(key)){draft.style.grade[key]=Number(event.target.value);drawWizardPreview();}
+ const el=event.target;
+ if(el.matches('#wizard-publish [name=caption]')&&captionChoices[Number(el.value)]!==undefined){draft.caption=Number(el.value);autosaveStudioDraft();return;}
+ if(el.matches('#wizard-publish [name=tagItems]')){draft.tagItems=el.checked;autosaveStudioDraft();return;}
+ const poseKey=el.dataset.wizardPose;
+ if(Object.hasOwn(poseControls,poseKey)){const value=Number(event.target.value),bounds=poseControls[poseKey];if(Number.isInteger(value)&&value>=bounds.min&&value<=bounds.max){draft.shot.manual[poseKey]=value;if(draft.style.petCapture?.position==='lap'&&!petCanSitOnLap(draft.shot,draft.kind))draft.style.petCapture={...defaultPetCapture};drawWizardPreview();autosaveStudioDraft();}return;}
+ const key=el.dataset.wizardGrade;
+ if(gradeKeys.includes(key)){draft.style.grade[key]=Number(el.value);drawWizardPreview();autosaveStudioDraft();}
 });
 dialog.addEventListener('change',event=>{
  if(!draft?.wizard)return;
- queueMicrotask(autosaveStudioDraft);
  const el=event.target;
+ if(el.matches('#wizard-publish [name=caption]')&&captionChoices[Number(el.value)]!==undefined){draft.caption=Number(el.value);autosaveStudioDraft();return;}
+ if(el.matches('#wizard-publish [name=tagItems]')){draft.tagItems=el.checked;autosaveStudioDraft();return;}
+ queueMicrotask(autosaveStudioDraft);
  if(el.matches('[data-wizard-outfit]')&&!draft.lockedOutfit){draft.photos=[];draft.photoIndex=undefined;const item=outfitLibrary.find(o=>o.id===el.value);if(el.value&&!item)return;if(item){draft.outfitId=item.id;draft.outfitRevision=item.revision;draft.outfitName=item.name;draft.look={...item.look};draft.outfitTags=item.preview?.tags??[];}else{delete draft.outfitId;delete draft.outfitRevision;draft.outfitName='Current look';draft.look={...draft.currentLook};draft.outfitTags=draft.currentTags;}renderOutfitWizard();return;}
  if(el.matches('[data-wizard-preset]')){const preset=fashionPoses[Number(el.value)];if(el.value!==''&&preset){draft.shot.manual={...neutralPose(),...preset.joints};renderOutfitWizard();}return;}
  if(el.matches('[data-wizard-adjustment]')){outfitWizardAdjustment=el.value;renderOutfitWizard();return;}
- if(el.matches('[data-wizard-kind]')){draft.kind=el.value;if(draft.kind==='clip')delete draft.style.finish;if(draft.style.petCapture?.position==='lap'&&!petCanSitOnLap(draft.shot,draft.kind))draft.style.petCapture={...defaultPetCapture};renderOutfitWizard();return;}
+ if(el.matches('[data-wizard-kind]')){draft.kind=el.value;if(draft.kind==='clip'){delete draft.style.finish;draft.photos=[];draft.photoIndex=undefined;}if(draft.style.petCapture?.position==='lap'&&!petCanSitOnLap(draft.shot,draft.kind))draft.style.petCapture={...defaultPetCapture};renderOutfitWizard();return;}
  if(el.matches('[data-wizard-shot]')){draft.shot[el.dataset.wizardShot]=Number(el.value);if(draft.style.petCapture?.position==='lap'&&!petCanSitOnLap(draft.shot,draft.kind))draft.style.petCapture={...defaultPetCapture};renderOutfitWizard();return;}
  if(el.matches('[data-wizard-motion]')){draft.shot.motion=Number(el.value);renderOutfitWizard();return;}
  if(el.matches('[data-wizard-easing]')&&['smooth','linear'].includes(el.value)){draft.shot.easing=el.value;return;}
@@ -1298,7 +1810,7 @@ async function composer(kind) {
     venue:currentVenue()?.id,petProfile:{...petProfile},...(includePet&&petProfile.pet?{petRevision:petProfile.revision}:{}),
     look:{...baseLook},shot:{...shot,manual:{...neutralPose(),...shot.manual},...(shot.sequence?{sequence:shot.sequence.map(p=>({...p}))}:{})},
     style:{...venueStyle(),grade:{version:2,...defaultGrade},...(kind==='photo'?{finish:photoFinishes[1]}:{})}};
-  outfitWizardStage='Shoot';outfitWizardTab='Filter';renderOutfitWizard();
+  outfitWizardStage='Shoot';outfitWizardTab='Filter';outfitWizardAdjustment='brightness';renderOutfitWizard();
 }
 function updatePhotoFinishNote(canvas){
  const note=dialog.querySelector('#photo-finish-note');if(!note)return;
@@ -1321,7 +1833,7 @@ function commentDialog(id) {
 
 dialog.addEventListener('cancel',event=>{if(submitting)event.preventDefault();});
 dialog.addEventListener('close', () => {
-  clearTimeout(studioDraftTimer);studioDraftSession=undefined;studioDraftPending=undefined;studioDraftEnabled=false;
+  void flushStudioDrafts();studioDraftPending=undefined;studioDraftPreview=undefined;
   if(dialog.querySelector('[data-venue-picker]'))venueThumbs.stop();
   draft = undefined;
   if(page==='studio')updateStage();
@@ -1336,7 +1848,19 @@ main.addEventListener('toggle', event => {
 
 document.addEventListener('click', event=>{for(const menu of document.querySelectorAll('.card-menu[open]'))if(!menu.contains(event.target)||event.target.closest('button'))menu.open=false;});
 document.addEventListener('keydown', event=>{if(event.key==='Escape'){const menu=document.querySelector('.card-menu[open]');if(menu){event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}}});
+main.addEventListener('submit',event=>{
+  if(page!=='explore'||!event.target.matches('[data-discover-search]'))return;
+  event.preventDefault();
+  readDiscoverForm(event.target);
+  void searchDiscover();
+});
 document.addEventListener('click', async event => {
+  const discoverLink=event.target.closest('a[data-discover-target]');
+  if(discoverLink&&event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
+    event.preventDefault();
+    try{await navigate(discoverLink.dataset.discoverTarget,discoverLink.dataset.id);}catch(error){announce(error.message);}
+    return;
+  }
   const postLink=event.target.closest('a[data-post-link]');
   if(postLink&&event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
     event.preventDefault();
@@ -1353,10 +1877,31 @@ document.addEventListener('click', async event => {
   button.disabled = true;
   try {
     switch (action) {
-      case 'discover-tab': discoverTab=id;brandFilter='All';render();break;
+      case 'discover-tab':
+        if(page!=='explore'||!Object.hasOwn(discoverCategories,id)||id===discover.category)break;
+        readDiscoverForm(main.querySelector('[data-discover-search]'));
+        Object.assign(discover,{category:id,filter:'',records:[],nextCursor:null,loaded:true});
+        renderExplore();
+        for(const tab of document.querySelectorAll('button[data-action=discover-tab]')){
+          const active=tab.dataset.id===id;
+          tab.setAttribute('aria-pressed',String(active));
+          if(active&&tab.getClientRects().length)tab.focus({preventScroll:true});
+        }
+        void searchDiscover();break;
+      case 'discover-clear': {
+        if(page!=='explore')break;
+        const form=main.querySelector('[data-discover-search]');
+        form.elements.q.value='';
+        if(form.elements.brand)form.elements.brand.value='';
+        Object.assign(discover,{q:'',brand:''});
+        form.elements.q.focus({preventScroll:true});
+        void searchDiscover();break;
+      }
+      case 'discover-more': if(page==='explore')void searchDiscover({append:true,focus:true});break;
+      case 'discover-retry': if(page==='explore')void searchDiscover({append:Boolean(discover.nextCursor),focus:Boolean(discover.nextCursor)});break;
       case 'brand-panel': if(page==='brand'&&ownBrand()?.id===(profileId??ownBrand()?.id)&&['collection','edit','design'].includes(id)){brandPanel=id;if(id==='collection'){brandFilter='All';brandPage=1;await refresh();}else renderBrand();}break;
-      case 'brand-filter': if((page==='brand'||(page==='explore'&&discoverTab==='Collection'))&&(id==='All'||Object.hasOwn(designCategoryLabels,id))){brandFilter=id;if(page==='brand'){brandPage=1;await refresh();}else renderExplore();}break;
-      case 'collect-brand-item': {const item=itemById(id);if(!item)break;const reopen=dialog.open&&!!dialog.querySelector('#brand-try');await write('collect-brand-item',{item:id,collect:!item.collected});await refresh();if(reopen){if(itemById(id))showBrandTryOn(id);else dialog.close();}break;}
+      case 'brand-filter': if(page==='brand'&&(id==='All'||Object.hasOwn(designCategoryLabels,id))){brandFilter=id;brandPage=1;await refresh();}break;
+      case 'collect-brand-item': {const item=itemById(id);if(!item)break;await write('collect-brand-item',{item:id,collect:!item.collected});await refresh();break;}
       case 'brand-prev': if(brandPage>1){brandPage--;await refresh();}break;
       case 'brand-next': if(brandPage<brandPageData.totalPages){brandPage++;await refresh();}break;
       case 'brand-retired': showRetired=!showRetired;brandPage=1;await refresh();break;
@@ -1375,8 +1920,25 @@ document.addEventListener('click', async event => {
         renderStudio();
         main.querySelector('[data-action=browse-venues]')?.focus({preventScroll:true});
         break;
-      case 'try-brand-item': showBrandTryOn(id);break;
-      case 'wear-brand-item': await write('wear-brand-item',{item:id});dialog.close();await navigate('profile');break;
+      case 'try-brand-item': await openWardrobeItem(id,{title:itemById(id)?.name});break;
+      case 'tagged-wardrobe-item': await openWardrobeItem(id,{post:button.dataset.postId,title:button.dataset.tagTitle,brandName:button.dataset.tagBrand});break;
+      case 'wardrobe-context': {
+        const context=closetContext;
+        if(!context)break;
+        wardrobeView='My items';
+        modal(esc(context.title??context.item?.name??t('Try on')),`<p role="status">${t('Loading item…')}</p><button data-action="close">Cancel</button>`);
+        closetContext=context;
+        if(await navigate('outfits')&&dialog.open&&closetContext===context)showClosetItem(context.id,true,context);
+        break;
+      }
+      case 'wardrobe-collect': {
+        const context=closetContext;
+        if(context?.id!==id||!context.item?.brand||context.item.owned)break;
+        await write('collect-brand-item',{item:id,collect:true});
+        if(page==='outfits')void loadCloset();
+        if(closetContext===context&&dialog.open)await openWardrobeItem(id,context);
+        break;
+      }
       case 'page':
         if (id === 'studio') shootBrief = false;
         await navigate(id);
@@ -1438,7 +2000,17 @@ document.addEventListener('click', async event => {
       }
       case 'profile-pictures': if(profileOwn())await showProfilePictures();break;
       case 'picture-more': if(profileOwn())await showProfilePictures(Number(id));break;
-      case 'use-profile-picture': await write('profile-picture',{post:id});if(dialog.open)dialog.close();await refresh();announce('Profile picture updated.');break;
+      case 'use-profile-picture': {
+        const card=button.closest('[data-post]');
+        const carousel=card?.querySelector('.has-carousel canvas[data-recipe]');
+        const photo=button.dataset.photo===undefined?(carousel?Number(carousel.dataset.page??0):undefined):Number(button.dataset.photo);
+        await write('profile-picture',{post:id,...(photo===undefined?{}:{photo})});
+        if(dialog.open)dialog.close();
+        await refresh();
+        if(card&&photo!==undefined)setCarouselPage(id,photo);
+        announce('Profile picture updated.');
+        break;
+      }
       case 'clear-profile-picture': await write('profile-picture',{post:null});if(dialog.open)dialog.close();await refresh();announce('Profile picture removed.');break;
       case 'zoom-in': case 'zoom-out': if(editorActive()){profileZoom=Math.max(.65,Math.min(2.6,profileZoom*(action==='zoom-in'?1.25:.8)));drawProfileAvatar();}break;
       case 'reset-zoom': if(editorActive()){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}break;
@@ -1477,19 +2049,85 @@ document.addEventListener('click', async event => {
       case 'shop-category': if(['All',...Object.keys(shopCategories),'Wishlist'].includes(id)){shopCategory=id;shopPage=1;shopRender();}break;
       case 'shop-previous': shopPage=Math.max(1,shopPage-1);shopRender();break;
       case 'shop-next': shopPage++;shopRender();break;
-      case 'shop-wishlist': {const key=button.dataset.key,index=Number(id);if(!shopCatalog.some(item=>item.key===key&&item.index===index))break;const wishlist=shopWishlist(),item=itemKey(key,index);if(wishlist.has(item))wishlist.delete(item);else wishlist.add(item);try{localStorage.setItem(shopWishlistKey(),JSON.stringify([...wishlist]));}catch{announce(t('Wishlist could not be saved.'));}shopRender();break;}
-      case 'shop-buy': {const key=button.dataset.key,index=Number(id);if(!shopCatalog.some(item=>item.key===key&&item.index===index)||owned(key,index))break;tryItem={key,index};shopRender();modal(t('Confirm purchase'),`<p>${esc(t(clothes[key][index][0]))} - ${shopPrice(key,index)} ${t('Coins')}</p><p>${t('Spend pretend game coins? (no real money)')}</p><button class="primary" data-action="buy-shop-item">${t('Confirm purchase')}</button><button data-action="close">${t('Cancel')}</button>`);break;}
-      case 'wardrobe-view': wardrobeView=id;renderOutfits();if(id==='My items')void loadCloset();break;
+      case 'shop-try-brand': {
+        const item=shopBrandProducts().find(item=>item.id===id);
+        if(item){tryItem=item;shopRender();}
+        break;
+      }
+      case 'shop-wishlist': {
+        const key=button.dataset.key,index=Number(id),item=itemKey(key,index),owner=state.me.id;
+        if(!shopCatalog.some(entry=>entry.id===item)||pendingWishlist.has(item))break;
+        const active=!shopWishlist().has(item),importItems=olderWishlist();
+        pendingWishlist.set(item,{owner,active});
+        wishlistVersion++;
+        shopRender();
+        const request=wishlistWrites.then(()=>state.me.id===owner?write('shop-wishlist',{item,active,importItems}):null);
+        wishlistWrites=request.catch(()=>{});
+        try{
+          const result=await request;
+          if(result&&state.me.id===owner){
+            shopWishlistOwner=owner;serverWishlist=result.items;
+            try{localStorage.removeItem(shopWishlistKey());}catch{}
+          }
+        }finally{
+          pendingWishlist.delete(item);
+          if(state.me.id===owner&&main.querySelector('[data-shop-filters]'))shopRender();
+        }
+        break;
+      }
+      case 'shop-buy': {const key=button.dataset.key,index=Number(id);if(!shopCatalog.some(item=>item.key===key&&item.index===index)||owned(key,index))break;tryItem=shopCatalog.find(item=>item.key===key&&item.index===index);shopRender();modal(t('Confirm purchase'),`<p>${esc(t(clothes[key][index][0]))} - ${shopPrice(key,index)} ${t('Coins')}</p><p>${t('Spend pretend game coins? (no real money)')}</p><button class="primary" data-action="buy-shop-item">${t('Confirm purchase')}</button><button data-action="close">${t('Cancel')}</button>`);break;}
+      case 'wardrobe-view':
+        if(page==='outfits'&&!wardrobeDraft){
+          wardrobeView=id;
+          draftShop=false;tryItem=undefined;shopThumbs.stop();
+          renderOutfits();
+          if(id==='My items')void loadCloset();
+        }
+        break;
       case 'closet-filter': closetFilter=id;renderOutfits();break;
       case 'closet-reload': void loadCloset();break;
       case 'closet-item': showClosetItem(id);break;
       case 'closet-try': showClosetItem(id,true);break;
       case 'closet-reset': closetViewer?.reset();break;
+      case 'closet-wear': await wearClosetItem(id);break;
+      case 'current-look-reset': currentLookViewer?.reset();break;
+      case 'current-look-retry': {
+        releaseCurrentLookViewer();button.hidden=true;
+        main.querySelector('[data-current-look-error]').hidden=true;
+        main.querySelector('[data-current-look-fallback]').hidden=true;
+        main.querySelector('#current-look-preview').hidden=false;
+        main.querySelector('[data-action=current-look-reset]').hidden=false;
+        updateCurrentLookViewer();break;
+      }
       case 'draft-choice': {const select=main.querySelector(`select[data-draft-key="${CSS.escape(button.dataset.key)}"]`);if(select){select.value=id;select.dispatchEvent(new Event('change',{bubbles:true}));for(const choice of select.parentElement.nextElementSibling?.querySelectorAll('[data-action=draft-choice]')??[])choice.setAttribute('aria-pressed',String(choice.dataset.id===id));}break;}
-      case 'closet-add': {const item=closetItems.find(entry=>entry.id===id&&!entry.missing);if(!item||!outfitsOnline)break;wardrobeDraft={owner:state.me.id,name:'My look',look:{...look,...item.design},revision:0,tags:catalog().worn.filter(worn=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===worn.id)).map(({id,slot})=>({id,slot}))};retainDraftTags();if(item.brand){wardrobeDraft.tags=wardrobeDraft.tags.filter(tag=>tag.slot!==item.slot);wardrobeDraft.tags.push({id:item.id,slot:item.slot});}wardrobeCategory='Outfit';wardrobeZoom=1;dialog.close();renderOutfits();break;}
-      case 'post-outfit': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const owner=state.me.id;outfitBusy=true;try{const petState=await api('pet');if(page!=='outfits'||state.me.id!==owner)break;draft={wizard:true,lockedOutfit:true,outfitId:item.id,outfitRevision:item.revision,outfitName:item.name,outfitTags:item.preview?.tags??[],kind:'photo',requestId:crypto.randomUUID(),look:{...item.look},shot:{...defaultShot,manual:neutralPose(),turn:0},style:{filter:'Original',effect:'None',light:'Editorial',grade:{version:2,...defaultGrade}},petProfile:petState};outfitWizardStage='Shoot';outfitWizardTab='Filter';renderOutfitWizard();}finally{outfitBusy=false;}break;}
-      case 'studio-draft-restore': if(draft?.wizard&&studioDraftPending&&validStudioRecovery(studioDraftPending.recipe)){const saved=studioDraftPending.recipe;draft.photos=saved.photos??[];draft.photoIndex=saved.photoIndex;draft.shot=saved.shot;draft.kind=saved.kind;draft.requestId=saved.requestId;draft.style.filter=saved.photoStyle;draft.style.effect=saved.effect;draft.style.light=saved.light;draft.style.grade=saved.grading;if(saved.finish)draft.style.finish=saved.finish;else delete draft.style.finish;if(saved.petRevision){draft.petRevision=saved.petRevision;draft.style.pet=draft.petProfile.pet;draft.style.petCapture=saved.petCapture;}else{delete draft.petRevision;delete draft.style.pet;delete draft.style.petCapture;}outfitWizardStage=saved.outfitWizardStage;outfitWizardTab=saved.outfitWizardTab;outfitWizardAdjustment=saved.outfitWizardAdjustment;draft.venue=saved.venue??undefined;const venue=venueById(draft.venue);delete draft.style.venue;delete draft.style.venueAsset;if(venue?.asset)draft.style.venueAsset=venue.asset;else if(venue)draft.style.venue=venue.design;studioDraftPending=undefined;renderOutfitWizard();}break;
-      case 'studio-draft-discard': if(draft?.wizard){const key=studioDraftKey();await deleteStudioDraft(key);studioDraftPending=undefined;renderOutfitWizard();}break;
+      case 'closet-add': {const item=closetContext?.id===id?closetContext.item:closetItems.find(entry=>entry.id===id);if(!item?.owned||item.missing||!outfitsOnline)break;wardrobeDraft={owner:state.me.id,name:'My look',look:{...look,...item.design},revision:0,tags:catalog().worn.filter(worn=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===worn.id)).map(({id,slot})=>({id,slot}))};retainDraftTags();if(item.brand){wardrobeDraft.tags=wardrobeDraft.tags.filter(tag=>tag.slot!==item.slot);wardrobeDraft.tags.push({id:item.id,slot:item.slot});}wardrobeCategory='Outfit';wardrobeZoom=1;dialog.close();renderOutfits();break;}
+      case 'post-outfit': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const owner=state.me.id;outfitBusy=true;try{const petState=await api('pet');if(page!=='outfits'||state.me.id!==owner)break;draft={wizard:true,lockedOutfit:true,outfitId:item.id,outfitRevision:item.revision,outfitName:item.name,outfitTags:item.preview?.tags??[],kind:'photo',requestId:crypto.randomUUID(),look:{...item.look},shot:{...defaultShot,manual:neutralPose(),turn:0},style:{filter:'Original',effect:'None',light:'Editorial',grade:{version:2,...defaultGrade}},petProfile:petState};outfitWizardStage='Shoot';outfitWizardTab='Filter';outfitWizardAdjustment='brightness';renderOutfitWizard();}finally{outfitBusy=false;}break;}
+      case 'studio-drafts': await openStudioDrafts();break;
+      case 'studio-draft-preview': {
+        const entry=studioDraftPreview?.find(item=>item.id===id),recipe=entry?.recipe;
+        if(!validStudioDraftRecipe(recipe))break;
+        modal(esc(t(entry.name??'Current look')),`<canvas id="studio-draft-preview" class="preview recipe-preview" width="540" height="672" aria-label="Draft preview"></canvas><button data-action="studio-drafts">Back to Drafts</button>`);
+        const photo=recipe.photos?.[recipe.photoIndex??0]??recipe;
+        drawPhoto(dialog.querySelector('#studio-draft-preview'),photo.look,0,photo.shot,studioRecipeStyle(photo,studioDraftPet));
+        break;
+      }
+      case 'studio-draft-resume':
+      case 'studio-draft-duplicate':
+      case 'studio-draft-recover': {
+        const entry=studioDraftPreview?.find(item=>item.id===id);
+        if(entry)restoreStudioDraft(entry,{copy:action==='studio-draft-duplicate',recover:action==='studio-draft-recover'});
+        break;
+      }
+      case 'studio-draft-restore': if(draft?.wizard&&studioDraftPending)restoreStudioDraft(studioDraftPending);break;
+      case 'studio-draft-new': if(draft?.wizard){studioDraftPending=undefined;renderOutfitWizard();}break;
+      case 'studio-draft-discard': {
+        const entry=id?studioDraftPreview?.find(item=>item.id===id):studioDraftPending;
+        if(!entry||!confirm(t('Discard this draft?')))break;
+        await discardStudioDraft(entry);
+        if(id)await openStudioDrafts();
+        else{studioDraftPending=undefined;renderOutfitWizard();}
+        break;
+      }
       case 'carousel-previous': case 'carousel-next': {const canvas=button.closest('[data-post]')?.querySelector('canvas[data-recipe]');setCarouselPage(id,(Number(canvas?.dataset.page)||0)+(action==='carousel-next'?1:-1));break;}
       case 'carousel-page': setCarouselPage(id,Number(button.dataset.page));break;
       case 'wizard-next': if(draft?.wizard){if(outfitWizardStage==='Shoot'){if(draft.kind==='photo'){draft.photos??=[];if(!Number.isInteger(draft.photoIndex)){if(draft.photos.length>=4)break;draft.photoIndex=draft.photos.length;draft.photos.push(captureEditorialPhoto());}else saveEditorialPhoto();}draft.brief=!state.entered&&scoreBrief(state.brief,draft.look,draft.shot,Boolean(draft.venue),draft.style)>0?state.brief.id:undefined;outfitWizardStage=draft.kind==='clip'?'Share':'Edit';}else {if(draft.kind==='photo')saveEditorialPhoto();outfitWizardStage='Share';}renderOutfitWizard();}break;
@@ -1605,7 +2243,9 @@ document.addEventListener('click', async event => {
       case 'close': dialog.close(); break;
     }
   } catch (error) {
-    announce(error.message);
+    const feedback=dialog.open&&['closet-wear','wardrobe-collect','wardrobe-context'].includes(action)?dialog.querySelector('.form-error'):null;
+    if(feedback){feedback.textContent=t(error.message);feedback.hidden=false;}
+    else announce(error.message);
   } finally {
     button.disabled = false;
   }
@@ -1637,8 +2277,11 @@ dialog.addEventListener('submit', async event => {
       if(!draft)throw new Error('Take another picture.');
       const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.outfitId?{outfitId:draft.outfitId,outfitRevision:draft.outfitRevision}:{}),...(draft.petRevision?{petRevision:draft.petRevision,petCapture:draft.style.petCapture}:{}),...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'&&draft.style.grade?{grade:draft.style.grade}:{}),...(draft.kind==='photo'&&draft.style.finish?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       if(draft.kind==='photo'&&(draft.photos?.length??0)>=2){saveEditorialPhoto();payload.photos=draft.photos.map(photo=>{const venue=venueById(photo.venue);return {look:photo.look,shot:photo.shot,...(draft.outfitId?{outfitId:draft.outfitId,outfitRevision:draft.outfitRevision}:{}),...(photo.petRevision?{petRevision:photo.petRevision,petCapture:photo.petCapture}:{}),...(photo.venue?{venue:photo.venue,...(venue?.asset?{venueAsset:venue.asset}:{venueDesign:venue?.design})}:{}),filter:photoFilters.indexOf(photo.photoStyle),effect:photoEffects.indexOf(photo.effect),light:lightPresets.indexOf(photo.light),grade:photo.grading,...(photo.finish?{finish:photoFinishes.indexOf(photo.finish)}:{})};});}
+      autosaveStudioDraft();
+      void flushStudioDrafts();
       const result = await write('post', payload);
-      clearTimeout(studioDraftTimer);if(studioDraftEnabled)void deleteStudioDraft(studioDraftKey());
+      draft.studioPublished=true;
+      if(studioDraftAccess===draft.studioOwner)void discardStudioDraft({id:draft.studioId,revision:draft.studioRevision},{published:true}).catch(error=>console.warn('Could not remove published draft',error));
       dialog.close();
       shootBrief=false;
       await navigate(result.score === undefined ? 'home' : 'star');
@@ -1659,7 +2302,7 @@ dialog.addEventListener('submit', async event => {
       state.posts = state.posts.filter(post=>post.id!==id);
       const me = profileFor(state.me.id);
       me.post_count = Math.max(0,me.post_count-1);
-      if (me.profile_picture===id) me.profile_picture=null;
+      if (me.profile_picture===id){me.profile_picture=null;me.profile_picture_photo=null;}
       dialog.close();
       render();
     } else {

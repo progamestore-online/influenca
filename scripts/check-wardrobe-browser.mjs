@@ -184,7 +184,7 @@ try{
   if(!survivors.includes(firstId)||!survivors.includes(secondId))throw new Error('Bulk deletion removed an unselected outfit');
   await evaluate("window.testFetch=window.fetch;window.fetch=(url,...args)=>url==='/api/outfits'?Promise.resolve(new Response(JSON.stringify({error:'Unavailable'}),{status:503,headers:{'Content-Type':'application/json'}})):window.testFetch(url,...args)");
   await tap('[data-action=reload-outfits]');
-  await waitFor("document.querySelector('.outfit-library > p')?.textContent.includes('Could not load')");
+  await waitFor("document.querySelector('.wardrobe-items-panel > p')?.textContent.includes('Could not load')");
   if(!await evaluate(`Boolean(document.querySelector('[data-action=duplicate-outfit][data-id="${firstId}"]'))`))throw new Error('Server error discarded the cached collection');
   await evaluate('window.fetch=window.testFetch;delete window.testFetch');
   await tap('[data-action=reload-outfits]');

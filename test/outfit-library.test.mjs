@@ -156,7 +156,7 @@ test('import is repeatable and applying a saved look restores its brand tags wit
   await call('save-brand',{first:0,last:0,style:0});
   const design=Object.fromEntries(designSlots.top.map(key=>[key,defaultLook[key]]));design.top=2;
   const item=(await call('design-item',{slot:'top',design})).data.id;
-  assert.equal((await call('wear-brand-item',{item})).status,200);
+  assert.equal((await call('wear-brand-item',{item,expectedLook:defaultLook,expectedWorn:[]})).status,200);
   const original=(await call('state')).data,look=original.me.look,id=randomUUID();
   assert.equal(original.creations.worn[0].id,item);
   assert.equal((await call('outfits',{id,name:'My look',look,revision:0})).status,200);

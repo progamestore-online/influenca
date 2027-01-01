@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {smoothSeamNormals} from './mesh-normals.js';
 import {smoothPhotoMesh} from './photo-mesh.js';
 import {lookColor,morph} from '../public/studio.js';
-import {renderCoutureHair} from './couture-hair.js';
+import {renderCoutureHair,fitHairCollar} from './couture-hair.js';
 import encodedPos from './character-data/longhair-points.js';
 import encodedUV from './character-data/longhair-uv.js';
 import encodedIndex from './character-data/longhair-index.js';
@@ -49,6 +49,7 @@ export function renderAuthoredLongHair(root,look,headScale=1,bodyWidth=1){
    p[i+1]=-.31+(p[i+1]+.31)*(1+(bodyWidth/headScale-1)*w);
   }
  }
+ fitHairCollar(p,look);
  let geom=new THREE.BufferGeometry();geom.setAttribute('position',new THREE.BufferAttribute(p,3));geom.setAttribute('uv',new THREE.BufferAttribute(uvs,2));geom.setIndex(new THREE.BufferAttribute(indices,1));smoothSeamNormals(geom);
  // A bounded single subdivision removes polygonal hair ridges on mobile profile close-ups.
  const refined=smoothPhotoMesh(geom,5300);if(refined){geom.dispose();geom=refined;}

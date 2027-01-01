@@ -5,6 +5,16 @@ import {build} from 'esbuild';
 import {writeFile,unlink} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {defaultLook,defaultShot,neutralPose,fashionPoses,fashionMotion} from '../public/studio.js';
+import {fitHairCollar} from '../src/couture-hair.js';
+
+test('collar clearance moves low locks while preserving the fitted hairline',()=>{
+ const positions=new Float32Array([.14,-.18,-.28,-.14,-.64,-.30,.35,-.58,.10]);
+ const original=positions.slice();
+ fitHairCollar(positions,{...defaultLook,top:0,hairstyle:9});
+ assert.deepEqual(positions.slice(0,3),original.slice(0,3));
+ assert.ok(positions[3]<original[3]&&positions[4]>original[4]&&positions[5]<original[5]);
+ assert.ok(positions[6]>original[6]);
+});
 
 // This checks rig connectivity and projected extents; it does not detect mesh intersections.
 test('fashion poses keep the articulated rig connected and bounded in three views',async()=>{
@@ -18,8 +28,20 @@ test('fashion poses keep the articulated rig connected and bounded in three view
   for(const hairstyle of [0,2,5,6,8,9,11,12,1,3]){
    const doll=createCharacter(new THREE.Scene(),{...defaultLook,hairstyle},defaultShot);
    const hair=doll.getObjectByName('collar-clearance-hair');
-   assert.equal(hair.position.y,[0,2,5,6,8,9,11,12].includes(hairstyle)?.025:0);
+   assert.equal(hair.position.y,0,'hairline stays attached to the head');
    assert.ok(hair.children.length>0);
+  }
+  {
+   for(const bottom of [3,4,5,6]){
+    const shot={...defaultShot,pose:3,motion:0,manual:{...neutralPose(),...fashionPoses[0].joints}};
+    const look={...defaultLook,bottom,skirtLength:3,skirtFlareMorph:20,bag:1};
+    const doll=createCharacter(new THREE.Scene(),look,shot);
+    const bag=doll.userData.handbag,{grasp,handleTop}=bag.userData.skirtFit;
+    animateDoll({doll,base:0},shot,0,0);
+    const contact=bag.localToWorld(handleTop.clone());
+    assert.ok(contact.distanceTo(bag.parent.localToWorld(grasp.clone()))<1e-6,'posed bag handle stays in the hand');
+    assert.ok(bag.rotation.z<0&&bag.rotation.z>=-.48,'bag swings out beside a wide skirt');
+   }
   }
   {
    const shot={...defaultShot,pose:3,motion:6,manual:neutralPose()};
