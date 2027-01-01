@@ -6,6 +6,7 @@ export function queueCommunityPost(db,post,payload,due) {
 export function queueCommunityRemoval(db,post,due) {
   if (!db.prepare('SELECT 1 FROM community_publications WHERE post=?').get(post)) return;
   db.prepare('DELETE FROM community_publications WHERE post=?').run(post);
+  db.prepare('UPDATE posts SET thumbnail=NULL WHERE id=?').run(post);
   db.prepare(`INSERT INTO community_outbox VALUES (?,'remove',NULL,?,0)
     ON CONFLICT(post) DO UPDATE SET operation='remove',payload=NULL,due=excluded.due,attempts=0`).run(post,due);
 }

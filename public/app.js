@@ -1,3 +1,4 @@
+import {captureCommunityThumbnail} from './community-thumbnail.js';
 import {editorModes, editorControls} from './editor-groups.js';
 import {createFrameBudget,createFrameQueue} from './frame-budget.js';
 import { draw as drawFlat, clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, fashionPoses, clampPose, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
@@ -2397,6 +2398,7 @@ dialog.addEventListener('submit', async event => {
       if(!draft)throw new Error('Take another picture.');
       const payload = {requestId:draft.requestId,caption:Number(data.caption),kind:draft.kind,look:draft.look,shot:draft.shot,...(draft.outfitId?{outfitId:draft.outfitId,outfitRevision:draft.outfitRevision}:{}),...(draft.petRevision?{petRevision:draft.petRevision,petCapture:draft.style.petCapture}:{}),...(draft.venue?{venue:draft.venue,...(draft.style.venueAsset?{venueAsset:draft.style.venueAsset}:{venueDesign:draft.style.venue})}:{}),tagItems:data.tagItems==='on',filter:photoFilters.indexOf(draft.style.filter),effect:photoEffects.indexOf(draft.style.effect),light:lightPresets.indexOf(draft.style.light),...(draft.kind==='photo'&&draft.style.grade?{grade:draft.style.grade}:{}),...(draft.kind==='photo'&&draft.style.finish?{finish:photoFinishes.indexOf(draft.style.finish)}:{}), ...(button.value==='brief'&&draft.brief?{brief:draft.brief}:{})};
       if(draft.kind==='photo'&&(draft.photos?.length??0)>=2){saveEditorialPhoto();payload.photos=draft.photos.map(photo=>{const venue=venueById(photo.venue);return {look:photo.look,shot:photo.shot,...(draft.outfitId?{outfitId:draft.outfitId,outfitRevision:draft.outfitRevision}:{}),...(photo.petRevision?{petRevision:photo.petRevision,petCapture:photo.petCapture}:{}),...(photo.venue?{venue:photo.venue,...(venue?.asset?{venueAsset:venue.asset}:{venueDesign:venue?.design})}:{}),filter:photoFilters.indexOf(photo.photoStyle),effect:photoEffects.indexOf(photo.effect),light:lightPresets.indexOf(photo.light),grade:photo.grading,...(photo.finish?{finish:photoFinishes.indexOf(photo.finish)}:{})};});}
+      if(state.communityEnabled){try{const thumbnail=await captureCommunityThumbnail(draft,drawPhoto,studioRecipeStyle);if(thumbnail)payload.thumbnail=thumbnail;}catch{ /* Preserve posting if capture is unavailable. */ }}
       autosaveStudioDraft();
       void flushStudioDrafts();
       const result = await write('post', payload);

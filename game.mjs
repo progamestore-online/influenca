@@ -79,6 +79,36 @@ function field(value, length, required = false) {
 }
 
 
+// Raster bytes are supplied only with an explicit post, never with drafts.
+function thumbnailBytes(value) {
+  if(value===undefined)return null;
+  if(typeof value!=='string'||value.length>43692)fail(413,'Thumbnail is too large.');
+  if(!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value))fail(400,'Invalid thumbnail.');
+  const bytes=Buffer.from(value,'base64');
+  if(bytes.length>32768)fail(413,'Thumbnail is too large.');
+  let width,height;
+  if(bytes.length>=33&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10]))&&bytes.readUInt32BE(8)===13&&bytes.toString('ascii',12,16)==='IHDR'){
+    width=bytes.readUInt32BE(16);height=bytes.readUInt32BE(20);
+  }else if(bytes.length>=4&&bytes[0]===255&&bytes[1]===216&&bytes[bytes.length-2]===255&&bytes[bytes.length-1]===217){
+    let i=2;
+    while(i+4<=bytes.length){
+      if(bytes[i++]!==255)break;
+      while(bytes[i]===255)i++;
+      const marker=bytes[i++];
+      if(marker===218||marker===217)break;
+      if(marker===1||(marker>=208&&marker<=215))continue;
+      if(i+2>bytes.length)break;
+      const length=bytes.readUInt16BE(i);
+      if(length<2||i+length>bytes.length)break;
+      if([192,193,194,195,197,198,199,201,202,203,205,206,207].includes(marker)&&length>=8){height=bytes.readUInt16BE(i+3);width=bytes.readUInt16BE(i+5);break;}
+      i+=length;
+    }
+  }
+  if(!width||!height||width>128||height>128)fail(400,'Invalid thumbnail.');
+  return bytes;
+}
+function thumbnailType(bytes){return bytes[0]===137?'image/png':'image/jpeg';}
+
 export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communityEnabled=false}={}) {
   if(!validateVenueManifest(creatorVenues))throw new Error('Invalid creator venue manifest');
   const creatorAssets=latestVenueAssets(creatorVenues),creatorAssetById=new Map(creatorAssets.map(a=>[a.id,a]));
@@ -183,6 +213,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       post TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, text TEXT NOT NULL, created INTEGER NOT NULL
     );
   `);
+  if(!db.prepare('PRAGMA table_info(posts)').all().some(column=>column.name==='thumbnail')) db.exec('ALTER TABLE posts ADD COLUMN thumbnail BLOB');
   if(!db.prepare('PRAGMA table_info(profile_pictures)').all().some(column=>column.name==='photo_index')) db.exec('ALTER TABLE profile_pictures ADD COLUMN photo_index INTEGER');
   const draftColumns=db.prepare('PRAGMA table_info(studio_drafts)').all().map(column=>column.name);
   if(!draftColumns.includes('revision')) db.exec('ALTER TABLE studio_drafts ADD COLUMN revision INTEGER NOT NULL DEFAULT 1');
@@ -198,7 +229,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
   for (const [index, creator] of demoCreators.entries()) {
     const [id, handle, name, bio, location, caption, art, likes] = creator;
     db.prepare('INSERT OR IGNORE INTO profiles VALUES (?, ?, ?, ?, ?, 1)').run(id, handle, name, bio, JSON.stringify(defaultLook));
-    db.prepare("INSERT OR IGNORE INTO posts VALUES (?, ?, ?, ?, 'image/jpeg', NULL, ?, ?, ?)").run(
+    db.prepare("INSERT OR IGNORE INTO posts(id,author,caption,location,type,media,artwork,created,base_likes) VALUES (?, ?, ?, ?, 'image/jpeg', NULL, ?, ?, ?)").run(
       'seed-' + id, id, caption, location, art, 1798581600000 - index * 86400000, likes,
     );
   }
@@ -519,6 +550,15 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
   }
 
   async function api(req, res, url) {
+    if(url.pathname.startsWith('/api/preview/')){
+      const id=url.pathname.slice('/api/preview/'.length);
+      if(req.method!=='GET'||!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id))fail(404,'Preview unavailable.');
+      const row=db.prepare('SELECT p.thumbnail FROM posts p JOIN community_publications c ON c.post=p.id WHERE p.id=?').get(id);
+      if(!row?.thumbnail)fail(404,'Preview unavailable.');
+      const bytes=Buffer.from(row.thumbnail);
+      res.writeHead(200,{'Content-Type':thumbnailType(bytes),'Content-Length':String(bytes.length),'Cache-Control':'no-store','Access-Control-Allow-Origin':'*'});
+      return res.end(bytes);
+    }
     if (req.method !== 'GET' && (!req.headers.origin || req.headers.origin !== url.origin)) fail(403, 'Open the game directly to make changes.');
     if (url.pathname === '/api/studio/draft') {
       const token=/(?:^|;\s*)influenca=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie??'')?.[1];
@@ -762,7 +802,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       return json(res,{id,photo,recipe:selected});
     }
     if (req.method === 'POST' && action === 'post') {
-      const data = await jsonBody(req,65536);
+      const data = await jsonBody(req,110000);
+      const thumbnail=thumbnailBytes(data.thumbnail);
       // A single browser capture gets a single receipt, even after retransmission.
       // Existing clients can omit requestId. It is a technical UUID, not user text.
       const requestId=data.requestId;
@@ -902,6 +943,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
         if(score!==undefined&&db.prepare('SELECT 1 FROM brief_rewards WHERE day=? AND player=?').get(brief.id,player))fail(409,'You’ve already entered today’s brief.');
         db.prepare('INSERT INTO posts(id,author,caption,location,type,created) VALUES (?,?,?,?,?,?)').run(id,player,caption,creatorVenue?sceneName(creatorVenue):venue?venueName(venue.first,venue.last):clothes.scene[look.scene][0],data.kind==='clip'?'video/game-recipe':'image/game-recipe',Date.now());
         db.prepare('INSERT INTO post_recipes(post,recipe) VALUES (?,?)').run(id,JSON.stringify(recipe));
+        if(communityEnabled&&thumbnail)db.prepare('UPDATE posts SET thumbnail=? WHERE id=?').run(thumbnail,id);
         if(score!==undefined){
           const submitted=Date.now();
           db.prepare('INSERT INTO brief_entries VALUES (?,?,?,?,?)').run(brief.id,player,id,score,submitted);
@@ -912,7 +954,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
           const author=db.prepare('SELECT id,name,handle,npc FROM profiles WHERE id=?').get(player);
           queueCommunityPost(db,id,{
             sourceId:id,topic:'fashion',text:caption||(data.kind==='clip'?'A new fashion clip':'A new fashion photo'),
-            author:publicIdentity(author).name,previewPath:'/icon.svg',
+            author:publicIdentity(author).name,previewPath:thumbnail?'/api/preview/'+id:'/icon.svg',
           },now());
         }
       });
