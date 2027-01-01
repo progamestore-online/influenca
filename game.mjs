@@ -384,9 +384,10 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       FROM brief_rewards WHERE player=?
     `).get(player) : undefined;
     const leaderboard = db.prepare('SELECT player, score FROM brief_rewards WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
+    const feed = page === 'home' ? homeFeed(player) : null;
     return {
       me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard, ...(briefProgress ? {briefProgress} : {}), ...(page==='studio'?{petProfile:petProfile(player)}:{}),
-      ...postPage(player,page,target),
+      ...(feed ? {feed} : postPage(player,page,target)),
     };
   }
 

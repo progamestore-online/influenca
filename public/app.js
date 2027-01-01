@@ -1,11 +1,10 @@
 import {editorModes, editorControls} from './editor-groups.js';
 import {createFrameBudget} from './frame-budget.js';
-import { clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, fashionPoses, clampPose, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
-import { drawPhoto, drawBrandProduct, poseHandles, photoFilters, photoEffects, lightPresets, photoFinishes } from './render3d.js';
+import { draw as drawFlat, clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, fashionPoses, clampPose, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
 import {briefBadges, briefCameraSetup, matchedBriefCriteria, scoreBrief} from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
 import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName,collectionLimit,designCategoryLabels,designColors} from './creations.js';
-import { firstNames,lastNames,bioChoices,captionChoices,commentChoices } from './safe-content.js';
+import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes } from './safe-content.js';
 import { releaseTouchSelect, restoreSelectFocus } from './select-focus.js';
 import {createProfileEdits} from './profile-edits.js';
 import {createProductThumbnails} from './product-thumbs.js';
@@ -14,6 +13,55 @@ import {installPageZoomGuard} from './app-gestures.js';
 import {defaultPetCapture,petCanSitOnLap,petChoices,petPoses,petPositions} from './pets.js';
 import {defaultGrade,gradeKeys} from './photo-grade.js';
 installPageZoomGuard(document);
+
+let rendererModule,rendererRequest,rendererUnavailable=false;
+const pendingPreviews=new WeakMap();
+function loadRenderer(){
+  return rendererRequest??=import('./render3d.js').then(module=>{rendererModule=module;}).catch(()=>{rendererUnavailable=true;});
+}
+function queueRendererPreview(canvas,render){
+  if(pendingPreviews.has(canvas)){
+    pendingPreviews.set(canvas,render);
+    return;
+  }
+  pendingPreviews.set(canvas,render);
+  void loadRenderer().then(()=>setTimeout(()=>{
+    const latest=pendingPreviews.get(canvas);
+    pendingPreviews.delete(canvas);
+    if(!latest||!canvas.isConnected)return;
+    latest();
+    canvas.dispatchEvent(new Event('previewloaded',{bubbles:true}));
+  },0));
+}
+function drawPhoto(canvas,look,time,shot,style){
+  if(!canvas)return false;
+  if(rendererModule){
+    pendingPreviews.delete(canvas);
+    return rendererModule.drawPhoto(canvas,look,time,shot,style);
+  }
+  if(rendererUnavailable){
+    canvas.dataset.renderFinish='fallback';
+    drawFlat(canvas,look,time,shot);
+  }else{
+    canvas.dataset.renderFinish='loading';
+    queueRendererPreview(canvas,()=>{
+      const rendered=drawPhoto(canvas,look,time,shot,style);
+      if(canvas.hasAttribute('data-rendered'))canvas.dataset.rendered=String(rendered);
+    });
+  }
+  return false;
+}
+function drawBrandProduct(canvas,slot,look){
+  if(rendererModule){
+    pendingPreviews.delete(canvas);
+    return rendererModule.drawBrandProduct(canvas,slot,look);
+  }
+  if(!rendererUnavailable)queueRendererPreview(canvas,()=>{
+    canvas.dataset.rendered=String(drawBrandProduct(canvas,slot,look));
+  });
+  return false;
+}
+const poseHandles=()=>rendererModule?.poseHandles()??{};
 
 const main = document.querySelector('#main');
 const right = document.querySelector('#right');
@@ -173,7 +221,7 @@ const outfitThumbCache=new Map();let outfitThumbGeneration=0,outfitThumbObserver
 function paintOutfitThumbnails(){
  const generation=++outfitThumbGeneration;outfitThumbObserver?.disconnect();const queue=[];let scheduled=false;
  const pump=()=>{scheduled=false;if(generation!==outfitThumbGeneration)return;const canvas=queue.shift(),item=outfitLibrary.find(o=>o.id===canvas?.dataset.outfitThumb);
-  if(canvas?.isConnected&&item){const key=JSON.stringify(item.look),cached=outfitThumbCache.get(key);if(cached){canvas.getContext('2d').drawImage(cached,0,0);outfitThumbCache.delete(key);outfitThumbCache.set(key,cached);}else{drawPhoto(canvas,{...item.look,scene:0,car:0},0,defaultShot,{profileFocus:'full'});const copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;copy.getContext('2d').drawImage(canvas,0,0);outfitThumbCache.set(key,copy);if(outfitThumbCache.size>60)outfitThumbCache.delete(outfitThumbCache.keys().next().value);}canvas.classList.add('ready');}
+  if(canvas?.isConnected&&item){const key=JSON.stringify(item.look),cached=outfitThumbCache.get(key);if(cached){canvas.getContext('2d').drawImage(cached,0,0);outfitThumbCache.delete(key);outfitThumbCache.set(key,cached);}else{drawPhoto(canvas,{...item.look,scene:0,car:0},0,defaultShot,{profileFocus:'full'});if(canvas.dataset.renderFinish!=='loading'){const copy=document.createElement('canvas');copy.width=canvas.width;copy.height=canvas.height;copy.getContext('2d').drawImage(canvas,0,0);outfitThumbCache.set(key,copy);if(outfitThumbCache.size>60)outfitThumbCache.delete(outfitThumbCache.keys().next().value);}}canvas.classList.add('ready');}
   if(queue.length){scheduled=true;requestAnimationFrame(pump);}
  };
  const add=canvas=>{queue.push(canvas);if(!scheduled){scheduled=true;requestAnimationFrame(pump);}};
@@ -229,13 +277,17 @@ function announce(message) {
 }
 
 async function refresh() {
-  const params = new URLSearchParams({ page: page === 'home' ? 'following' : page });
+  const params = new URLSearchParams({ page });
   if (profileId) params.set('profile', profileId);
   if(page==='studio'&&selectedVenue)params.set('venue',selectedVenue);
   const version = ++refreshVersion;
   const next = await api('state?' + params);
   if (version !== refreshVersion) return;
-  if(page==='home'){const feed=await api('feed');if(version!==refreshVersion)return;next.feedFollowing=feed.posts;next.trendingPosts=feed.trendingPosts;next.newBrandPosts=feed.newBrandPosts;next.posts=[...feed.posts,...feed.trendingPosts,...feed.newBrandPosts];next.nextPostCursor=feed.nextCursor;}
+  if(page==='home'){
+    const {posts,trendingPosts,newBrandPosts,nextCursor} = next.feed;
+    delete next.feed;
+    Object.assign(next,{feedFollowing:posts,trendingPosts,newBrandPosts,posts:[...posts,...trendingPosts,...newBrandPosts],nextPostCursor:nextCursor});
+  }
   state = next;
   if(page==='studio')petProfile=next.petProfile??{pet:null,revision:0};
   if(closetOwner&&closetOwner!==state.me.id){closetItems=[];closetLoaded=false;closetOwner=undefined;}
@@ -306,6 +358,7 @@ const avatarCache=new Map(),avatarPending=new Map(),pickerRecipes=new Map();let 
 function avatarData(id,recipe){
  if(avatarCache.has(id))return Promise.resolve(avatarCache.get(id));if(avatarPending.has(id))return avatarPending.get(id);
  const task=(async()=>{const photo=recipe??(await api('avatar?post='+encodeURIComponent(id))).recipe;if(!photo?.look||!photo.shot)return null;
+  await loadRenderer();
   const source=document.createElement('canvas');source.width=240;source.height=300;drawPhoto(source,storedPhotoLook(photo.look),0,photo.shot,photo.style);
   const out=document.createElement('canvas');out.width=out.height=144;const frame=photo.shot.frame??0,side=source.width*(frame===2?.88:frame===1?.48:.62),top=frame===2?5:frame===1?source.height*.15:source.height*.065;
   out.getContext('2d').drawImage(source,(source.width-side)/2,top,side,side,0,0,144,144);const value=out.toDataURL('image/webp',.85);avatarCache.set(id,value);if(avatarCache.size>96)avatarCache.delete(avatarCache.keys().next().value);return value;
@@ -828,7 +881,7 @@ function updateStage() {
 
 function updateStageControls(rendered3d) {
   const note = main.querySelector('#render-note');
-  if (note) note.hidden = rendered3d;
+  if (note) note.hidden = rendered3d || main.querySelector('#stage')?.dataset.renderFinish === 'loading';
   const handles=main.querySelector('#pose-handles');
   if(handles){
    if(!rendered3d||shot.pose!==3){handles.innerHTML='';return;}
@@ -850,6 +903,9 @@ main.addEventListener('toggle',event=>{
 
 main.addEventListener('previewrestored',event=>{
  if(event.target.id==='stage')updateStageControls(true);
+});
+main.addEventListener('previewloaded',event=>{
+ if(event.target.id==='stage')updateStageControls(event.target.dataset.renderFinish!=='fallback');
 });
 
 function queuePreview(callback){if(previewFrame)cancelAnimationFrame(previewFrame);previewFrame=requestAnimationFrame(()=>{previewFrame=0;callback();});}
@@ -1123,9 +1179,9 @@ async function composer(kind) {
 }
 function updatePhotoFinishNote(canvas){
  const note=dialog.querySelector('#photo-finish-note');if(!note)return;
- note.textContent=draft?.style.finish==='Magazine finish'?(canvas.dataset.renderFinish==='magazine'?t('Studio retouch · soft background · refined lighting'):t('Magazine finish is unavailable.')):'';
+ note.textContent=draft?.style.finish==='Magazine finish'&&canvas.dataset.renderFinish!=='loading'?(canvas.dataset.renderFinish==='magazine'?t('Studio retouch · soft background · refined lighting'):t('Magazine finish is unavailable.')):'';
 }
-dialog.addEventListener('previewrestored',event=>{
+for(const type of ['previewloaded','previewrestored'])dialog.addEventListener(type,event=>{
  if(event.target.id==='draft-preview')updatePhotoFinishNote(event.target);
 });
 dialog.addEventListener('change',event=>{
@@ -1296,7 +1352,7 @@ document.addEventListener('click', async event => {
       case 'closet-item': showClosetItem(id);break;
       case 'closet-try': showClosetItem(id,true);break;
       case 'closet-add': {const item=closetItems.find(entry=>entry.id===id&&!entry.missing);if(!item||!outfitsOnline)break;wardrobeDraft={owner:state.me.id,name:'My look',look:{...look,...item.design},revision:0,tags:catalog().worn.filter(worn=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===worn.id)).map(({id,slot})=>({id,slot}))};retainDraftTags();if(item.brand){wardrobeDraft.tags=wardrobeDraft.tags.filter(tag=>tag.slot!==item.slot);wardrobeDraft.tags.push({id:item.id,slot:item.slot});}wardrobeCategory='Outfit';wardrobeZoom=1;dialog.close();renderOutfits();break;}
-      case 'post-outfit': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const owner=state.me.id;outfitBusy=true;try{const petState=await api('state?page=studio');if(page!=='outfits'||state.me.id!==owner)break;draft={wizard:true,lockedOutfit:true,outfitId:item.id,outfitRevision:item.revision,outfitName:item.name,outfitTags:item.preview?.tags??[],kind:'photo',requestId:crypto.randomUUID(),look:{...item.look},shot:{...defaultShot,manual:neutralPose(),turn:0},style:{filter:'Original',effect:'None',light:'Editorial',grade:{version:2,...defaultGrade}},petProfile:petState.petProfile};outfitWizardStage='Shoot';outfitWizardTab='Filter';renderOutfitWizard();}finally{outfitBusy=false;}break;}
+      case 'post-outfit': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const owner=state.me.id;outfitBusy=true;try{const petState=await api('pet');if(page!=='outfits'||state.me.id!==owner)break;draft={wizard:true,lockedOutfit:true,outfitId:item.id,outfitRevision:item.revision,outfitName:item.name,outfitTags:item.preview?.tags??[],kind:'photo',requestId:crypto.randomUUID(),look:{...item.look},shot:{...defaultShot,manual:neutralPose(),turn:0},style:{filter:'Original',effect:'None',light:'Editorial',grade:{version:2,...defaultGrade}},petProfile:petState};outfitWizardStage='Shoot';outfitWizardTab='Filter';renderOutfitWizard();}finally{outfitBusy=false;}break;}
       case 'studio-draft-restore': if(draft?.wizard&&studioDraftPending&&validStudioRecovery(studioDraftPending.recipe)){const saved=studioDraftPending.recipe;draft.photos=saved.photos??[];draft.photoIndex=saved.photoIndex;draft.shot=saved.shot;draft.kind=saved.kind;draft.requestId=saved.requestId;draft.style.filter=saved.photoStyle;draft.style.effect=saved.effect;draft.style.light=saved.light;draft.style.grade=saved.grading;if(saved.finish)draft.style.finish=saved.finish;else delete draft.style.finish;if(saved.petRevision){draft.petRevision=saved.petRevision;draft.style.pet=draft.petProfile.pet;draft.style.petCapture=saved.petCapture;}else{delete draft.petRevision;delete draft.style.pet;delete draft.style.petCapture;}outfitWizardStage=saved.outfitWizardStage;outfitWizardTab=saved.outfitWizardTab;outfitWizardAdjustment=saved.outfitWizardAdjustment;draft.venue=saved.venue??undefined;const venue=venueById(draft.venue);delete draft.style.venue;delete draft.style.venueAsset;if(venue?.asset)draft.style.venueAsset=venue.asset;else if(venue)draft.style.venue=venue.design;studioDraftPending=undefined;renderOutfitWizard();}break;
       case 'studio-draft-discard': if(draft?.wizard){const key=studioDraftKey();await deleteStudioDraft(key);studioDraftPending=undefined;renderOutfitWizard();}break;
       case 'carousel-previous': case 'carousel-next': {const canvas=button.closest('[data-post]')?.querySelector('canvas[data-recipe]');setCarouselPage(id,(Number(canvas?.dataset.page)||0)+(action==='carousel-next'?1:-1));break;}

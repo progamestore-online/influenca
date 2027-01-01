@@ -25,6 +25,9 @@ test('home feed returns bounded, disjoint sections and stable followed-post page
  assert.ok(first.trendingPosts.length&&first.newBrandPosts.length);
  const ids=[...first.posts,...first.trendingPosts,...first.newBrandPosts].map(p=>p.id);assert.equal(new Set(ids).size,ids.length);
  assert.deepEqual(await read('feed'),first);
+ const home=await read('state?page=home');
+ assert.deepEqual(home.feed,first);
+ assert.equal(home.posts,undefined);
  insert.run('new-follow',followed.id,clock+1);
  const second=await read('feed?after='+encodeURIComponent(first.nextCursor));
  assert.equal(second.posts.length,20);assert.ok(second.posts.every(p=>p.author===followed.id));
