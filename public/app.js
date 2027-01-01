@@ -272,8 +272,9 @@ function updateCurrentLookViewer(){
  const fallback=canvas.parentElement.querySelector('[data-current-look-fallback]');
  const drawFallback=()=>drawFlat(fallback,{...look,scene:0,car:0},0,defaultShot);
  if(canvas.hidden){drawFallback();return;}
- const version=++currentLookVersion;
+ const version=currentLookViewer?currentLookVersion:++currentLookVersion;
  const fail=message=>{
+  if(version!==currentLookVersion||!canvas.isConnected||main.querySelector('#current-look-preview')!==canvas)return;
   const error=canvas.parentElement?.querySelector('[data-current-look-error]');
   if(!error)return;
   canvas.hidden=true;fallback.hidden=false;drawFallback();
@@ -2142,7 +2143,7 @@ document.addEventListener('click', async event => {
       case 'closet-try': showClosetItem(id,true);break;
       case 'closet-reset': closetViewer?.reset();break;
       case 'closet-wear': await wearClosetItem(id);break;
-      case 'current-look-reset': currentLookViewer?.reset();break;
+      case 'current-look-reset': if(!currentLookViewer?.reset()){releaseCurrentLookViewer();updateCurrentLookViewer();}break;
       case 'current-look-retry': {
         releaseCurrentLookViewer();button.hidden=true;
         main.querySelector('[data-current-look-error]').hidden=true;

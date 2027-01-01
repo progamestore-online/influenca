@@ -821,7 +821,7 @@ export function drawBrandProduct(canvas,slot,input){
 // A single, on-demand scene for the selected wardrobe item. Thumbnails continue
 // to use the shared capture renderer and never create interactive contexts.
 export function createClosetViewer(canvas, slot, input, tryOn, onError, pet){
- let r, scene, model, frame=0, disposed=false;
+ let r, scene, model, frame=0, disposed=false, failed=false;
  const pointers=new Map();
  try {
   r=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'low-power'});
@@ -848,11 +848,15 @@ export function createClosetViewer(canvas, slot, input, tryOn, onError, pet){
   const key=new THREE.DirectionalLight('#fff9f4',3.4);key.position.set(-3,5,5);scene.add(key);
   const fill=new THREE.DirectionalLight('#ffffff',1.5);fill.position.set(3,0,4);scene.add(fill);
   let yaw=0,pitch=.08,zoom=1,panX=0,panY=0;
-  const schedule=()=>{if(!frame&&!disposed)frame=requestAnimationFrame(render);};
+  const fail=message=>{if(disposed||failed)return;failed=true;cancelAnimationFrame(frame);frame=0;onError(message);};
+  const schedule=()=>{if(!frame&&!disposed&&!failed&&!document.hidden)frame=requestAnimationFrame(render);};
   const viewHeight=aspect=>Math.max(size.y,Math.hypot(size.x,size.z)/aspect)*1.20;
   function render(){
-   frame=0;if(disposed)return;
-   const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),aspect=w/h;
+   frame=0;if(disposed||failed||!canvas.isConnected||document.hidden)return;
+   if(!canvas.clientWidth||!canvas.clientHeight)return;
+   try {
+   if(r.getContext().isContextLost())throw new Error('Graphics context lost');
+   const w=canvas.clientWidth,h=canvas.clientHeight,aspect=w/h;
    r.setSize(w,h,false);const half=viewHeight(aspect)/2/zoom;
    cam.left=-half*aspect;cam.right=-cam.left;cam.top=half;cam.bottom=-half;cam.far=span*30;cam.updateProjectionMatrix();
    const target=center.clone();
@@ -860,7 +864,9 @@ export function createClosetViewer(canvas, slot, input, tryOn, onError, pet){
    const up=new THREE.Vector3(-Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),-Math.cos(yaw)*Math.sin(pitch));
    target.addScaledVector(right,panX).addScaledVector(up,panY);
    cam.position.copy(target).add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(span*3));cam.lookAt(target);r.render(scene,cam);
+   if(r.getContext().isContextLost())throw new Error('Graphics context lost');
    canvas.dataset.camera=JSON.stringify({yaw,pitch,zoom,panX,panY});
+   }catch{fail('3D preview unavailable. Retry to reopen it.');}
   }
   function zoomAt(factor,x,y){
    const old=zoom;zoom=Math.max(.5,Math.min(5,zoom*factor));
@@ -878,9 +884,10 @@ export function createClosetViewer(canvas, slot, input, tryOn, onError, pet){
   const up=e=>pointers.delete(e.pointerId);
   const wheel=e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*.001),e.clientX,e.clientY);};
   const menu=e=>e.preventDefault();
-  const lost=e=>{e.preventDefault();onError('3D preview lost its graphics context. Retry to reopen it.');};
+  const lost=e=>{e.preventDefault();fail('3D preview lost its graphics context. Retry to reopen it.');};
+  const foreground=()=>{if(!document.hidden)schedule();};
   canvas.addEventListener('contextmenu',menu);canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);canvas.addEventListener('wheel',wheel,{passive:false});canvas.addEventListener('webglcontextlost',lost);
-  const resize=new ResizeObserver(schedule);resize.observe(canvas);schedule();
-  return {update(look,companion){if(!disposed){replaceModel(look,companion);schedule();}},reset(){yaw=0;pitch=.08;zoom=1;panX=0;panY=0;schedule();},dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(frame);resize.disconnect();canvas.removeEventListener('contextmenu',menu);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('wheel',wheel);canvas.removeEventListener('webglcontextlost',lost);disposeScene(scene);r.dispose();r.forceContextLoss();}};
+  const resize=new ResizeObserver(schedule);resize.observe(canvas);document.addEventListener('visibilitychange',foreground);window.addEventListener('pageshow',foreground);schedule();
+  return {update(look,companion){if(!disposed&&!failed){try{replaceModel(look,companion);schedule();}catch{fail('3D preview unavailable. Retry to reopen it.');}}},reset(){if(disposed||failed)return false;yaw=0;pitch=.08;zoom=1;panX=0;panY=0;schedule();return true;},dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(frame);resize.disconnect();document.removeEventListener('visibilitychange',foreground);window.removeEventListener('pageshow',foreground);canvas.removeEventListener('contextmenu',menu);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('wheel',wheel);canvas.removeEventListener('webglcontextlost',lost);disposeScene(scene);r.dispose();r.forceContextLoss();}};
  }catch(error){if(scene)disposeScene(scene);if(r)r.dispose();onError('3D preview unavailable. Retry to reopen it.');return null;}
 }

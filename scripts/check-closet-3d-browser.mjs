@@ -59,6 +59,21 @@ try{
   await tap('[data-action=wardrobe-view][data-id="My items"]');
   await waitFor("Boolean(document.querySelector('[data-closet-id]'))");
   await waitFor("Boolean(document.querySelector('#current-look-preview')?.dataset.camera)");
+  // Check rendered pixels, not just the camera bookkeeping, across lifecycle changes.
+  const assertPixels=async selector=>{
+   const colors=await evaluate(`(()=>{const source=document.querySelector(${JSON.stringify(selector)});const c=document.createElement('canvas');c.width=source.width;c.height=source.height;const ctx=c.getContext('2d');ctx.drawImage(source,0,0);const data=ctx.getImageData(0,0,c.width,c.height).data;const colors=new Set();for(let i=0;i<data.length;i+=16)colors.add([data[i]>>4,data[i+1]>>4,data[i+2]>>4].join(','));return colors.size})()`);
+   if(colors<8)throw Error(`Blank preview ${selector}: ${colors} colors`);
+  };
+  for(let cycle=0;cycle<3;cycle++){
+   await tap('[data-action=current-look-reset]');await pause(150);await assertPixels('#current-look-preview');
+   await tap('[data-action=closet-item][data-id="top:6"]');await waitFor("Boolean(document.querySelector('#closet-preview')?.dataset.camera)");
+   await tap('#dialog [data-action=close]');await waitFor("Boolean(document.querySelector('#current-look-preview')?.dataset.camera)");await assertPixels('#current-look-preview');
+  }
+  await evaluate("document.querySelector('#current-look-preview').getContext('webgl2').getExtension('WEBGL_lose_context').loseContext()");
+  await waitFor("!document.querySelector('[data-current-look-fallback]').hidden");await assertPixels('[data-current-look-fallback]');
+  await tap('[data-action=current-look-retry]');await waitFor("Boolean(document.querySelector('#current-look-preview')?.dataset.camera)");await assertPixels('#current-look-preview');
+  await evaluate("window.dispatchEvent(new Event('pageshow'));window.dispatchEvent(new Event('resize'))");await pause(150);await assertPixels('#current-look-preview');
+  if(await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>JSON.stringify(s.me.look))")!==beforeCloset)throw Error('Viewer lifecycle changed saved look');
   const wardrobeLayout=await evaluate("(()=>{scrollTo(0,0);const model=document.querySelector('#current-look-preview').getBoundingClientRect();const items=document.querySelector('.closet-grid').getBoundingClientRect();return model.x<items.x&&model.bottom<innerHeight&&items.top<innerHeight&&document.documentElement.scrollWidth<=innerWidth})()");
   if(!wardrobeLayout)throw Error('Current look and inventory are not visible together at '+width);
   const actual=await evaluate("[...document.querySelectorAll('[data-closet-id]')].map(e=>e.dataset.closetId).sort()");
