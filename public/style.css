@@ -526,3 +526,7 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .carousel-controls button[data-action="carousel-page"][aria-pressed="true"] span{background:currentColor}
 .wizard-footer{position:sticky;bottom:-16px;z-index:2;background:var(--card);padding:8px 0 max(8px,env(safe-area-inset-bottom));margin-top:8px}
 .closet-render-fallback{display:none}.closet-card canvas[data-rendered=false]+.closet-render-fallback{display:block}
+
+.brand-feed-link { display:grid; width:100%; justify-items:center; gap:8px; padding:16px; border:0; background:#f5edf1; }
+.brand-feed-link canvas { display:block; width:min(100%, 360px); height:auto; }
+.feed-attribution { font-size:.75rem; color:#675564; }

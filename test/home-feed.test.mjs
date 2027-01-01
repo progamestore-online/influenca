@@ -1,0 +1,44 @@
+﻿import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {DatabaseSync} from 'node:sqlite';
+import {gameApi} from '../game.mjs';
+import {defaultLook} from '../public/studio.js';
+import {designSlots} from '../public/creations.js';
+
+test('home feed mixes followed posts, bounded fresh suggestions and active releases with stable pages',async t=>{
+ const db=new DatabaseSync(':memory:');t.after(()=>db.close());const clock=1800000000000;
+ const handle=gameApi({exec:s=>db.exec(s),prepare:s=>db.prepare(s),transaction:f=>f()},{now:()=>clock});
+ const request=(path,cookie)=>handle(new Request('http://local/api/'+path,{headers:cookie?{cookie}:{}}));
+ const player=async()=>{const r=await request('state');return {cookie:r.headers.get('set-cookie').split(';')[0],id:(await r.json()).me.id};};
+ const viewer=await player(), followed=await player(),other=await player();
+ db.prepare('INSERT INTO follows VALUES (?,?)').run(viewer.id,followed.id);
+ const insert=db.prepare("INSERT INTO posts(id,author,caption,location,type,artwork,created) VALUES (?,?,'','Studio','image/jpeg','studio.jpg',?)");
+ for(let i=0;i<40;i++)insert.run('follow-'+i,followed.id,clock-i*1000);
+ for(let i=0;i<12;i++)insert.run('suggest-'+i,other.id,clock-i*1000);
+ insert.run('old-suggestion',other.id,clock-31*86400000);
+ db.prepare('INSERT INTO fashion_brands VALUES (?,?,?,?,?,?)').run('brand',other.id,0,0,0,clock);
+ const design=Object.fromEntries(designSlots.top.map(k=>[k,defaultLook[k]]));
+ db.prepare('INSERT INTO brand_items(id,brand,slot,design,created,retired) VALUES (?,?,?,?,?,?)').run('release','brand','top',JSON.stringify(design),clock,0);
+ db.prepare('INSERT INTO brand_items(id,brand,slot,design,created,retired) VALUES (?,?,?,?,?,?)').run('retired','brand','top',JSON.stringify(design),clock,1);
+ const first=await (await request('feed',viewer.cookie)).json();
+ assert.equal(first.posts.length,16);assert.ok(first.nextCursor);
+ assert.deepEqual(first.posts.slice(0,4).map(x=>x.suggested??false),[false,false,false,true]);
+ assert.ok(first.posts.some(x=>x.kind==='brand'&&x.item.id==='release'));
+ assert.ok(first.posts.every(x=>x.item?.id!=='retired'&&x.id!=='old-suggestion'));
+ const repeat=await (await request('feed',viewer.cookie)).json();assert.deepEqual(repeat,first);
+ insert.run('new-follow',followed.id,clock+1);
+ const second=await (await request('feed?cursor='+first.nextCursor,viewer.cookie)).json();
+ assert.equal(new Set([...first.posts,...second.posts].map(x=>x.id)).size,first.posts.length+second.posts.length);
+ assert.ok(!second.posts.some(x=>x.id==='new-follow'));
+ const saved=await (await request('state?page=saved',viewer.cookie)).json();assert.equal(saved.posts.length,0);
+ const profile=await (await request('state?page=profile&profile='+other.id,viewer.cookie)).json();assert.ok(profile.posts.every(p=>p.author===other.id));
+ assert.equal((await request('feed?cursor=broken',viewer.cookie)).status,400);
+ db.prepare('DELETE FROM follows WHERE player=? AND target=?').run(viewer.id,followed.id);
+ db.prepare('UPDATE brand_items SET retired=1 WHERE id=?').run('release');
+ const updated=await (await request('feed?cursor='+first.nextCursor,viewer.cookie)).json();
+ assert.ok(updated.posts.every(p=>p.author!==followed.id&&p.item?.id!=='release'));
+ const fallback=await (await request('feed',viewer.cookie)).json();
+ assert.ok(fallback.posts.length>0&&fallback.posts.every(p=>p.suggested));
+ assert.ok(fallback.posts.every(p=>p.id!=='old-suggestion'));
+
+});
