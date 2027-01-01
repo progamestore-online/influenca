@@ -530,3 +530,7 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .brand-feed-link { display:grid; width:100%; justify-items:center; gap:8px; padding:16px; border:0; background:#f5edf1; }
 .brand-feed-link canvas { display:block; width:min(100%, 360px); height:auto; }
 .feed-attribution { font-size:.75rem; color:#675564; }
+
+.closet-interactive{display:block;width:100%;height:min(52dvh,450px);min-height:200px;touch-action:none;background:#f3e8e7;border-radius:8px}
+
+.draft-item-choices{display:flex;gap:6px;overflow-x:auto;max-width:100%;padding:4px 0}.draft-item-choices button{flex:0 0 76px;padding:4px;font-size:.75rem}.draft-item-choices canvas{display:block;width:100%;height:64px;object-fit:contain}.draft-item-choices button[aria-pressed=true]{border-color:var(--purple);outline:2px solid var(--purple)}

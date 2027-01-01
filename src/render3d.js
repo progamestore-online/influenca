@@ -807,3 +807,60 @@ export function drawBrandProduct(canvas,slot,input){
   canvas.getContext('2d').drawImage(r.domElement,0,0,canvas.width,canvas.height);return true;
  }catch{return false;}finally{if(scene)disposeScene(scene);}
 }
+
+
+// A single, on-demand scene for the selected wardrobe item. Thumbnails continue
+// to use the shared capture renderer and never create interactive contexts.
+export function createClosetViewer(canvas, slot, input, tryOn, onError){
+ let r, scene, frame=0, disposed=false;
+ const pointers=new Map();
+ try {
+  r=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,preserveDrawingBuffer:true,powerPreference:'low-power'});
+  r.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  r.outputColorSpace=THREE.SRGBColorSpace;
+  scene=new THREE.Scene();scene.background=new THREE.Color('#f3e8e7');
+  const root=createCharacter(scene,{...defaultLook,...input},defaultShot,tryOn?undefined:slot);
+  root.rotation.set(0,0,0);root.updateMatrixWorld(true);
+  const bounds=new THREE.Box3();let count=0;
+  root.traverse(o=>{if(o.isMesh){if(!tryOn)o.visible=o.userData.productSlot===slot;if(o.visible){bounds.union(new THREE.Box3().setFromObject(o));count++;}}});
+  if(!count||bounds.isEmpty())throw new Error('Item geometry unavailable');
+  const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());
+  const span=Math.max(size.x,size.y,size.z,.001)*1.35;
+  const cam=new THREE.OrthographicCamera(-1,1,1,-1,.001,span*30);
+  scene.add(new THREE.HemisphereLight('#ffffff','#b8a6a1',1.5));
+  const key=new THREE.DirectionalLight('#fff9f4',3.4);key.position.set(-3,5,5);scene.add(key);
+  const fill=new THREE.DirectionalLight('#ffffff',1.5);fill.position.set(3,0,4);scene.add(fill);
+  let yaw=0,pitch=.08,zoom=1,panX=0,panY=0;
+  const schedule=()=>{if(!frame&&!disposed)frame=requestAnimationFrame(render);};
+  function render(){
+   frame=0;if(disposed)return;
+   const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight),aspect=w/h;
+   r.setSize(w,h,false);const half=span/2/zoom;
+   cam.left=-half*Math.max(1,aspect);cam.right=-cam.left;cam.top=half*Math.max(1,1/aspect);cam.bottom=-cam.top;cam.updateProjectionMatrix();
+   const target=center.clone();
+   const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+   const up=new THREE.Vector3(-Math.sin(yaw)*Math.sin(pitch),Math.cos(pitch),-Math.cos(yaw)*Math.sin(pitch));
+   target.addScaledVector(right,panX).addScaledVector(up,panY);
+   cam.position.copy(target).add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).multiplyScalar(span*3));cam.lookAt(target);r.render(scene,cam);
+   canvas.dataset.camera=JSON.stringify({yaw,pitch,zoom,panX,panY});
+  }
+  function zoomAt(factor,x,y){
+   const old=zoom;zoom=Math.max(.5,Math.min(5,zoom*factor));
+   const rect=canvas.getBoundingClientRect(), aspect=rect.width/rect.height;
+   const dx=(x-rect.left)/rect.width-.5,dy=.5-(y-rect.top)/rect.height;
+   panX+=dx*span*Math.max(1,aspect)*(1/old-1/zoom);panY+=dy*span*Math.max(1,1/aspect)*(1/old-1/zoom);schedule();
+  }
+  const down=e=>{e.preventDefault();canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});};
+  const move=e=>{if(!pointers.has(e.pointerId))return;e.preventDefault();const before=[...pointers.values()].map(p=>({...p}));pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});const after=[...pointers.values()];
+   if(after.length===1){const dx=after[0].x-before[0].x,dy=after[0].y-before[0].y;if(e.buttons===2||e.shiftKey){const rect=canvas.getBoundingClientRect();panX-=dx/rect.width*span*Math.max(1,rect.width/rect.height)/zoom;panY+=dy/rect.height*span*Math.max(1,rect.height/rect.width)/zoom;}else{yaw-=dx*.01;pitch=Math.max(-1.5,Math.min(1.5,pitch+dy*.01));}schedule();}
+   else if(after.length===2){const dist=a=>Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y);const mid=a=>({x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2});const a=mid(before),b=mid(after),rect=canvas.getBoundingClientRect();panX-=(b.x-a.x)/rect.width*span*Math.max(1,rect.width/rect.height)/zoom;panY+=(b.y-a.y)/rect.height*span*Math.max(1,rect.height/rect.width)/zoom;zoomAt(dist(after)/Math.max(1,dist(before)),b.x,b.y);}
+  };
+  const up=e=>pointers.delete(e.pointerId);
+  const wheel=e=>{e.preventDefault();zoomAt(Math.exp(-e.deltaY*.001),e.clientX,e.clientY);};
+  const menu=e=>e.preventDefault();
+  const lost=e=>{e.preventDefault();onError('3D preview lost its graphics context. Retry to reopen it.');};
+  canvas.addEventListener('contextmenu',menu);canvas.addEventListener('pointerdown',down);canvas.addEventListener('pointermove',move);canvas.addEventListener('pointerup',up);canvas.addEventListener('pointercancel',up);canvas.addEventListener('wheel',wheel,{passive:false});canvas.addEventListener('webglcontextlost',lost);
+  const resize=new ResizeObserver(schedule);resize.observe(canvas);schedule();
+  return {reset(){yaw=0;pitch=.08;zoom=1;panX=0;panY=0;schedule();},dispose(){if(disposed)return;disposed=true;cancelAnimationFrame(frame);resize.disconnect();canvas.removeEventListener('contextmenu',menu);canvas.removeEventListener('pointerdown',down);canvas.removeEventListener('pointermove',move);canvas.removeEventListener('pointerup',up);canvas.removeEventListener('pointercancel',up);canvas.removeEventListener('wheel',wheel);canvas.removeEventListener('webglcontextlost',lost);disposeScene(scene);r.dispose();r.forceContextLoss();}};
+ }catch(error){if(scene)disposeScene(scene);if(r)r.dispose();onError('3D preview unavailable. Retry to reopen it.');return null;}
+}
