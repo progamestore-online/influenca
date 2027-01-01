@@ -718,3 +718,25 @@ select:focus-visible { outline:2px solid var(--purple); outline-offset:3px; }
 .draft-swatch { display:inline-block; width:22px; height:22px; margin-right:6px; vertical-align:middle; border:1px solid var(--line); border-radius:50%; }
 
 .outfit-library .shape-sliders label[hidden] { display:none; }
+
+.studio-dock-tabs,.studio-choice-chips { display:none; }
+@media (max-width:620px) {
+ .studio-grid { display:block; }
+ .studio-preview { display:contents; }
+ .studio-preview .stage { height:clamp(225px,46dvh,405px); position:sticky; top:0; z-index:3; }
+ .studio-preview .pose-canvas,.studio-preview .pose-canvas canvas { height:100%; }
+ .studio-preview .pose-canvas canvas { object-fit:contain; }
+ .shoot-panel { margin-top:4px; padding:8px; max-height:185px; overflow-y:auto; }
+ .studio-dock-tabs { position:sticky; top:0; z-index:1; background:var(--card); display:flex; overflow-x:auto; gap:4px; scrollbar-width:none; }
+ .studio-dock-tabs button,.studio-choice-chips button { flex:none; min-width:44px; min-height:44px; padding:6px 12px; border:1px solid var(--line); border-radius:999px; background:var(--card); color:var(--ink); }
+ .studio-dock-tabs [aria-pressed=true],.studio-choice-chips [aria-pressed=true] { background:var(--wash); border-color:var(--purple); }
+ .shoot-panel .camera-controls { display:contents; }
+ .shoot-panel [data-dock-group] { display:none; }
+ .shoot-panel[data-dock-category=Pose] [data-dock-group=Pose],.shoot-panel[data-dock-category=Set] [data-dock-group=Set],.shoot-panel[data-dock-category=Lighting] [data-dock-group=Lighting],.shoot-panel[data-dock-category=Face] [data-dock-group=Face],.shoot-panel[data-dock-category=FX] [data-dock-group=FX] { display:block; }
+ .shoot-panel [data-dock-group][hidden] { display:none; }
+ .shoot-panel .studio-chip-select { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+ .studio-choice-chips { display:flex; overflow-x:auto; gap:6px; max-width:100%; padding:4px 0; }
+ .shoot-panel .studio-panel > summary { display:none; }
+ .shoot-panel .wardrobe-header { margin-bottom:4px; }
+}
+@media (max-width:350px) { .studio-preview .stage { height:42dvh; } }

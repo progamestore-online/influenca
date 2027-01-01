@@ -1345,6 +1345,7 @@ function studioPetControls(){
       <small>${t('Framing widens to fit both of you.')}</small>
     </fieldset>`;
 }
+let studioDockCategory='Pose';
 const openStudioPanels = new Set();
 const studioPanelOpen=panel=>openStudioPanels.has(panel)?'open':'';
 
@@ -1397,9 +1398,28 @@ function renderStudio() {
       <h3>Effects</h3><div class="effect-strip">${photoEffects.map(v=>`<button data-action="effect" data-id="${esc(v)}" aria-pressed="${v===photoStyle.effect}">${esc(v)}</button>`).join('')}</div></details>
       </section>
     </div>`;
+  setupStudioDock();
   updateStage();
   localize(main);
 }
+
+function setupStudioDock(){
+ const panel=main.querySelector('.shoot-panel');
+ if(matchMedia('(max-width:620px)').matches)for(const detail of panel.querySelectorAll('details.studio-panel'))detail.open=true;
+ const tabs=document.createElement('div');tabs.className='studio-dock-tabs';tabs.setAttribute('aria-label','Camera controls');
+ for(const name of ['Pose','Set','Lighting','Face','FX']){const button=document.createElement('button');button.type='button';button.textContent=name;button.dataset.dockTab=name;button.setAttribute('aria-pressed',String(name===studioDockCategory));tabs.append(button);}
+ panel.prepend(tabs);panel.dataset.dockCategory=studioDockCategory;
+ const mark=(element,category)=>{if(element)element.dataset.dockGroup=category;};
+ for(const select of panel.querySelectorAll('.camera-controls select, select[data-motion]')){const category=select.dataset.shot||select.hasAttribute('data-motion')?'Pose':select.dataset.style?'Lighting':'Set';if(!select.hasAttribute('data-motion'))mark(select.closest('label'),category);
+  if(select.dataset.shot||select.dataset.style||select.hasAttribute('data-motion')){const chips=document.createElement('div');chips.className='studio-choice-chips';for(const option of select.options){const b=document.createElement('button');b.type='button';b.textContent=option.textContent;b.dataset.dockChoice=option.value;b.setAttribute('aria-pressed',String(option.selected));chips.append(b);}select.after(chips);select.classList.add('studio-chip-select');}
+ }
+ mark(panel.querySelector('.browse-venues'),'Set');mark(panel.querySelector('.studio-pet-toggle'),'Set');mark(panel.querySelector('.studio-pet-settings'),'Set');
+ mark(panel.querySelector('[data-studio-panel=expression]'),'Face');mark(panel.querySelector('[data-studio-panel=motion]'),'Pose');mark(panel.querySelector('.manual-pose'),'Pose');mark(panel.querySelector('[data-studio-panel=finish]'),'FX');
+}
+main.addEventListener('click',event=>{
+ const tab=event.target.closest('[data-dock-tab]');if(tab){studioDockCategory=tab.dataset.dockTab;const panel=tab.closest('.shoot-panel');panel.dataset.dockCategory=studioDockCategory;for(const b of panel.querySelectorAll('[data-dock-tab]'))b.setAttribute('aria-pressed',String(b===tab));return;}
+ const choice=event.target.closest('[data-dock-choice]');if(choice){const choices=choice.parentElement,select=choices.previousElementSibling;select.value=choice.dataset.dockChoice;select.dispatchEvent(new Event('change',{bubbles:true}));for(const b of choices.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===choice));}
+});
 const photoFilterPreview = { Original:'#f1d9e8', Gloss:'#ffaabd', Dream:'#dbc3ff', Editorial:'#8eb9d3', Sunset:'#eaae81', Noir:'#69636d', Vintage:'#d5b39a' };
 
 function updateStage() {

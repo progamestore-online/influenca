@@ -25,14 +25,14 @@ test('explicit community thumbnails are bounded, revocable and compatible with o
 });
 import {captureCommunityThumbnail} from '../public/community-thumbnail.js';
 
-test('mobile share capture renders the first carousel photo and encodes a bounded JPEG',async()=>{
+test('mobile share capture renders the first carousel photo and encodes a bounded PNG',async()=>{
  const original=globalThis.document;const canvases=[];let rendered;
- globalThis.document={createElement:()=>{const canvas={getContext:()=>({drawImage:(...args)=>{canvas.copy=args;}}),toBlob:(done,type,quality)=>{canvas.encoding=[type,quality];done(new Blob([new Uint8Array([255,216,255,217])],{type}));}};canvases.push(canvas);return canvas;}};
+ globalThis.document={createElement:()=>{const canvas={getContext:()=>({drawImage:(...args)=>{canvas.copy=args;}}),toBlob:(done,type,quality)=>{canvas.encoding=[type,quality];done(new Blob([png],{type}));}};canvases.push(canvas);return canvas;}};
  try{
   const first={look:{id:'first'},shot:{id:1}},second={look:{id:'second'},shot:{id:2}};
   const draft={look:second.look,shot:second.shot,photos:[first,second],petProfile:{}};
   const result=await captureCommunityThumbnail(draft,(...args)=>{rendered=args;return true;},()=>({filter:'first'}));
   assert.equal(rendered[1],first.look);assert.equal(rendered[3],first.shot);assert.deepEqual(rendered[4],{filter:'first'});
-  assert.equal(canvases[1].width,103);assert.equal(canvases[1].height,128);assert.deepEqual(canvases[1].encoding,['image/jpeg',0.7]);assert.equal(result,'/9j/2Q==');
+  assert.equal(canvases[1].width,103);assert.equal(canvases[1].height,128);assert.deepEqual(canvases[1].encoding,['image/png',undefined]);assert.equal(result,png.toString('base64'));
  }finally{globalThis.document=original;}
 });
