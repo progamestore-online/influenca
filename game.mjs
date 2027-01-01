@@ -271,7 +271,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       .map(c=>({id:c.id,...publicIdentity(c,c.author),text:c.text})).reverse();
   }
 
-  function postPage(player, page, target, cursor, {exact=false,omit,excluded=[],watermark,limit=postsPageSize}={}) {
+  function postPage(player, page, target, cursor, {exact=false,omit,excluded=[],watermark,rowWatermark,limit=postsPageSize}={}) {
     const filter = exact ? 'p.id = viewer.target' : Object.hasOwn(postFilters,page) ? postFilters[page] : postFilters.following;
     const rows = db.prepare(`
       WITH viewer AS (SELECT ? AS id, ? AS target)
@@ -285,9 +285,10 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       ${cursor ? 'AND (p.created, p.id) < (?, ?)' : ''}
       ${omit ? 'AND p.id <> ?' : ''}
       ${watermark===undefined ? '' : 'AND p.created <= ?'}
+      ${rowWatermark===undefined ? '' : 'AND p.rowid <= ?'}
       ${excluded.length ? 'AND p.id NOT IN ('+excluded.map(()=>'?').join(',')+')' : ''}
       ORDER BY p.created DESC, p.id DESC LIMIT ?
-    `).all(player, target ?? player, ...(cursor ?? []), ...(omit?[omit]:[]), ...(watermark===undefined?[]:[watermark]), ...excluded, limit+1);
+    `).all(player, target ?? player, ...(cursor ?? []), ...(omit?[omit]:[]), ...(watermark===undefined?[]:[watermark]), ...(rowWatermark===undefined?[]:[rowWatermark]), ...excluded, limit+1);
     const hasMore = rows.length > limit;
     if (hasMore) rows.pop();
     const last = rows.at(-1);
@@ -311,12 +312,13 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
 
   function feedDiscovery(player,watermark){
     const entries=db.prepare(`SELECT p.id,p.author,p.created,
-      (SELECT COUNT(*) FROM reactions r WHERE r.post=p.id AND r.kind IN ('like','save')) AS engagement
+      (SELECT COUNT(*) FROM reactions r WHERE r.post=p.id AND r.kind IN ('like','save')) AS engagement,
+      (SELECT COUNT(*) FROM posts recent WHERE recent.author=p.author AND recent.created BETWEEN ? AND ? AND (recent.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes r WHERE r.post=recent.id))) AS activity
       FROM posts p
       WHERE p.author<>? AND NOT EXISTS(SELECT 1 FROM follows WHERE player=? AND target=p.author)
       AND p.created BETWEEN ? AND ? AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id))
-      ORDER BY p.created DESC,p.id DESC LIMIT 400`).all(player,player,watermark-discoveryWindow,watermark);
-    entries.sort((a,b)=>b.engagement-a.engagement||b.created-a.created||(a.id<b.id?1:-1));
+      ORDER BY p.created DESC,p.id DESC LIMIT 400`).all(watermark-discoveryWindow,watermark,player,player,watermark-discoveryWindow,watermark);
+    entries.sort((a,b)=>b.activity-a.activity||b.engagement-a.engagement||b.created-a.created||(a.id<b.id?1:-1));
     const authors=new Set(),posts=[];
     for(const {id,author} of entries){
       if(authors.has(author))continue;
@@ -327,8 +329,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     const brands=new Set(),items=[];
     for(const row of db.prepare(`SELECT i.id,i.brand FROM brand_items i
       JOIN fashion_brands b ON b.id=i.brand
-      WHERE i.retired=0 AND b.owner<>? AND i.created BETWEEN ? AND ?
-      ORDER BY i.created DESC,i.id DESC LIMIT 100`).all(player,watermark-discoveryWindow,watermark)){
+      WHERE i.retired=0 AND i.created BETWEEN ? AND ? AND NOT EXISTS(SELECT 1 FROM collected_brand_items c WHERE c.player=? AND c.item=i.id)
+      ORDER BY i.created DESC,i.id DESC LIMIT 100`).all(watermark-discoveryWindow,watermark,player)){
       if(brands.has(row.brand))continue;
       brands.add(row.brand);items.push(row.id);
       if(items.length===discoveryPoolSize)break;
@@ -336,8 +338,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
 
     const discovery=[];
     for(let i=0;i<Math.max(posts.length,items.length);i++){
-      if(posts[i])discovery.push(['post',posts[i]]);
       if(items[i])discovery.push(['brand',items[i]]);
+      if(posts[i])discovery.push(['post',posts[i]]);
     }
     return discovery;
   }
@@ -348,29 +350,29 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     let decoded;
     try{decoded=JSON.parse(Buffer.from(after,'base64url').toString('utf8'));}
     catch{fail(400,'Invalid feed cursor.');}
-    const {watermark,anchor,discovery,offset}=decoded??{};
-    if(!Number.isSafeInteger(watermark)||!(anchor===null||Array.isArray(anchor)&&anchor.length===2&&
+    const {watermark,rowWatermark,anchor,discovery,offset}=decoded??{};
+    if(!Number.isSafeInteger(watermark)||!Number.isSafeInteger(rowWatermark)||rowWatermark<0||!(anchor===null||Array.isArray(anchor)&&anchor.length===2&&
        Number.isSafeInteger(anchor[0])&&validId(anchor[1]))||!Array.isArray(discovery)||discovery.length>discoveryPoolSize*2||
        !discovery.every(entry=>Array.isArray(entry)&&entry.length===2&&['brand','post'].includes(entry[0])&&validId(entry[1]))||
        new Set(discovery.map(entry=>entry.join(':'))).size!==discovery.length||
        !Number.isInteger(offset)||offset<0||offset>discovery.length)fail(400,'Invalid feed cursor.');
-    return {watermark,anchor,discovery,offset};
+    return {watermark,rowWatermark,anchor,discovery,offset};
   }
 
   function feedBrandItem(player,id){
     const item=db.prepare(`SELECT i.*,b.first,b.last,
       EXISTS(SELECT 1 FROM collected_brand_items c WHERE c.item=i.id AND c.player=?) AS collected
-      FROM brand_items i JOIN fashion_brands b ON b.id=i.brand WHERE i.id=? AND i.retired=0`).get(player,id);
+      FROM brand_items i JOIN fashion_brands b ON b.id=i.brand WHERE i.id=? AND i.retired=0 AND NOT EXISTS(SELECT 1 FROM collected_brand_items c WHERE c.item=i.id AND c.player=?)`).get(player,id,player);
     return item?{id:'release:'+id,kind:'brand',brandName:brandName(item.first,item.last),
       item:{...publicItem(item),collected:Boolean(item.collected)}}:null;
   }
 
   function homeFeed(player,after){
     const watermark=now();
-    const cursor=after?decodeFeedCursor(after):{watermark,anchor:null,discovery:feedDiscovery(player,watermark),offset:0};
+    const cursor=after?decodeFeedCursor(after):{watermark,rowWatermark:db.prepare('SELECT COALESCE(MAX(rowid),0) AS n FROM posts').get().n,anchor:null,discovery:feedDiscovery(player,watermark),offset:0};
     const limit=20,discoveryLimit=8;
     const excluded=cursor.discovery.filter(([kind])=>kind==='post').map(([,id])=>id);
-    const primary=postPage(player,'following',null,cursor.anchor,{limit,watermark:cursor.watermark,excluded});
+    const primary=postPage(player,'following',null,cursor.anchor,{limit,watermark:cursor.watermark,rowWatermark:cursor.rowWatermark,excluded});
     const posts=[];
     let primaryIndex=0,discoveryCount=0;
     while(posts.length<limit){
