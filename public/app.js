@@ -88,6 +88,7 @@ const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
 const lookLabels = { bodyStyle:'Body style',proportionStyle:'Proportions',faceModel:'Face model',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',lowerLashStyle:'Lower lash style',lowerLashColor:'Lower lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',eyeShadow:'Eyeshadow',eyeLiner:'Eyeliner style',eyeLinerColor:'Eyeliner color',lowerLiner:'Lower liner',lowerLinerColor:'Lower liner color',lipFinish:'Lip finish',lipLiner:'Lip outline',lipLinerColor:'Lip outline color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails',nailColor:'Nail color',nailShape:'Nail shape',nailFinish:'Nail finish', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint',earringColor:'Earring color',necklaceColor:'Necklace color', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
 let page = 'home';
 let profileId;
+let profileReturnPage;
 let state;
 let search = '';
 const poseLabels={leftArm:'Left arm',rightArm:'Right arm',leftElbow:'Left elbow',rightElbow:'Right elbow',leftLeg:'Left leg',rightLeg:'Right leg',leftKnee:'Left knee',rightKnee:'Right knee',headTilt:'Head tilt',headTurn:'Head turn',waist:'Waist',leftArmForward:'Left arm forward',rightArmForward:'Right arm forward',leftElbowBend:'Left elbow bend',rightElbowBend:'Right elbow bend',leftWrist:'Left wrist',rightWrist:'Right wrist',leftLegForward:'Left leg forward',rightLegForward:'Right leg forward',headNod:'Head nod',waistTurn:'Waist turn',waistLean:'Waist lean'};
@@ -232,6 +233,7 @@ window.addEventListener('offline',()=>{outfitsOnline=false;outfitLoadError=false
 async function navigate(target, profile) {
   if (recording) return;
   if(page==='outfits'&&target!=='outfits'&&wardrobeDraft){if(!confirm('Discard your unsaved outfit draft?'))return;wardrobeDraft=undefined;}
+  profileReturnPage=undefined;
   if(target!==page){tryItem=undefined;draftShop=false;shopThumbs.stop();}
   if(target==='studio'){includePet=false;petCapture={...defaultPetCapture};}
   if(target!=='profile'){profileEditing=false;tryItem=undefined;profileTurn=0;profileResize?.disconnect();profileMcpInfo=null;}
@@ -1200,7 +1202,7 @@ document.addEventListener('click', async event => {
       case 'reset-zoom': if(editorActive()){profileZoom=1;profilePan={x:0,y:0};drawProfileAvatar();}break;
       case 'studio-edit-character': if(page==='studio'){await navigate('profile');if(profileOwn()){profileEditing=true;renderProfile();}}break;
       case 'profile-open': if(profileOwn()){profileEditing=true;profileControlsVisible=true;renderProfile();}break;
-      case 'profile-done': if(editorActive()){profileEditing=false;profileEdits.clearPreview();tryItem=undefined;renderProfile();window.scrollTo(0,0);}break;
+      case 'profile-done': if(editorActive()){const returnPage=profileReturnPage;profileReturnPage=undefined;profileEditing=false;profileEdits.clearPreview();tryItem=undefined;if(returnPage)await navigate(returnPage);else{renderProfile();window.scrollTo(0,0);}}break;
       case 'profile-toggle-controls': if(editorActive()){profileControlsVisible=!profileControlsVisible;renderProfile();}break;
       case 'mcp-panel': if(editorActive()){profileMcpInfo=await api('character-connect');showMcpPanel();}break;
       case 'mcp-code': if(editorActive()){pairingCode=await write('character-connect',{action:'pair-code'});showMcpPanel();}break;
@@ -1259,7 +1261,7 @@ document.addEventListener('click', async event => {
       case 'wizard-clear-poses': if(draft?.wizard){delete draft.shot.sequence;if(draft.shot.motion===5)draft.shot.motion=1;renderOutfitWizard();}break;
       case 'wizard-filter': if(draft?.wizard&&photoFilters.includes(id)){draft.style.filter=id;renderOutfitWizard();}break;
       case 'wizard-reset': if(draft?.wizard){draft.style.filter='Original';draft.style.grade={version:2,...defaultGrade};renderOutfitWizard();}break;
-      case 'wardrobe-shop': await navigate('profile');if(profileOwn()){profileEditing=true;renderProfile();await selectEditorGroup('Shop');}break;
+      case 'wardrobe-shop': await navigate('profile');if(profileOwn()){profileReturnPage='outfits';profileEditing=true;renderProfile();await selectEditorGroup('Shop');}break;
       case 'create-wardrobe-draft': wardrobeDraft={owner:state.me.id,name:'My look',look:{...look},revision:0,tags:catalog().worn.filter(item=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===item.id)).map(({id,slot})=>({id,slot}))};wardrobeCategory='Outfit';wardrobeZoom=1;renderOutfits();break;
       case 'edit-wardrobe-draft': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;const fashion=new Set([...Object.values(designSlots).flat(),'accessory','phone','extra','headwear']);const next={...look};for(const key of fashion)if(Object.hasOwn(next,key))next[key]=item.look[key]??defaultLook[key];wardrobeDraft={owner:state.me.id,id:item.id,name:item.name,look:next,revision:item.revision,tags:(item.preview?.tags??[]).map(tag=>({...tag}))};retainDraftTags();wardrobeZoom=1;renderOutfits();break;}
       case 'wardrobe-zoom-in': wardrobeZoom=Math.min(2.6,wardrobeZoom+.2);drawWardrobeDraft();break;

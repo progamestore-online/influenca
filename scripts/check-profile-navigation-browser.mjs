@@ -25,8 +25,8 @@ try{
  const waitFor=async expression=>{for(let i=0;i<120;i++){if(await evaluate(expression))return;await pause(100);}throw new Error(`Timed out: ${expression}`);};
  const tap=async selector=>{const p=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
  await send('Runtime.enable');await send('Page.enable');
- for(const width of [320,390]){
-  await send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});
+ for(const width of [320,390,1280]){
+  await send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<1280});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
   await send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/`});
   await waitFor("Boolean(document.querySelector('nav button[data-id=profile]'))");
@@ -45,9 +45,15 @@ try{
   await send('Page.reload');await waitFor("Boolean(document.querySelector('nav button[data-id=profile]'))");
   await tap('nav button[data-id=profile]');await waitFor("Boolean(document.querySelector('[data-action=profile-open]'))");
   await tap('nav button[data-id=explore]');await waitFor("Boolean(document.querySelector('[data-action=discover-tab][data-id=Creators]'))");await tap('[data-action=discover-tab][data-id=Creators]');await waitFor("Boolean(document.querySelector('main [data-action=person]'))");
+  if(!await evaluate("document.querySelector('[data-action=discover-tab][data-id=Creators]').getAttribute('aria-pressed')==='true' && document.querySelector('nav [data-id=explore]').getAttribute('aria-current')==='page'"))throw Error('Discover selection is incorrect');
   await tap('main [data-action=person]');await waitFor("Boolean(document.querySelector('.profile-card'))");
   if(await evaluate("!!document.querySelector('[data-action=profile-open]') || !document.querySelector('.profile-card [data-action=follow]')"))throw Error('Other profile is not read-only');
-  console.log(`Profile mobile journey passed at ${width}px`);
+  await tap('nav button[data-id=outfits]');await waitFor("Boolean(document.querySelector('[data-action=wardrobe-shop]'))");
+  await tap('[data-action=wardrobe-view][data-id="My items"]');
+  await tap('[data-action=wardrobe-shop]');await waitFor("Boolean(document.querySelector('[data-action=profile-done]'))");
+  await tap('[data-action=profile-done]');await waitFor("Boolean(document.querySelector('[data-action=wardrobe-shop]'))");
+  if(!await evaluate("document.querySelector('[data-action=wardrobe-view][data-id=\"My items\"]').getAttribute('aria-pressed')==='true' && document.querySelector('nav [data-id=outfits]').getAttribute('aria-current')==='page'"))throw Error('Wardrobe return or selection is incorrect');
+  console.log(`Profile and Wardrobe journey passed at ${width}px`);
  }
  if(errors.length)throw Error(`Browser exceptions: ${errors.join(', ')}`);
 }finally{if(ws)ws.close();child.kill();server.close();await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});}

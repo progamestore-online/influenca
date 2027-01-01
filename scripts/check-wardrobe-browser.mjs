@@ -26,8 +26,8 @@ try{
  const tap=async selector=>{const p=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
  await send('Runtime.enable');await send('Page.enable');
  await send('Network.enable');
- for(const width of [320,390]){
-  await send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:true});
+ for(const width of [320,390,1280]){
+  await send('Emulation.setDeviceMetricsOverride',{width,height:844,deviceScaleFactor:1,mobile:width<1280});
   await send('Emulation.setTouchEmulationEnabled',{enabled:true,maxTouchPoints:1});
   await send('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/`});
   await waitFor("Boolean(document.querySelector('nav button[data-id=outfits]'))");
@@ -110,7 +110,7 @@ try{
   const metrics=await evaluate("(()=>({scrollWidth:document.documentElement.scrollWidth,width:innerWidth,buttons:[...document.querySelectorAll('dialog button')].filter(e=>{const r=e.getBoundingClientRect();return r.height<44||r.width<44}).map(e=>e.textContent.trim())}))()");
   if(metrics.scrollWidth>metrics.width)throw new Error(`Horizontal overflow at ${width}: ${JSON.stringify(metrics)}`);
   if(metrics.buttons.length)throw new Error(`Small dialog buttons at ${width}: ${JSON.stringify(metrics.buttons)}`);
-  await tap('form[data-submit=publish] button[type=submit]');
+  await tap('button[form=wizard-publish][value=post]');
   await waitFor("!document.querySelector('dialog').open");
   const result=await evaluate(`Promise.all([fetch('/api/state').then(r=>r.json()),fetch('/api/outfits').then(r=>r.json())]).then(([s,o])=>({look:JSON.stringify(s.me.look),posted:s.posts.some(p=>p.author===s.me.id&&JSON.stringify(p.recipe?.look)===JSON.stringify(o.outfits.find(item=>item.id===${JSON.stringify(firstId)}).look))}))`);
   if(initialLook!==result.look)throw new Error('Posting changed the active look');
@@ -134,7 +134,7 @@ try{
   await evaluate("(()=>{const e=document.querySelector('[data-wizard-pet-position]');e.value='feet';e.dispatchEvent(new Event('change',{bubbles:true}))})()");
   await tap('[data-action=wizard-next]');
   await waitFor("Boolean(document.querySelector('form[data-submit=publish]'))");
-  await tap('form[data-submit=publish] button[type=submit]');
+  await tap('button[form=wizard-publish][value=post]');
   await waitFor("!document.querySelector('dialog').open");
   const clip=await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>s.posts.some(p=>p.author===s.me.id&&p.recipe?.kind==='clip'&&p.recipe.shot.motion===2&&p.recipe.style.petCapture?.position==='feet'))");
   if(!clip)throw new Error('Clip motion or pet placement was not saved');
@@ -179,7 +179,7 @@ try{
   await waitFor("Boolean(document.querySelector('[data-wizard-grade=intensity]'))");
   await tap('[data-action=wizard-next]');
   await waitFor("Boolean(document.querySelector('form[data-submit=publish]'))");
-  await tap('form[data-submit=publish] button[type=submit]');
+  await tap('button[form=wizard-publish][value=post]');
   await waitFor("!document.querySelector('dialog').open");
   const afterStudio=await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>JSON.stringify(s.me.look))");
   if(afterStudio!==initialLook)throw new Error('Studio outfit post changed the active look');
@@ -192,7 +192,7 @@ try{
   await waitFor("Boolean(document.querySelector('[data-wizard-grade=intensity]'))");
   await tap('[data-action=wizard-next]');
   await waitFor("Boolean(document.querySelector('form[data-submit=publish]'))");
-  await tap('form[data-submit=publish] button[type=submit]');
+  await tap('button[form=wizard-publish][value=post]');
   await waitFor("!document.querySelector('dialog').open");
   await tap('nav button[data-id=outfits]');
   await waitFor(`Boolean(document.querySelector('[data-action=wear-outfit][data-id="${firstId}"]'))`);
