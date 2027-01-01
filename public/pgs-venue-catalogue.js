@@ -9,7 +9,7 @@ export const pgsVenueCatalogueConfig=Object.freeze({
  * Placeholder only: even an explicit opt-in cannot activate a transport before
  * the verified contract, validation and privacy requirements are implemented.
  * @param {{enabled?: boolean}} [options]
- * @returns {import('./pgs-venue-catalogue.js').PgsVenueCatalogueResult}
+ * @returns {import('../types/pgs-venue-catalogue.js').PgsVenueCatalogueResult}
  */
 export function getPgsVenueCatalogue({enabled=false}={}){
  void enabled;
