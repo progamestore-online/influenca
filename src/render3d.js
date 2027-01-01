@@ -770,6 +770,19 @@ export function drawPhoto(canvas,input,time=0,shot=defaultShot,style={}){
  }
 }
 
+// All filter swatches use the same pose, lighting, and ungraded pixels.
+export function drawFilterPreviews(previews,look,shot,style){
+ const first=previews[0]?.canvas;
+ if(!first)return;
+ const source=document.createElement('canvas');
+ source.width=first.width;source.height=first.height;
+ drawPhoto(source,look,0,shot,{...style,filter:'Original',effect:'None',grade:undefined});
+ for(const {canvas,filter} of previews){
+  composite(canvas,source,{...style,filter});
+  canvas.dataset.renderFinish=source.dataset.renderFinish;
+ }
+}
+
 // Render the real wearable meshes, isolated from the mannequin and set.
 export function drawBrandProduct(canvas,slot,input){
  if(!canvas)return false;

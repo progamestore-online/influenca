@@ -1,5 +1,5 @@
 import {editorModes, editorControls} from './editor-groups.js';
-import {createFrameBudget} from './frame-budget.js';
+import {createFrameBudget,createFrameQueue} from './frame-budget.js';
 import { draw as drawFlat, clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, fashionPoses, clampPose, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
 import {briefBadges, briefCameraSetup, matchedBriefCriteria, scoreBrief} from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
@@ -468,36 +468,78 @@ function postCard(post) {
 }
 
 let recipeObserver,recipePlayback=0;
+const recipeThumbnails=new Map(),visibleRecipes=new Set();
+const recipeFrames=createFrameQueue(canvas=>{
+  visibleRecipes.delete(canvas);
+  recipeObserver?.unobserve(canvas);
+  if(canvas.isConnected)showRecipe(canvas);
+});
+function stopRecipePreview(canvas){
+  recipeObserver?.unobserve(canvas);
+  visibleRecipes.delete(canvas);
+  recipeFrames.remove(canvas);
+}
 function showRecipe(canvas,time=0) {
   const post=state.posts.find(p=>p.id===canvas.dataset.recipe);
   if(!post?.recipe)return;
-  const recipe=post.recipe.photos?.[Number(canvas.dataset.page)||0]??post.recipe;
+  const index=Number(canvas.dataset.page)||0;
+  const recipe=post.recipe.photos?.[index]??post.recipe;
   const {look,shot,style}=recipe;
-  drawPhoto(canvas,storedPhotoLook(look),time,shot,style);
+  const key=JSON.stringify([post.id,index,canvas.width,canvas.height]);
+  const cached=time===0&&recipeThumbnails.get(key);
+  if(cached){
+    canvas.getContext('2d').drawImage(cached,0,0);
+    canvas.dataset.renderFinish=cached.dataset.renderFinish;
+    recipeThumbnails.delete(key);
+    recipeThumbnails.set(key,cached);
+    return;
+  }
+  if(drawPhoto(canvas,storedPhotoLook(look),time,shot,style)&&time===0){
+    const copy=document.createElement('canvas');
+    copy.width=canvas.width;copy.height=canvas.height;
+    copy.getContext('2d').drawImage(canvas,0,0);
+    copy.dataset.renderFinish=canvas.dataset.renderFinish;
+    recipeThumbnails.set(key,copy);
+    if(recipeThumbnails.size>8)recipeThumbnails.delete(recipeThumbnails.keys().next().value);
+  }
 }
-function setCarouselPage(id,index){const post=state.posts.find(p=>p.id===id),card=main.querySelector('[data-post="'+CSS.escape(id)+'"]'),canvas=card?.querySelector('canvas[data-recipe]'),count=post?.recipe?.photos?.length;if(!canvas||!count)return;const page=Math.max(0,Math.min(count-1,index));canvas.dataset.page=page;showRecipe(canvas);for(const button of card.querySelectorAll('[data-action="carousel-page"]')){const selected=Number(button.dataset.page)===page;button.setAttribute('aria-pressed',String(selected));}canvas.setAttribute('aria-label',`Fashion photo ${page+1} of ${count}`);}
+function setCarouselPage(id,index){const post=state.posts.find(p=>p.id===id),card=main.querySelector('[data-post="'+CSS.escape(id)+'"]'),canvas=card?.querySelector('canvas[data-recipe]'),count=post?.recipe?.photos?.length;if(!canvas||!count)return;const page=Math.max(0,Math.min(count-1,index));canvas.dataset.page=page;stopRecipePreview(canvas);showRecipe(canvas);for(const button of card.querySelectorAll('[data-action="carousel-page"]')){const selected=Number(button.dataset.page)===page;button.setAttribute('aria-pressed',String(selected));}canvas.setAttribute('aria-label',`Fashion photo ${page+1} of ${count}`);}
 let carouselTouch;
 main.addEventListener('touchstart',event=>{const canvas=event.target.closest('canvas[data-recipe]');if(canvas&&event.touches.length===1)carouselTouch={canvas,x:event.touches[0].clientX,y:event.touches[0].clientY};},{passive:true});
 main.addEventListener('touchend',event=>{if(!carouselTouch||!event.changedTouches.length)return;const {canvas,x,y}=carouselTouch;carouselTouch=undefined;const dx=event.changedTouches[0].clientX-x,dy=event.changedTouches[0].clientY-y;if(Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy))setCarouselPage(canvas.dataset.recipe,(Number(canvas.dataset.page)||0)+(dx<0?1:-1));},{passive:true});
 function observeRecipe(canvas) {
   if (recipeObserver) recipeObserver.observe(canvas);
-  else showRecipe(canvas);
+  else enqueueRecipe(canvas);
+}
+function enqueueRecipe(canvas){
+  visibleRecipes.add(canvas);
+  if(rendererModule||rendererUnavailable)recipeFrames.add(canvas);
+  else void loadRenderer().then(()=>{if(visibleRecipes.has(canvas))recipeFrames.add(canvas);});
 }
 function paintRecipes() {
   recipePlayback++;recipeObserver?.disconnect();
-  recipeObserver = typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
-    for(const entry of entries)if(entry.isIntersecting){showRecipe(entry.target);recipeObserver.unobserve(entry.target);}
+  recipeFrames.clear();visibleRecipes.clear();
+  const observer = typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+    if(recipeObserver!==observer)return;
+    for(const {target,isIntersecting} of entries){
+      if(isIntersecting)enqueueRecipe(target);
+      else{visibleRecipes.delete(target);recipeFrames.remove(target);}
+    }
   }, {rootMargin:'160px'}):null;
+  recipeObserver=observer;
   for(const canvas of main.querySelectorAll('canvas[data-recipe]')) observeRecipe(canvas);
 }
 async function playRecipe(id) {
   const canvas=main.querySelector('canvas[data-recipe="'+CSS.escape(id)+'"]');
   if(!canvas)return;
+  stopRecipePreview(canvas);
   const playback=++recipePlayback,start=performance.now();
+  const shouldDraw=createFrameBudget();
   for(let time=0;time<2.6 && canvas.isConnected && playback===recipePlayback;) {
-    time=await new Promise(resolve=>requestAnimationFrame(now=>resolve((now-start)/1000)));
+    const now=await new Promise(requestAnimationFrame);
+    time=(now-start)/1000;
     if(playback!==recipePlayback||!canvas.isConnected)return;
-    showRecipe(canvas,time);
+    if(shouldDraw(now))showRecipe(canvas,time);
   }
   if(canvas.isConnected && playback===recipePlayback) showRecipe(canvas,0);
 }
@@ -1114,7 +1156,14 @@ function renderOutfitWizard(){
   const current=draft,canvas=dialog.querySelector('#wizard-preview'),start=performance.now(),shouldDraw=createFrameBudget();
   const frame=now=>{if(draft!==current||!canvas?.isConnected)return;if(!document.hidden&&shouldDraw(now)){const style={...current.style};delete style.grade;const elapsed=current.shot.motion===5&&current.shot.loop===false?Math.min(now-start,2600):(now-start)%2600;drawPhoto(canvas,current.look,elapsed/1000,current.shot,style);}requestAnimationFrame(frame);};requestAnimationFrame(frame);
  }
- if(stage==='Edit'&&outfitWizardTab==='Filter')for(const canvas of dialog.querySelectorAll('[data-wizard-thumb]')){const style={...draft.style,filter:photoFilters[Number(canvas.dataset.wizardThumb)]};drawPhoto(canvas,draft.look,0,draft.shot,style);}
+ if(stage==='Edit'&&outfitWizardTab==='Filter'){
+  const previews=Array.from(dialog.querySelectorAll('[data-wizard-thumb]'),canvas=>({canvas,filter:photoFilters[Number(canvas.dataset.wizardThumb)]}));
+  void loadRenderer().then(()=>requestAnimationFrame(()=>{
+   if(!dialog.open||!previews[0]?.canvas.isConnected||!draft?.wizard)return;
+   if(rendererModule)rendererModule.drawFilterPreviews(previews,draft.look,draft.shot,draft.style);
+   else for(const {canvas,filter} of previews)drawPhoto(canvas,draft.look,0,draft.shot,{...draft.style,filter});
+  }));
+ }
 }
 function drawWizardPreview(before=false){if(!draft?.wizard)return;const canvas=dialog.querySelector('#wizard-preview');if(canvas){const style=before?{...draft.style,filter:'Original',grade:{version:2,...defaultGrade}}:{...draft.style};if(draft.kind==='clip')delete style.grade;drawPhoto(canvas,draft.look,0,draft.shot,style);}}
 dialog.addEventListener('click',event=>{if(event.target.closest('[data-action^="wizard-"]'))queueMicrotask(autosaveStudioDraft);});
@@ -1367,7 +1416,13 @@ document.addEventListener('click', async event => {
       case 'wizard-capture-pose': if(draft?.wizard&&draft.kind==='clip'){const index=Number(id),frames=draft.shot.sequence??[];if(!Number.isInteger(index)||index<0||index>2||index>frames.length){announce('Capture poses in order.');break;}frames[index]={...neutralPose(),...draft.shot.manual};draft.shot.sequence=frames;renderOutfitWizard();}break;
       case 'wizard-recall-pose': if(draft?.wizard&&draft.shot.sequence?.[Number(id)]){draft.shot.manual={...draft.shot.sequence[Number(id)]};renderOutfitWizard();}break;
       case 'wizard-clear-poses': if(draft?.wizard){delete draft.shot.sequence;if(draft.shot.motion===5)draft.shot.motion=1;renderOutfitWizard();}break;
-      case 'wizard-filter': if(draft?.wizard&&photoFilters.includes(id)){draft.style.filter=id;renderOutfitWizard();}break;
+      case 'wizard-filter':
+        if(draft?.wizard&&photoFilters.includes(id)){
+          draft.style.filter=id;
+          for(const filter of dialog.querySelectorAll('[data-action="wizard-filter"]'))filter.setAttribute('aria-pressed',String(filter.dataset.id===id));
+          drawWizardPreview();
+        }
+        break;
       case 'wizard-reset': if(draft?.wizard){draft.style.filter='Original';draft.style.grade={version:2,...defaultGrade};renderOutfitWizard();}break;
       case 'wardrobe-shop': if(page==='outfits'&&!wardrobeDraft){draftShop=true;tryItem=undefined;renderWardrobeDraft();}break;
       case 'create-wardrobe-draft': wardrobeDraft={owner:state.me.id,name:'My look',look:{...look},revision:0,tags:catalog().worn.filter(item=>wardrobeBrandItems().some(ownedItem=>ownedItem.id===item.id)).map(({id,slot})=>({id,slot}))};wardrobeCategory='Outfit';wardrobeZoom=1;renderOutfits();break;
