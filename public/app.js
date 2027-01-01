@@ -235,7 +235,7 @@ async function refresh() {
   const version = ++refreshVersion;
   const next = await api('state?' + params);
   if (version !== refreshVersion) return;
-  if(page==='home'){const feed=await api('feed');if(version!==refreshVersion)return;next.posts=feed.posts;next.nextPostCursor=feed.nextCursor;}
+  if(page==='home'){const feed=await api('feed');if(version!==refreshVersion)return;next.feedFollowing=feed.posts;next.trendingPosts=feed.trendingPosts;next.newBrandPosts=feed.newBrandPosts;next.posts=[...feed.posts,...feed.trendingPosts,...feed.newBrandPosts];next.nextPostCursor=feed.nextCursor;}
   state = next;
   if(page==='studio')petProfile=next.petProfile??{pet:null,revision:0};
   if(closetOwner&&closetOwner!==state.me.id){closetItems=[];closetLoaded=false;closetOwner=undefined;}
@@ -358,12 +358,13 @@ async function loadMorePosts(button) {
   button.setAttribute('aria-disabled','true');
   button.textContent = t('Loading posts…');
   try {
-    const next = page==='home' ? await api('feed?cursor='+encodeURIComponent(state.nextPostCursor)) : await api('posts?' + params);
+    const next = page==='home' ? await api('feed?after='+encodeURIComponent(state.nextPostCursor)) : await api('posts?' + params);
     if(page==='home')next.nextPostCursor=next.nextCursor;
     if (version !== refreshVersion || !button.isConnected) return;
     const seen = new Set(state.posts.map(post=>post.id));
     const added = next.posts.filter(post=>!seen.has(post.id));
     state.posts.push(...added);
+    if(page==='home')state.feedFollowing.push(...added);
     state.nextPostCursor = next.nextPostCursor;
     const batch = document.createElement('div');
     batch.innerHTML = added.map(postCard).join('');
@@ -397,7 +398,7 @@ function postCard(post) {
     : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="${post.recipe.style?.finish==='Magazine finish'?720:540}" height="${post.recipe.style?.finish==='Magazine finish'?896:672}" aria-label="${post.recipe.kind==='clip'?'Fashion clip':'Fashion photo'}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
     : '<p class="empty">Photo unavailable.</p>';
   return `<article class="post" data-post="${esc(post.id)}">
-    <div class="post-header">${post.suggested?'<span class="feed-attribution">Suggested</span>':''}<button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}</small></span></button>
+    <div class="post-header">${post.suggested?'<span class="feed-attribution">Suggested</span>':''}<button class="person" data-action="person" data-id="${esc(post.author)}">${page==='home'?'':avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}</small></span></button>
     ${post.brief_score !== null && post.brief_score !== undefined ? `<span class="score-chip">${post.brief_score}/100 · BRIEF</span>` : ''}${post.author === state.me.id ? `<button class="subtle" data-action="delete" data-id="${esc(post.id)}">Delete</button>` : ''}</div>
     <div class="post-media ${post.recipe?.photos?.length?'has-carousel':''}">${visual}${post.recipe?.photos?.length?`<div class="carousel-controls" aria-label="Photo navigation"><button data-action="carousel-previous" data-id="${esc(post.id)}" aria-label="${esc(t('Previous photo'))}">&lt;</button>${post.recipe.photos.map((_,index)=>`<button data-action="carousel-page" data-id="${esc(post.id)}" data-page="${index}" aria-label="${esc(t('Photo'))} ${index+1}" aria-pressed="${index===0}"><span aria-hidden="true"></span></button>`).join('')}<button data-action="carousel-next" data-id="${esc(post.id)}" aria-label="${esc(t('Next photo'))}">&gt;</button></div>`:''}</div>
     <div class="post-body">
@@ -480,7 +481,7 @@ function renderPage() {
     main.innerHTML = heading('YOUR COLLECTION', 'Saved posts') + (state.posts.map(postCard).join('') || '<p class="empty">Save a photo or clip from your feed to find it here.</p>') + postPager();
     return;
   }
-  main.innerHTML = `${state.posts.map(postCard).join('') || '<section class="empty"><p>Discover creators and their latest posts.</p><button class="primary" data-action="page" data-id="explore">Discover creators</button></section>'}${postPager()}`;
+  main.innerHTML = `<section aria-label="Following"><h2>Following</h2>${state.feedFollowing.map(postCard).join('') || '<p class="empty">Follow creators to see their posts here.</p>'}${postPager()}</section>${state.trendingPosts.length?`<section aria-label="Trending"><h2>Trending</h2>${state.trendingPosts.map(postCard).join('')}</section>`:''}${state.newBrandPosts.length?`<section aria-label="New brands"><h2>New brands</h2>${state.newBrandPosts.map(postCard).join('')}</section>`:''}`;
   productThumbs.start(main);
 
 }

@@ -172,6 +172,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
   db.exec('CREATE INDEX IF NOT EXISTS brand_items_catalog ON brand_items(brand,retired,created DESC,id DESC)');
   db.exec('CREATE INDEX IF NOT EXISTS posts_timeline ON posts(created DESC,id DESC)');
   db.exec('CREATE INDEX IF NOT EXISTS posts_by_author ON posts(author,created DESC,id DESC)');
+  db.exec('CREATE INDEX IF NOT EXISTS reactions_by_post_kind ON reactions(post,kind)');
+  db.exec('CREATE INDEX IF NOT EXISTS brands_by_created ON fashion_brands(created DESC,id DESC)');
   for (const [index, creator] of demoCreators.entries()) {
     const [id, handle, name, bio, location, caption, art, likes] = creator;
     db.prepare('INSERT OR IGNORE INTO profiles VALUES (?, ?, ?, ?, ?, 1)').run(id, handle, name, bio, JSON.stringify(defaultLook));
@@ -287,68 +289,48 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     };
   }
 
-  // A bounded snapshot of public IDs keeps later pages stable when new posts arrive.
-  // Every page rechecks visibility, follows and retirement before returning data.
-  function homeFeed(player, token) {
-    const pageSize=16, maxCards=80, timestamp=now(), freshness=30*86400000;
-    let entries, offset=0;
-    if(token){
-      if(token.length>16000||!/^[A-Za-z0-9_-]+$/.test(token))fail(400,'Invalid feed cursor.');
-      let decoded;try{decoded=JSON.parse(Buffer.from(token,'base64url').toString('utf8'));}catch{fail(400,'Invalid feed cursor.');}
-      if(!decoded||decoded.v!==1||!Number.isInteger(decoded.o)||decoded.o<0||!Array.isArray(decoded.e)||decoded.e.length>maxCards||decoded.o>decoded.e.length||decoded.e.some(e=>!Array.isArray(e)||e.length!==2||!['p','s','b'].includes(e[0])||typeof e[1]!=='string'||!e[1]||e[1].length>60))fail(400,'Invalid feed cursor.');
-      entries=decoded.e;offset=decoded.o;
-      if(new Set(entries.map(e=>e[0]==='b'?'b:'+e[1]:'p:'+e[1])).size!==entries.length)fail(400,'Invalid feed cursor.');
-    }else{
-      const candidateQuery=db.prepare(`SELECT p.id,p.author,p.created,
-        (p.author=? OR EXISTS(SELECT 1 FROM follows WHERE player=? AND target=p.author)) AS followed,
-        (SELECT COUNT(*) FROM reactions WHERE post=p.id AND kind='like') AS reactions,
-        (SELECT COUNT(*) FROM follows WHERE target=p.author) AS followers
-        FROM posts p JOIN profiles a ON a.id=p.author
-        WHERE (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id)) AND p.created<=?
-          AND (p.author=? OR EXISTS(SELECT 1 FROM follows WHERE player=? AND target=p.author))=?
-        ORDER BY p.created DESC,p.id DESC LIMIT 400`);
-      const candidates=[...candidateQuery.all(player,player,timestamp,player,player,1),...candidateQuery.all(player,player,timestamp,player,player,0)];
-      const own=candidates.filter(p=>p.followed);
-      // Freshness dominates; aggregate engagement provides a small bounded tie-break.
-      const suggested=candidates.filter(p=>!p.followed&&p.created>=timestamp-freshness).sort((a,b)=>
-        (b.created+Math.min(20,b.reactions+b.followers)*3600000)-(a.created+Math.min(20,a.reactions+a.followers)*3600000)||b.id.localeCompare(a.id));
-      const brands=db.prepare(`SELECT i.id,i.brand,i.created FROM brand_items i JOIN fashion_brands b ON b.id=i.brand
-        WHERE i.retired=0 AND i.created BETWEEN ? AND ? ORDER BY i.created DESC,i.id DESC LIMIT 80`).all(timestamp-freshness,timestamp);
-      const counts=new Map(),brandCounts=new Map(),recentAuthors=[];entries=[];let ordinary=0,primary=0;
-      const take=(list,key,map,cap)=>{let index=list.findIndex(x=>(map.get(x[key])??0)<cap);if(index<0)return null;const item=list.splice(index,1)[0];map.set(item[key],(map.get(item[key])??0)+1);return item;};
-      while(entries.length<maxCards&&(own.length||suggested.length||brands.length)){
-        if(ordinary>=7&&brands.length){const brand=take(brands,'brand',brandCounts,2);if(brand){entries.push(['b',brand.id]);ordinary=0;continue;}brands.length=0;}
-        const preferSuggested=primary>=3||!own.length;
-        let post=preferSuggested?take(suggested,'author',counts,3):take(own,'author',counts,3);
-        let kind=preferSuggested?'s':'p';
-        if(!post){post=preferSuggested?take(own,'author',counts,3):take(suggested,'author',counts,3);kind=preferSuggested?'p':'s';}
-        if(!post&&(own.length||suggested.length)){const source=own.length?own:suggested;kind=own.length?'p':'s';post=take(source,'author',counts,Infinity);}
-        if(!post){if(brands.length){const brand=take(brands,'brand',brandCounts,2);if(brand){entries.push(['b',brand.id]);continue;}}break;}
-        entries.push([kind,post.id]);recentAuthors.push(post.author);if(recentAuthors.length>8){const old=recentAuthors.shift();counts.set(old,counts.get(old)-1);}ordinary++;primary=kind==='p'?primary+1:0;
-      }
+  // Home paging uses a recency key, independent of the Profile and Saved cursors.
+  function homeFeed(player, after) {
+    const limit=20, timestamp=now(), freshness=30*86400000;
+    let anchor;
+    if(after){
+      if(typeof after!=='string'||after.length>60)fail(400,'Invalid feed cursor.');
+      anchor=db.prepare('SELECT created,id FROM posts WHERE id=? LIMIT 1').get(after);
+      if(!anchor)fail(400,'Invalid feed cursor.');
     }
-    const posts=[];
-    while(offset<entries.length&&posts.length<pageSize){
-      const [kind,id]=entries[offset++];
-      if(kind==='b'){
-        const row=db.prepare(`SELECT i.*,b.first,b.last FROM brand_items i JOIN fashion_brands b ON b.id=i.brand WHERE i.id=? AND i.retired=0 AND i.created BETWEEN ? AND ?`).get(id,timestamp-freshness,timestamp);
-        if(row){try{const item=publicItem(row);if(normalizeDesign(item.slot,item.design))posts.push({id:'brand:'+id,kind:'brand',item,brandName:brandName(row.first,row.last)});}catch{}}
-      }else{
-        const row=db.prepare(`SELECT p.id,p.author,p.caption,p.location,p.type,p.artwork,p.created,a.name,a.handle,a.npc,
-          (SELECT recipe FROM post_recipes WHERE post=p.id) AS recipe,(SELECT score FROM brief_entries WHERE post=p.id) AS brief_score,
-          p.base_likes+(SELECT COUNT(*) FROM reactions WHERE post=p.id AND kind='like') AS likes,
-          EXISTS(SELECT 1 FROM reactions WHERE post=p.id AND player=? AND kind='like') AS liked,
-          EXISTS(SELECT 1 FROM reactions WHERE post=p.id AND player=? AND kind='save') AS saved,
-          (p.author=? OR EXISTS(SELECT 1 FROM follows WHERE player=? AND target=p.author)) AS followed
-          FROM posts p JOIN profiles a ON a.id=p.author WHERE p.id=? AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id))`).get(player,player,player,player,id);
-        if(!row||(kind==='p'&&!row.followed)||(kind==='s'&&(row.followed||row.created<timestamp-freshness||row.created>timestamp)))continue;
-        const {npc,followed,...post}=row;
-        // User-authored captions are selected from the curated list.
-        if(!npc){if(!captionChoices.includes(post.caption))post.caption='';post.location='';}
-        posts.push({...post,...publicIdentity({...post,npc},post.author),recipe:post.recipe?JSON.parse(post.recipe):null,comments:postComments(id),suggested:kind==='s'});
-      }
-    }
-    return {posts,nextCursor:offset<entries.length?Buffer.from(JSON.stringify({v:1,o:offset,e:entries})).toString('base64url'):null};
+    const following=db.prepare(`SELECT p.id FROM posts p JOIN profiles a ON a.id=p.author
+      WHERE EXISTS(SELECT 1 FROM follows WHERE player=? AND target=p.author)
+      AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id))
+      ${anchor?'AND (p.created,p.id)<(?,?)':''} ORDER BY p.created DESC,p.id DESC LIMIT 21`)
+      .all(player,...(anchor?[anchor.created,anchor.id]:[]));
+    const hasMore=following.length>limit;if(hasMore)following.pop();
+    const details=db.prepare(`SELECT p.id,p.author,p.caption,p.location,p.type,p.artwork,p.created,a.name,a.handle,a.npc,
+      (SELECT recipe FROM post_recipes WHERE post=p.id) AS recipe,(SELECT score FROM brief_entries WHERE post=p.id) AS brief_score,
+      p.base_likes+(SELECT COUNT(*) FROM reactions WHERE post=p.id AND kind='like') AS likes,
+      EXISTS(SELECT 1 FROM reactions WHERE post=p.id AND player=? AND kind='like') AS liked,
+      EXISTS(SELECT 1 FROM reactions WHERE post=p.id AND player=? AND kind='save') AS saved
+      FROM posts p JOIN profiles a ON a.id=p.author WHERE p.id=?
+      AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id)) LIMIT 1`);
+    const postFor=(id,suggested=false)=>{const row=details.get(player,player,id);if(!row)return null;const {npc,...post}=row;
+      if(!npc){if(!captionChoices.includes(post.caption))post.caption='';post.location='';}
+      return {...post,...publicIdentity({...post,npc},post.author),recipe:post.recipe?JSON.parse(post.recipe):null,comments:postComments(id),suggested};};
+    const posts=following.map(row=>postFor(row.id)).filter(Boolean);
+    const candidates=db.prepare(`SELECT p.id,p.author,p.created,
+      (SELECT COUNT(*) FROM reactions r WHERE r.post=p.id AND r.kind IN ('like','save')) AS engagement
+      FROM posts p JOIN profiles a ON a.id=p.author
+      WHERE p.author<>? AND NOT EXISTS(SELECT 1 FROM follows WHERE player=? AND target=p.author)
+      AND p.created BETWEEN ? AND ? AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id))
+      ORDER BY p.created DESC,p.id DESC LIMIT 400`).all(player,player,timestamp-freshness,timestamp);
+    candidates.sort((a,b)=>b.engagement-a.engagement||b.created-a.created||b.id.localeCompare(a.id));
+    const trendingPosts=candidates.slice(0,5).map(row=>postFor(row.id,true)).filter(Boolean);
+    const excluded=new Set(trendingPosts.map(post=>post.id)),excludedAuthors=new Set(trendingPosts.map(post=>post.author));
+    const newBrandCandidates=db.prepare(`SELECT p.id,p.author,b.id AS brand FROM fashion_brands b JOIN posts p ON p.author=b.owner
+      WHERE p.author<>? AND NOT EXISTS(SELECT 1 FROM follows WHERE player=? AND target=p.author)
+      AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id))
+      ORDER BY b.created DESC,b.id DESC,p.created DESC,p.id DESC LIMIT 400`).all(player,player);
+    const brands=new Set(),newBrandPosts=[];
+    for(const row of newBrandCandidates){if(excluded.has(row.id)||excludedAuthors.has(row.author)||brands.has(row.brand))continue;const post=postFor(row.id,true);if(post){newBrandPosts.push(post);brands.add(row.brand);if(newBrandPosts.length===5)break;}}
+    return {posts,nextCursor:hasMore?following.at(-1).id:null,trendingPosts,newBrandPosts};
   }
 
   function snapshot(player, page, target, selectedVenue) {
@@ -573,7 +555,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       db.prepare('DELETE FROM outfit_library WHERE player=? AND id=?').run(player,id);
       return json(res,{ok:true});
     }
-    if (req.method === 'GET' && action === 'feed') return json(res,homeFeed(player,url.searchParams.get('cursor')));
+    if (req.method === 'GET' && action === 'feed') return json(res,homeFeed(player,url.searchParams.get('after')??url.searchParams.get('cursor')));
     if (req.method === 'GET' && action === 'posts') {
       const page = url.searchParams.get('page');
       if (!Object.hasOwn(postFilters,page)) fail(400,'Choose a post list.');
