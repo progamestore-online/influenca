@@ -359,7 +359,14 @@ async function wearClosetItem(id){
   let result;
   try{result=await attempt(initialLook,initialWorn);}
   catch(error){
-   if(error.status!==409)throw error;
+   if(error.status!==409){
+    if(error.status)throw error;
+    const latest=await sync();
+    const equipped=item.brand?catalog().worn.some(entry=>entry.slot===item.slot&&entry.id===id):
+      !catalog().worn.some(entry=>entry.slot===item.slot)&&itemKey(item.slot,look[item.slot])===id;
+    if(!latest?.owned||latest.missing||!equipped)throw new Error('Could not confirm whether Wear completed. Review the updated preview and try again.');
+    result={look:{...look},worn:catalog().worn};
+   } else {
    const latest=await sync();
    const fields=new Set([item.slot,...Object.keys(item.design??{}),...(designSlots[item.slot]??[])]);
    const slotChanged=[...fields].some(key=>initialLook[key]!==look[key])||
@@ -367,7 +374,8 @@ async function wearClosetItem(id){
    if(!latest?.owned||latest.missing)throw new Error('This item is no longer available in your wardrobe.');
    if(slotChanged)throw new Error('Your look has changed. Review the updated preview and tap Wear again.');
    try{result=await attempt({...look},catalog().worn);}
-   catch(retryError){if(retryError.status!==409)throw retryError;await sync();throw new Error('Your look changed again. Review the updated preview and tap Wear again.');}
+   catch(retryError){if(retryError.status!==409){await sync();throw new Error('Could not confirm whether Wear completed. Review the updated preview and try again.');}await sync();throw new Error('Your look changed again. Review the updated preview and tap Wear again.');}
+   }
   }
   applyLook(result.look);state.creations.worn=result.worn;
   if(dialog.open)dialog.close();
@@ -448,7 +456,9 @@ const sameLook=(a,b)=>!!a&&!!b&&Object.keys(defaultLook).every(k=>a[k]===b[k]);
 let shot = { ...defaultShot,manual:neutralPose(),turn:0 };
 let photoStyle = { filter: 'Original', effect: 'None', light: 'Editorial' };
 let shootBrief = false;
-let refreshVersion = 0;
+let refreshVersion = 0, mutationEpoch = 0, pendingWrites=0;
+let feedRequest, feedPageRequest, feedVersion=0, feedUpdated=0, pendingFeed=null;
+let writesSettled=[];
 let lookWriting = false;
 let look;
 let draft;
@@ -476,7 +486,10 @@ async function api(path, options) {
 
 async function write(action,data) {
   if(action==='look'&&editorActive()){profileWriteEpoch++;if(profileMcpInfo?.linked)data={...data,expected_character_revision:profileMcpInfo.revision};}
-  const result=await api(action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+  mutationEpoch++; pendingWrites++;
+  if(page==='home'){feedVersion++;feedRequest?.abort();feedPageRequest?.abort();pendingFeed=null;main.querySelector('[data-action=feed-new]')?.remove();}
+  let result;
+  try { result=await api(action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}); } finally { mutationEpoch++; pendingWrites--; if(!pendingWrites){for(const resolve of writesSettled)resolve();writesSettled=[];} }
   if(action==='look'&&editorActive()&&Number.isInteger(result.revision)&&profileMcpInfo?.linked)profileMcpInfo.revision=result.revision;
   return result;
 }
@@ -492,13 +505,16 @@ async function refresh() {
   const params = new URLSearchParams({ page });
   if (profileId!==undefined) params.set('profile', profileId);
   if(page==='studio'&&selectedVenue)params.set('venue',selectedVenue);
-  const version = ++refreshVersion;
+  const version = ++refreshVersion, epoch=mutationEpoch;
+  feedRequest?.abort(); feedPageRequest?.abort(); feedVersion++; pendingFeed=null;
   const next = await api('state?' + params);
   if (version !== refreshVersion) return;
+  if(epoch!==mutationEpoch || pendingWrites){if(pendingWrites)await new Promise(resolve=>writesSettled.push(resolve));if(version===refreshVersion)return refresh();return;}
   if(page==='home'){
     const {posts,nextCursor}=next.feed;
     delete next.feed;
     Object.assign(next,{posts,nextPostCursor:nextCursor});
+    feedUpdated=Date.now();
   }
   state = next;
   if(page==='studio'||page==='pet')petProfile=next.petProfile??{pet:null,revision:0};
@@ -511,6 +527,52 @@ async function refresh() {
   if (!lookWriting && !recording) look = { ...defaultLook, ...state.me.look };
   render();
 }
+function applyHomeFeed(result){
+  if(!result||page!=='home')return;
+  const seen=new Set();
+  state.posts=result.posts.filter(post=>!seen.has(post.id)&&seen.add(post.id));
+  state.nextPostCursor=result.nextCursor;
+  pendingFeed=null; feedUpdated=Date.now(); render();
+}
+async function refreshHome(){
+  if(page!=='home'||!state||dialog.open||outfitBusy||submitting||creating||lookWriting||recording||pendingWrites)return;
+  feedRequest?.abort(); feedPageRequest?.abort(); pendingFeed=null;
+  main.querySelector('[data-action=feed-new]')?.remove();
+  const controller=new AbortController(); feedRequest=controller;
+  refreshVersion++;
+  const version=++feedVersion, owner=state.me.id, epoch=mutationEpoch;
+  const status=main.querySelector('[data-feed-status]');
+  if(status)status.textContent=t('Refreshing...');
+  try{
+    const result=await api('feed',{signal:controller.signal});
+    if(controller.signal.aborted||version!==feedVersion||epoch!==mutationEpoch||pendingWrites||page!=='home'||state.me.id!==owner)return;
+    feedUpdated=Date.now();
+    if(window.scrollY>80){
+      pendingFeed=result;
+      const tools=main.querySelector('.feed-tools');
+      if(tools&&!tools.querySelector('[data-action=feed-new]'))tools.insertAdjacentHTML('beforeend','<button data-action="feed-new">Show new posts</button>');
+      if(status)status.textContent=t('Feed updated.');
+    }else{applyHomeFeed(result);}
+  }catch(error){
+    if(error.name!=='AbortError'&&version===feedVersion&&page==='home'){
+      if(status)status.textContent=t('Could not refresh. Try again.');
+    }
+  }finally{if(feedRequest===controller)feedRequest=null;}
+}
+let feedTouch;
+main.addEventListener('touchstart',event=>{
+  if(page!=='home'||window.scrollY>0||event.touches.length!==1||dialog.open||event.target.closest('button,a,input,select,textarea,canvas,video,.post-media,[data-recipe]')){feedTouch=null;return;}
+  const touch=event.touches[0];feedTouch={x:touch.clientX,y:touch.clientY,ready:false};
+},{passive:true});
+main.addEventListener('touchmove',event=>{
+  if(!feedTouch)return;
+  if(event.touches.length!==1){feedTouch=null;return;}
+  const touch=event.touches[0],dx=touch.clientX-feedTouch.x,dy=touch.clientY-feedTouch.y;
+  if(Math.abs(dx)>30||dy<0){feedTouch=null;return;}
+  if(dy>65&&dy>Math.abs(dx)*1.5){feedTouch.ready=true;const status=main.querySelector('[data-feed-status]');if(status)status.textContent=t('Release to refresh');if(event.cancelable)event.preventDefault();}
+},{passive:false});
+main.addEventListener('touchend',()=>{if(feedTouch?.ready)void refreshHome();feedTouch=null;});
+main.addEventListener('touchcancel',()=>{feedTouch=null;});
 window.addEventListener('online',()=>{if(page==='outfits')void loadOutfits().then(()=>{if(page==='outfits')renderOutfits();});if(editorActive()&&wardrobeGroup==='My looks')void loadOutfits().then(()=>{if(editorActive()&&wardrobeGroup==='My looks')renderProfile();});});
 window.addEventListener('offline',()=>{outfitsOnline=false;outfitLoadError=false;if(page==='outfits')renderOutfits();});
 
@@ -697,16 +759,18 @@ async function loadMorePosts(button) {
   if (button.getAttribute('aria-disabled') === 'true' || !state.nextPostCursor) return;
   const params = new URLSearchParams({page:page==='home'?'following':page,cursor:state.nextPostCursor});
   if (profileId) params.set('profile',profileId);
-  const version = refreshVersion;
+  const version = refreshVersion, feedGeneration=feedVersion;
   const pager = button.parentElement;
+  const controller=page==='home'?new AbortController():null;
+  if(controller)feedPageRequest=controller;
   button.setAttribute('aria-disabled','true');
   button.textContent = t('Loading posts…');
   try {
-    const next = page==='home' ? await api('feed?after='+encodeURIComponent(state.nextPostCursor)) : await api('posts?' + params);
+    const next = page==='home' ? await api('feed?after='+encodeURIComponent(state.nextPostCursor),{signal:controller.signal}) : await api('posts?' + params);
     if(page==='home')next.nextPostCursor=next.nextCursor;
-    if (version !== refreshVersion || !button.isConnected) return;
+    if (version !== refreshVersion || (page==='home' && feedGeneration!==feedVersion) || !button.isConnected) return;
     const seen = new Set(state.posts.map(post=>post.id));
-    const added = next.posts.filter(post=>!seen.has(post.id));
+    const added = next.posts.filter(post=>!seen.has(post.id)&&seen.add(post.id));
     state.posts.push(...added);
     state.nextPostCursor = next.nextPostCursor;
     const batch = document.createElement('div');
@@ -725,8 +789,9 @@ async function loadMorePosts(button) {
     paintAvatars();
     if(page==='home')productThumbs.start(main);
   } catch (error) {
-    if (version === refreshVersion && button.isConnected) announce(error.message);
+    if (error.name!=='AbortError' && version === refreshVersion && button.isConnected) announce(error.message);
   } finally {
+    if(feedPageRequest===controller)feedPageRequest=null;
     if (button.isConnected) {
       button.removeAttribute('aria-disabled');
       button.textContent = t('Load more posts');
@@ -872,7 +937,7 @@ function renderPage() {
     main.innerHTML = heading('YOUR COLLECTION', 'Saved posts') + (state.posts.map(postCard).join('') || '<p class="empty">Save a photo or clip from your feed to find it here.</p>') + postPager();
     return;
   }
-  main.innerHTML = `<section aria-label="Feed">${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}${postPager()}</section>`;
+  main.innerHTML = `<div class="feed-tools"><button data-action="feed-refresh" aria-label="Refresh feed">&#8635; <span>Refresh</span></button><span role="status" data-feed-status></span>${pendingFeed?'<button data-action="feed-new">Show new posts</button>':''}</div><section aria-label="Feed">${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}${postPager()}</section>`;
   productThumbs.start(main);
 
 }
@@ -1617,7 +1682,7 @@ window.addEventListener('online',async()=>{
  if(!owner)return;
  try{await syncStudioDrafts(owner);}catch{}
 });
-document.addEventListener('visibilitychange',()=>{if(document.hidden)void flushStudioDrafts();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden)void flushStudioDrafts();else if(page==='home' && Date.now()-feedUpdated>60000 && !dialog.open && !outfitBusy && !submitting && !creating && !lookWriting && !recording)void refreshHome();});
 async function discardStudioDraft(entry,{published=false}={}){
  const owner=state.me.id;
  if(entry.conflict){studioDraftBuffer.remove(owner,entry.id);return;}
@@ -1927,6 +1992,8 @@ document.addEventListener('click', async event => {
   if (recording || (lookWriting&&!viewOnly) || submitting || creating || outfitBusy) return;
   const { action, id } = button.dataset;
   if (action === 'more-posts') return loadMorePosts(button);
+  if (action === 'feed-refresh') return refreshHome();
+  if (action === 'feed-new') { applyHomeFeed(pendingFeed); window.scrollTo(0,0); return; }
   button.disabled = true;
   try {
     switch (action) {

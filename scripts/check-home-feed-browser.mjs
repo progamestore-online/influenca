@@ -42,6 +42,54 @@ try{
   await waitFor("Boolean(document.querySelector('section[aria-label=\"Feed\"]'))");
   const audit=await evaluate(`({strip:!!document.querySelector('.creators-strip'),brand:!!document.querySelector('.brand-feed-post'),avatars:document.querySelectorAll('main .avatar').length,suggested:!!document.querySelector('.feed-attribution'),overflow:document.documentElement.scrollWidth>innerWidth,posts:document.querySelectorAll('main article.post').length})`);
   if(audit.strip||!audit.brand||!audit.suggested||!audit.avatars||audit.overflow||audit.posts<2)throw Error(`Home audit ${width}: ${JSON.stringify(audit)}`);
+  if(width<620){
+   await evaluate(`window.feedCalls=0;window.feedFetch=window.fetch;window.fetch=(...args)=>{if(String(args[0])==='/api/feed')window.feedCalls++;return window.feedFetch(...args)}`);
+   // Use real touch input on the non-interactive header surface at the top.
+   const point=await evaluate(`(()=>{const r=document.querySelector('.post-header').getBoundingClientRect();return {x:Math.min(innerWidth-5,r.right-5),y:r.top+5}})()`);
+   await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[point]});
+   await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:point.x,y:point.y+80}]});
+   await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   await waitFor('window.feedCalls===1');
+   await waitFor("!document.querySelector('[data-feed-status]')?.textContent.includes('Refreshing')");
+   await tap('[data-action=feed-refresh]'); await waitFor('window.feedCalls===2');
+   await waitFor("!document.querySelector('[data-feed-status]')?.textContent.includes('Refreshing')");
+   await evaluate(`Object.defineProperty(document,'hidden',{configurable:true,value:false}); document.dispatchEvent(new Event('visibilitychange'))`);
+   await pause(200); if(await evaluate('window.feedCalls')!==2)throw Error('Fresh resume refreshed');
+   await evaluate(`window.realNow=Date.now;Date.now=()=>window.realNow()+61000;document.dispatchEvent(new Event('visibilitychange'))`);
+   await waitFor('window.feedCalls===3'); await evaluate('Date.now=window.realNow');
+   await waitFor("!document.querySelector('[data-feed-status]')?.textContent.includes('Refreshing')");
+   await evaluate(`window.fetch=(...args)=>String(args[0])==='/api/feed'?Promise.reject(new TypeError('offline')):window.feedFetch(...args)`);
+   const count=await evaluate("document.querySelectorAll('main article.post').length");
+   await tap('[data-action=feed-refresh]');await waitFor("document.querySelector('[data-feed-status]')?.textContent.includes('Could not refresh')");
+   if(await evaluate("document.querySelectorAll('main article.post').length")!==count)throw Error('Offline refresh removed posts');
+   await evaluate('window.fetch=window.feedFetch');await tap('[data-action=feed-refresh]');
+   await waitFor("!document.querySelector('[data-feed-status]')?.textContent.includes('Refreshing')");
+   // A delayed page response must never append after a new first page wins.
+   await evaluate(`window.fetch=(...args)=>String(args[0])==='/api/feed'?window.feedFetch(...args).then(r=>r.json()).then(data=>new Response(JSON.stringify({...data,posts:[...data.posts,data.posts[0]],nextCursor:'synthetic-cursor'}),{headers:{'Content-Type':'application/json'}})):window.feedFetch(...args)`);
+   await evaluate("document.querySelector('[data-action=feed-refresh]').click()");
+   await waitFor("Boolean(document.querySelector('[data-action=more-posts]'))");
+   const unique=await evaluate("Array.from(document.querySelectorAll('article.post'),e=>e.dataset.post)");
+   if(new Set(unique).size!==unique.length)throw Error('First page duplicated posts');
+   {
+    await evaluate(`window.delayedPage=null;window.fetch=(...args)=>{if(String(args[0]).startsWith('/api/feed?after='))return new Promise(resolve=>window.delayedPage=()=>resolve(new Response(JSON.stringify({posts:[],nextCursor:null}),{headers:{'Content-Type':'application/json'}})));return window.feedFetch(...args)}`);
+    await evaluate("document.querySelector('[data-action=more-posts]').click()");
+    await waitFor('Boolean(window.delayedPage)');
+    await evaluate("document.querySelector('[data-action=feed-refresh]').click()");
+    await waitFor("!document.querySelector('[data-feed-status]')?.textContent.includes('Refreshing')");
+    const ids=await evaluate("Array.from(document.querySelectorAll('article.post'),e=>e.dataset.post)");
+    await evaluate('window.delayedPage()');await pause(200);
+    const after=await evaluate("Array.from(document.querySelectorAll('article.post'),e=>e.dataset.post)");
+    if(JSON.stringify(ids)!==JSON.stringify(after)||new Set(after).size!==after.length)throw Error('Stale pagination applied');
+    await evaluate('window.fetch=window.feedFetch');
+   }
+   await evaluate('window.scrollTo(0,500)');await pause(100);
+   const before=await evaluate('scrollY');
+   await evaluate("document.querySelector('[data-action=feed-refresh]').click()");
+   await waitFor("Boolean(document.querySelector('[data-action=feed-new]'))");
+   if(Math.abs((await evaluate('scrollY'))-before)>2)throw Error('Refresh moved scroll position');
+   await evaluate("document.querySelector('[data-action=feed-new]').click()");
+   if(await evaluate('scrollY')>2)throw Error('Show new posts did not return to top');
+  }
   await tap('main [data-action=person]');await waitFor(`document.querySelector('nav [data-id=${width<620?'home':'profile'}]')?.getAttribute('aria-current')==='page'`);
   await evaluate('history.back()');await waitFor("document.querySelector('nav [data-id=home]')?.getAttribute('aria-current')==='page'");
   if(width<1280){await tap('nav [data-id=profile]');await waitFor("Boolean(document.querySelector('#context-tabs [data-id=saved]'))");}

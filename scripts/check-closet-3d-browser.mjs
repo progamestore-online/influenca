@@ -143,6 +143,21 @@ try{
   if(await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>s.me.look.top)")!==6)throw Error('Standard wear did not apply');
   if(await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>s.me.look.hairstyle)")!==2)throw Error('Retry lost unrelated change');
   if(await evaluate('window.wearRequests')!==2)throw Error('Unrelated conflict did not retry exactly once');
+  // Hold an old full-state response while a Wear completes, then release it.
+  const previousShoes=await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>s.me.look.shoes)");
+  if(previousShoes!==5){
+   await evaluate(`window.raceFetch=window.fetch;window.heldState=null;window.holdState=true;window.fetch=(...args)=>{if(window.holdState&&String(args[0]).startsWith('/api/state?page=outfits')){window.holdState=false;return window.raceFetch(...args).then(r=>new Promise(resolve=>window.heldState=()=>resolve(r)))}return window.raceFetch(...args)}`);
+   await evaluate("document.querySelector('nav [data-id=outfits]').click()");
+   await waitFor('Boolean(window.heldState)');
+   await tap('[data-closet-id="shoes:5"] [data-action=closet-wear]');
+   await waitFor("document.querySelector('[data-closet-id=\"shoes:5\"] [data-action=closet-wear]')?.disabled");
+   await evaluate('window.heldState()');
+   await pause(500);
+   if(!await evaluate("document.querySelector('[data-closet-id=\"shoes:5\"] [data-action=closet-wear]')?.disabled"))throw Error('Old state rolled back completed Wear');
+   await evaluate(`window.fetch=window.raceFetch;(async()=>{const s=await fetch('/api/state').then(r=>r.json());await fetch('/api/look',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.me.look,shoes:${previousShoes}})});document.querySelector('nav [data-id=outfits]').click()})()`);
+   await waitFor("!document.querySelector('[data-closet-id=\"shoes:5\"] [data-action=closet-wear]')?.disabled");
+   await evaluate('window.wearRequests=2');
+  }
   await tap('[data-action=closet-item][data-id="shoes:5"]');
   await waitFor("Boolean(document.querySelector('#closet-preview')?.dataset.camera)");
   await evaluate(`(async()=>{const s=await fetch('/api/state').then(r=>r.json());const r=await fetch('/api/look',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...s.me.look,shoeColor:2})});if(!r.ok)throw Error(await r.text())})()`);
@@ -171,8 +186,11 @@ try{
   await tap('#dialog [data-action=wardrobe-collect]');
   await waitFor("Boolean(document.querySelector('#dialog [data-action=closet-wear]'))");
   if(await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>s.me.look.top)")!==6)throw Error('Collect equipped the item');
+  // The server commits, but the client loses the acknowledgement. Reconcile the exact tag.
+  await evaluate(`window.beforeLostWear=window.fetch;window.loseWear=true;window.fetch=(...args)=>{if(window.loseWear&&String(args[0])==='/api/wear-item'){window.loseWear=false;return window.beforeLostWear(...args).then(()=>{throw new TypeError('lost response')})}return window.beforeLostWear(...args)}`);
   await tap('#dialog [data-action=closet-wear]');
   await waitFor("!document.querySelector('#dialog').open&&Boolean(document.querySelector('#current-look-preview')?.dataset.camera)");
+  await evaluate('window.fetch=window.beforeLostWear');
   const equipped=await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>({top:s.me.look.top,worn:s.creations.worn[0]?.id}))");
   if(equipped.top!==taggedDesign.top||equipped.worn!==taggedItem)throw Error('Tagged Wear did not apply exact owned item');
   console.log(`${width}px: current look, orbit, pinch, reset, retry, draft, standard wear and tagged item flow passed`);

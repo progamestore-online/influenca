@@ -645,3 +645,7 @@ body.editing-look #app-status { display:none; }
 .studio-draft-list time { display:block; color:var(--muted); font-size:.875rem; margin:4px 0 8px; }
 
 @media(max-width:620px){.studio-draft-entry{display:none}}
+
+.feed-tools { display:flex; align-items:center; gap:8px; min-height:44px; font-size:12px; }
+.feed-tools button { min-height:44px; padding:4px 10px; }
+.feed-tools [role=status] { color:var(--muted); }
