@@ -1022,9 +1022,9 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
           if(!item||(action==='wear-brand-item'&&!item.brand)||(item.retired&&!item.owned))fail(404,'Item unavailable.');
           if(!item.owned)fail(403,'This item is not in your wardrobe.');
           const current={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
-          if(!data.expectedLook||Object.keys(defaultLook).some(key=>data.expectedLook[key]!==current[key]))fail(409,'Your character changed on another device. Refresh and try again.');
+          if(!data.expectedLook||Object.keys(defaultLook).some(key=>data.expectedLook[key]!==current[key]))fail(409,'Your look changed. Refresh and try again.');
           const equipped=wornItems(player,current).map(entry=>entry.id);
-          if(!Array.isArray(data.expectedWorn)||data.expectedWorn.length!==equipped.length||equipped.some(id=>!data.expectedWorn.includes(id)))fail(409,'Your character changed on another device. Refresh and try again.');
+          if(!Array.isArray(data.expectedWorn)||data.expectedWorn.length!==equipped.length||equipped.some(id=>!data.expectedWorn.includes(id)))fail(409,'Your look changed. Refresh and try again.');
           const next={...current,...item.design};verifyOwned(player,next);
           db.prepare('UPDATE profiles SET look=? WHERE id=?').run(JSON.stringify(next),player);
           if(item.brand)db.prepare('INSERT INTO worn_brand_items VALUES (?,?,?) ON CONFLICT(player,slot) DO UPDATE SET item=excluded.item').run(player,item.slot,item.id);

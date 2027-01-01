@@ -288,13 +288,13 @@ function updateCurrentLookViewer(){
   else fail('3D preview unavailable. Retry to reopen it.');
  });
 }
-function showClosetItem(id,preview=false,context=closetContext?.id===id?closetContext:undefined){
+function showClosetItem(id,preview=false,context=closetContext?.id===id?closetContext:undefined,current=false){
  const item=context?.item??closetItems.find(entry=>entry.id===id);if(!item)return;
  const mode=preview?'closet-item':'closet-try',privateDraft=page==='outfits'&&item.owned;
  if(!item.missing)releaseCurrentLookViewer();
  const brandLabel=context?.brandName??item.brand?.name;
  const safeId=esc(id),detail=item.missing?`<p>Item details unavailable: ${safeId}</p>`:`
-  <canvas id="closet-preview" class="closet-interactive" aria-label="Interactive ${preview?'try-on':'item'} preview"></canvas>
+  <canvas id="closet-preview" class="closet-interactive" aria-label="Interactive ${current?'current look':preview?'try-on':'item'} preview"></canvas>
   <p class="closet-viewer-error" role="alert" hidden></p>
   <div class="outfit-toolbar">
    ${closetWearButton(item)}
@@ -316,7 +316,7 @@ function showClosetItem(id,preview=false,context=closetContext?.id===id?closetCo
    if(error){error.textContent=t(message);error.hidden=false;dialog.querySelector('[data-viewer-retry]').hidden=false;}
   };
   if(!rendererModule){fail('3D preview unavailable. Retry to reopen it.');return;}
-  closetViewer=rendererModule.createClosetViewer(canvas,item.slot,preview?{...look,...item.design}:item.design,preview,fail,context?.pet??state.petProfile?.pet);
+  closetViewer=rendererModule.createClosetViewer(canvas,item.slot,current?look:preview?{...look,...item.design}:item.design,current||preview,fail,context?.pet??state.petProfile?.pet);
  });
 }
 async function openWardrobeItem(id,{post,title,brandName}={}){
@@ -337,9 +337,37 @@ async function wearClosetItem(id){
  const item=closetContext?.id===id?closetContext.item:closetItems.find(entry=>entry.id===id);
  if(!item?.owned||item.missing)return;
  const inWardrobe=page==='outfits',scrollTop=window.scrollY;
+ const owner=state.me.id, initialLook={...look},initialWorn=catalog().worn.map(entry=>({...entry}));
  outfitBusy=true;
  try{
-  const result=await write('wear-item',{item:id,expectedLook:look,expectedWorn:catalog().worn.map(entry=>entry.id)});
+  const attempt=(expectedLook,worn)=>write('wear-item',{item:id,expectedLook,expectedWorn:worn.map(entry=>entry.id)});
+  const sync=async()=>{
+   const [snapshot,closet]=await Promise.all([api('state?page=outfits'),api('my-closet')]);
+   if(state.me.id!==owner)throw new Error('Account changed. Please try again.');
+   applyLook({...defaultLook,...snapshot.me.look});state.creations.worn=snapshot.creations.worn;
+   closetItems=closet.items;closetOwner=owner;closetLoaded=true;closetError=false;
+   state.creations.wardrobeItems=closetItems.filter(entry=>entry.brand&&!entry.missing).map(entry=>({...entry,brand:entry.brand.id,brandName:entry.brand.name}));
+   if(inWardrobe&&page==='outfits'){renderOutfits();window.scrollTo(0,scrollTop);}
+   if(dialog.open&&dialog.querySelector('#closet-preview')){
+    const latest=closetItems.find(entry=>entry.id===id);
+    if(closetContext?.id===id&&latest)closetContext.item=latest;
+    showClosetItem(id,false,closetContext?.id===id?closetContext:undefined,true);
+   }
+   return closetItems.find(entry=>entry.id===id);
+  };
+  let result;
+  try{result=await attempt(initialLook,initialWorn);}
+  catch(error){
+   if(error.status!==409)throw error;
+   const latest=await sync();
+   const fields=new Set([item.slot,...Object.keys(item.design??{}),...(designSlots[item.slot]??[])]);
+   const slotChanged=[...fields].some(key=>initialLook[key]!==look[key])||
+    initialWorn.find(entry=>entry.slot===item.slot)?.id!==catalog().worn.find(entry=>entry.slot===item.slot)?.id;
+   if(!latest?.owned||latest.missing)throw new Error('This item is no longer available in your wardrobe.');
+   if(slotChanged)throw new Error('Your look has changed. Review the updated preview and tap Wear again.');
+   try{result=await attempt({...look},catalog().worn);}
+   catch(retryError){if(retryError.status!==409)throw retryError;await sync();throw new Error('Your look changed again. Review the updated preview and tap Wear again.');}
+  }
   applyLook(result.look);state.creations.worn=result.worn;
   if(dialog.open)dialog.close();
   if(inWardrobe){
@@ -350,9 +378,6 @@ async function wearClosetItem(id){
    wardrobeView='My items';await navigate('outfits');
   }
   announce(t('Look updated'));
- }catch(error){
-  if(error.status===409)await refresh().catch(()=>{});
-  throw error;
  }finally{outfitBusy=false;}
 }
 

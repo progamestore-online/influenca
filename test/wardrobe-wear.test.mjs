@@ -6,6 +6,26 @@ import {createGame} from '../server.mjs';
 import {designSlots} from '../public/creations.js';
 import {defaultLook,defaultShot} from '../public/studio.js';
 
+test('wear rejects stale look and worn metadata without overwriting current changes',async()=>{
+ const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');
+ const origin='http://127.0.0.1:'+server.address().port;
+ try{
+  const cookie=(await fetch(origin+'/api/state')).headers.get('set-cookie').split(';')[0];
+  const call=async(path,body,status=200)=>{const r=await fetch(origin+'/api/'+path,{method:body?'POST':'GET',headers:{cookie,origin,'content-type':'application/json'},body:body&&JSON.stringify(body)});assert.equal(r.status,status);return r.json();};
+  await call('save-brand',{first:0,last:0,style:0});
+  const design={...Object.fromEntries(designSlots.top.map(key=>[key,defaultLook[key]])),top:1};
+  const {id}=await call('design-item',{slot:'top',design});
+  const worn=await call('wear-item',{item:id,expectedLook:defaultLook,expectedWorn:[]});
+  const stale=await call('wear-item',{item:'shoes:0',expectedLook:defaultLook,expectedWorn:[]},409);
+  assert.doesNotMatch(stale.error,/another device/i);
+  await call('wear-item',{item:'shoes:0',expectedLook:worn.look,expectedWorn:[]},409);
+  const current=await call('state?page=outfits');
+  assert.deepEqual(current.me.look,worn.look);assert.equal(current.creations.worn[0].id,id);
+  const success=await call('wear-item',{item:'shoes:0',expectedLook:current.me.look,expectedWorn:[id]});
+  assert.equal(success.look.top,design.top);assert.equal(success.worn[0].id,id);
+ }finally{await new Promise(resolve=>server.close(resolve));}
+});
+
 test('exact post tags support private previews and explicit revision-checked wear for owned items',async()=>{
  const server=createGame(':memory:').listen(0,'127.0.0.1');await once(server,'listening');
  const origin='http://127.0.0.1:'+server.address().port;
