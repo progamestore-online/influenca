@@ -13,6 +13,9 @@ import {installPageZoomGuard} from './app-gestures.js';
 import {defaultPetCapture,petCanSitOnLap,petChoices,petPoses,petPositions} from './pets.js';
 import {defaultGrade,gradeKeys} from './photo-grade.js';
 installPageZoomGuard(document);
+const appHost=document.querySelector('#app-host');
+if(appHost)appHost.textContent=location.host;
+document.documentElement.classList.toggle('ios-standalone',navigator.standalone===true);
 
 let rendererModule,rendererRequest,rendererUnavailable=false;
 const pendingPreviews=new WeakMap();
@@ -127,6 +130,7 @@ const icons = {
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   edit: '<path d="M4 20l4-.8L19 8.2 15.8 5 4.8 16zM14.5 6.3l3.2 3.2"/>',
   trash: '<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',
+  link: '<path d="M10 13a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-2 2m3 4a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l2-2"/>',
   star: '<path d="M12 2c0 6.5 3.5 10 10 10-6.5 0-10 3.5-10 10 0-6.5-3.5-10-10-10 6.5 0 10-3.5 10-10Z"/>',
 };
 const icon = name => '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
@@ -134,8 +138,9 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&':'&am
 const menu = [['home', 'Feed'], ['explore', 'Discover'], ['star', 'Briefs'], ['studio', 'Studio'], ['outfits', 'Wardrobe'], ['heart', 'Activity'], ['saved', 'Saved'], ['profile', 'Profile']];
 const demoArt = { mila: 'cherry.jpg', jules: 'gallery.jpg', nia: 'studio.jpg' };
 const lookLabels = { bodyStyle:'Body style',proportionStyle:'Proportions',faceModel:'Face model',faceShape:'Face shape',eyeSize:'Eye size',eyeShape:'Eye shape',eyeSpacing:'Eye spacing',eyeColor:'Eye color',browShape:'Brow style',browColor:'Brow color',lashStyle:'Lash style',lashColor:'Lash color',lowerLashStyle:'Lower lash style',lowerLashColor:'Lower lash color',noseShape:'Nose',mouthShape:'Mouth',lipColor:'Lip color',eyeShadow:'Eyeshadow',eyeLiner:'Eyeliner style',eyeLinerColor:'Eyeliner color',lowerLiner:'Lower liner',lowerLinerColor:'Lower liner color',lipFinish:'Lip finish',lipLiner:'Lip outline',lipLinerColor:'Lip outline color',blush:'Blush',freckles:'Freckles',fringe:'Fringe',headwear:'Headwear',earrings:'Earrings',necklace:'Necklace',glasses:'Glasses',topColor:'Top color',bottomColor:'Bottom color',shoeColor:'Shoe color',bagColor:'Bag color',trimColor:'Trim color',topFabric:'Top fabric',bottomFabric:'Bottom fabric',topPrint:'Top print',bottomPrint:'Bottom print',sleeveCut:'Sleeves',neckline:'Neckline',skirtLength:'Skirt length',legFit:'Leg fit',top: 'Tops', bottom: 'Bottoms', shoes: 'Shoes', accessory: 'Jewelry', nails: 'Nails',nailColor:'Nail color',nailShape:'Nail shape',nailFinish:'Nail finish', phone: 'Phones', shoeMaterial:'Shoe material',shoeToe:'Toe shape',shoeHardware:'Shoe details',bagMaterial:'Bag material',bagPrint:'Bag pattern',bagLock:'Bag clasp',glassesColor:'Frame color',glassesLens:'Lens tint',earringColor:'Earring color',necklaceColor:'Necklace color', bag: 'Bags', car: 'Cars', hairstyle: 'Hairstyle', hair: 'Hair color', skin: 'Skin tone', scene: 'Location', extra: 'Extra' };
-let page = 'home';
-let profileId;
+const initialPost=new URLSearchParams(location.search).get('post');
+let page = initialPost!==null ? 'post' : location.hash==='#pet' ? 'pet' : 'home';
+let profileId=initialPost??undefined;
 let profileReturnPage;
 let state;
 let search = '';
@@ -284,7 +289,7 @@ function announce(message) {
 
 async function refresh() {
   const params = new URLSearchParams({ page });
-  if (profileId) params.set('profile', profileId);
+  if (profileId!==undefined) params.set('profile', profileId);
   if(page==='studio'&&selectedVenue)params.set('venue',selectedVenue);
   const version = ++refreshVersion;
   const next = await api('state?' + params);
@@ -295,7 +300,7 @@ async function refresh() {
     Object.assign(next,{feedFollowing:posts,trendingPosts,newBrandPosts,posts:[...posts,...trendingPosts,...newBrandPosts],nextPostCursor:nextCursor});
   }
   state = next;
-  if(page==='studio')petProfile=next.petProfile??{pet:null,revision:0};
+  if(page==='studio'||page==='pet')petProfile=next.petProfile??{pet:null,revision:0};
   if(closetOwner&&closetOwner!==state.me.id){closetItems=[];closetLoaded=false;closetOwner=undefined;}
   if(outfitOwner&&outfitOwner!==state.me.id){outfitLoadVersion++;outfitLibrary=[];outfitSelected.clear();outfitsLoaded=false;outfitsOnline=false;outfitOwner=undefined;wardrobeDraft=undefined;}
   if(page==='brand'){
@@ -311,13 +316,15 @@ window.addEventListener('offline',()=>{outfitsOnline=false;outfitLoadError=false
 const historySession=crypto.randomUUID();
 let historyIndex=1,restoringHistory=false;
 const historyEntry=(index,target,profile)=>({influencaSession:historySession,index,page:target,...(profile?{profile}:{})});
-history.replaceState(historyEntry(0,'home'),'', '#home');
-history.pushState(historyEntry(historyIndex,'home'),'', '#home');
+const postPath=id=>location.pathname+'?'+new URLSearchParams({post:id??''});
+const pagePath=(target,profile)=>target==='post'?postPath(profile):location.pathname+'#'+target;
+history.replaceState(historyEntry(0,page,profileId),'',pagePath(page,profileId));
+history.pushState(historyEntry(historyIndex,page,profileId),'',pagePath(page,profileId));
 
 async function navigate(target, profile, {fromHistory=false}={}) {
   if (recording) return false;
   if(page==='outfits'&&target!=='outfits'&&wardrobeDraft){if(!confirm('Discard your unsaved outfit draft?'))return false;wardrobeDraft=undefined;}
-  if(!fromHistory&&(target!==page||profile!==profileId))history.pushState(historyEntry(++historyIndex,target,profile),'','#'+target);
+  if(!fromHistory&&(target!==page||profile!==profileId))history.pushState(historyEntry(++historyIndex,target,profile),'',pagePath(target,profile));
   profileReturnPage=undefined;
   if(target!==page){tryItem=undefined;draftShop=false;shopThumbs.stop();}
   if(target==='studio'){includePet=false;petCapture={...defaultPetCapture};}
@@ -464,6 +471,7 @@ function postCard(post) {
       <div class="post-actions">
         <button class="icon-button like" data-action="like" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.liked)}" aria-label="Like post">${icon('heart')}</button><b class="like-count">${post.likes}</b>
         <button class="icon-button" data-action="comments" data-id="${esc(post.id)}" aria-label="View comments">${icon('comment')}</button><span data-comment-count>${post.comments.length}</span>
+        ${page==='post'&&post.id===profileId?`<button class="icon-button post-link" data-action="copy-post-link" data-id="${esc(post.id)}" aria-label="${t('Copy post link')}">${icon('link')}</button>`:`<a class="icon-button post-link" data-post-link="${esc(post.id)}" href="${esc(postPath(post.id))}" aria-label="${t('Open post')}">${icon('link')}</a>`}
         ${post.author===state.me.id&&post.recipe?`<button class="icon-button" data-action="use-profile-picture" data-id="${esc(post.id)}" aria-label="${t('Use as profile picture')}" title="${t('Use as profile picture')}" aria-pressed="${state.me.profile_picture===post.id}">${icon('profile')}</button>`:''}<button class="icon-button save" data-action="save" data-id="${esc(post.id)}" aria-pressed="${Boolean(post.saved)}" aria-label="Save post">${icon('saved')}</button>
       </div>
       ${post.caption ? `<p><strong>@${esc(post.handle)}</strong> ${esc(post.caption)}</p>` : ''}
@@ -563,12 +571,14 @@ function renderPage() {
   queueMicrotask(paintRecipes);
   renderChrome();
   if (page === 'outfits') return renderOutfits();
+  if (page === 'pet') return renderPetPage();
   if (page === 'studio') return renderStudio();
   if (page === 'star') return renderBrief();
   if (page === 'explore') return renderExplore();
   if (page === 'brand') return renderBrand();
   if (page === 'venue') return renderVenue();
   if (page === 'profile') return renderProfile();
+  if (page === 'post') return renderPostDetail();
   if (page === 'heart') {
     const verbs = { follow: 'followed you', like: 'liked your post', comment: 'commented on your post' };
     const activity = state.activity.map(item => {
@@ -585,6 +595,13 @@ function renderPage() {
   main.innerHTML = `<section aria-label="Following"><h2>Following</h2>${state.feedFollowing.map(postCard).join('') || '<p class="empty">Follow creators to see their posts here.</p>'}${postPager()}</section>${state.trendingPosts.length?`<section aria-label="Trending"><h2>Trending</h2>${state.trendingPosts.map(postCard).join('')}</section>`:''}${state.newBrandPosts.length?`<section aria-label="New brands"><h2>New brands</h2>${state.newBrandPosts.map(postCard).join('')}</section>`:''}`;
   productThumbs.start(main);
 
+}
+
+function renderPostDetail(){
+  const post=state.posts.find(item=>item.id===profileId);
+  if(!post){main.innerHTML=heading('','Post')+'<p class="empty">This post is unavailable.</p>';return;}
+  const related=state.posts.filter(item=>item.id!==post.id);
+  main.innerHTML=heading('','Post')+postCard(post)+(related.length?`<section aria-label="More from this creator"><h2>${t('More from this creator')}</h2>${related.map(postCard).join('')}</section>`:'');
 }
 
 const brandColors=['#ef9fc6','#bbaccf','#93bfaf','#c69f83','#9abbdf','#945f95','#b5b8bf'];
@@ -687,7 +704,7 @@ function renderProfile() {
     if(typeof ResizeObserver==='function'){profileResize=new ResizeObserver(()=>queuePreview(drawProfileAvatar));profileResize.observe(canvas);}
     drawProfileAvatar();paintOutfitThumbnails();if(wardrobeGroup==='Shop')shopThumbs.start(main);void pollProfileMcp();return;
   }
-  main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}${postPager()}`;
+  main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="muted">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button><button class="follow" data-action="edit-pet">Pet</button>${languageControl()}</div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||'<p class="empty">No posts yet.</p>'}${postPager()}`;
   queueMicrotask(paintRecipes);queueMicrotask(paintAvatars);localize(main);
 }
 function autoProfileFocus(){return wardrobeGroup==='Nails'?'hands':['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Brows','Lashes','Lower lashes','Nose','Mouth','Expression','Makeup','Eyeliner','Lips','Glasses','Jewelry'].includes(wardrobeGroup)?'face':wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
@@ -1214,15 +1231,58 @@ dialog.addEventListener('keydown',event=>{if(event.target.matches('[data-wizard-
 dialog.addEventListener('keyup',event=>{if(event.target.matches('[data-wizard-before]')&&[' ','Enter'].includes(event.key))drawWizardPreview();});
 dialog.addEventListener('focusout',event=>{if(event.target.matches('[data-wizard-before]'))drawWizardPreview();});
 
-function showPetEditor(){
+const petFields=['species','breed','name','coat','pattern','size','accessory'];
+function petFormValue(form){
+ return Object.fromEntries(petFields.map(key=>[key,form.elements[key].value]));
+}
+function renderPetPage(){
  const pet=petProfile.pet??{species:'Dog',breed:'Shiba',name:'Mochi',coat:'Cream',pattern:'Solid',size:'Small',accessory:'None'};
  const options=(values,selected)=>values.map(value=>`<option value="${esc(value)}" ${value===selected?'selected':''}>${esc(value)}</option>`).join('');
- modal('Your pet',`<form data-submit="pet"><label>Species<select name="species" data-pet-species>${options(petChoices.species,pet.species)}</select></label><label>Breed<select name="breed" data-pet-breed>${options(petChoices.breed[pet.species],pet.breed)}</select></label>${['name','coat','pattern','size','accessory'].map(key=>`<label>${esc(key[0].toUpperCase()+key.slice(1))}<select name="${key}">${options(petChoices[key],pet[key])}</select></label>`).join('')}<p class="muted">Choose which photos and clips include your pet.</p><button class="primary" type="submit">Save pet</button>${petProfile.pet?'<button class="secondary" type="submit" name="remove" value="yes">Remove pet</button>':''}</form>`);
+ const labels={species:'Species',breed:'Breed',name:'Name',coat:'Coat',pattern:'Pattern',size:'Size',accessory:'Accessory'};
+ main.innerHTML=`<section class="pet-editor"><header><h1>Your pet</h1><button class="secondary" data-action="page" data-id="profile">Done</button></header>
+ <canvas id="pet-preview" width="450" height="375" aria-label="Pet preview"></canvas>
+ <form data-pet-editor><div class="pet-fields">${petFields.map(key=>`<label>${labels[key]}<select name="${key}">${options(key==='breed'?petChoices.breed[pet.species]:petChoices[key],pet[key])}</select></label>`).join('')}</div>
+ <p data-pet-error role="alert" hidden></p><div class="outfit-toolbar"><button class="primary" value="save">Save pet</button>${petProfile.pet?'<button class="secondary" value="remove">Remove pet</button>':''}</div></form></section>`;
+ localize(main);
+ queuePreview(drawPetEditor);
 }
-dialog.addEventListener('change',event=>{
- if(!event.target.matches('[data-pet-species]'))return;
- const breed=dialog.querySelector('[data-pet-breed]');
- breed.innerHTML=petChoices.breed[event.target.value].map(value=>`<option value="${esc(value)}">${esc(value)}</option>`).join('');
+function drawPetEditor(){
+ const canvas=main.querySelector('#pet-preview'),form=main.querySelector('[data-pet-editor]');
+ if(canvas&&form)drawPhoto(canvas,{...look,scene:0,car:0},0,{...defaultShot,frame:1},{
+  pet:petFormValue(form),petCapture:{position:'beside',pose:'standing'},
+ });
+}
+main.addEventListener('change',event=>{
+ const form=event.target.closest('[data-pet-editor]');
+ if(!form)return;
+ if(event.target.name==='species'){
+  form.elements.breed.innerHTML=petChoices.breed[event.target.value].map(value=>`<option value="${esc(value)}">${esc(t(value))}</option>`).join('');
+ }
+ queuePreview(drawPetEditor);
+});
+main.addEventListener('submit',async event=>{
+ const form=event.target;
+ if(!form.matches('[data-pet-editor]'))return;
+ event.preventDefault();
+ if(form.getAttribute('aria-busy')==='true')return;
+ const pet=event.submitter?.value==='remove'?null:petFormValue(form);
+ const controls=[...form.elements];
+ form.setAttribute('aria-busy','true');
+ controls.forEach(control=>control.disabled=true);
+ try {
+  petProfile=await write('pet',{pet,revision:petProfile.revision});
+  if(!form.isConnected)return;
+  renderPetPage();
+  main.querySelector('[data-pet-editor] button')?.focus({preventScroll:true});
+  announce(pet?'Pet saved.':'Pet removed.');
+ }catch(error){
+  const note=form.querySelector('[data-pet-error]');
+  note.textContent=localizedText(error.message);
+  note.hidden=false;
+ }finally{
+  form.removeAttribute('aria-busy');
+  controls.forEach(control=>control.disabled=false);
+ }
 });
 
 async function composer(kind) {
@@ -1278,6 +1338,12 @@ main.addEventListener('toggle', event => {
 document.addEventListener('click', event=>{for(const menu of document.querySelectorAll('.card-menu[open]'))if(!menu.contains(event.target)||event.target.closest('button'))menu.open=false;});
 document.addEventListener('keydown', event=>{if(event.key==='Escape'){const menu=document.querySelector('.card-menu[open]');if(menu){event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}}});
 document.addEventListener('click', async event => {
+  const postLink=event.target.closest('a[data-post-link]');
+  if(postLink&&event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){
+    event.preventDefault();
+    try{await navigate('post',postLink.dataset.postLink);}catch(error){announce(error.message);}
+    return;
+  }
   const button = event.target.closest('button[data-action]');
   if(!button)return;
   const viewOnly=editorActive()&&profileEdits.busy&&['rotate','profile-toggle-controls','zoom-in','zoom-out','reset-zoom','editor-mode','group'].includes(button.dataset.action);
@@ -1365,6 +1431,12 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'comments': commentDialog(id); break;
+      case 'copy-post-link': {
+        const url=new URL(postPath(id),location.origin).href;
+        try{await navigator.clipboard.writeText(url);announce('Link copied.');}
+        catch{modal('Post link',`<input aria-label="${t('Post link')}" value="${esc(url)}" readonly>`);dialog.querySelector('input').select();}
+        break;
+      }
       case 'profile-pictures': if(profileOwn())await showProfilePictures();break;
       case 'picture-more': if(profileOwn())await showProfilePictures(Number(id));break;
       case 'use-profile-picture': await write('profile-picture',{post:id});if(dialog.open)dialog.close();await refresh();announce('Profile picture updated.');break;
@@ -1378,12 +1450,7 @@ document.addEventListener('click', async event => {
       case 'mcp-code': if(editorActive()){pairingCode=await write('character-connect',{action:'pair-code'});showMcpPanel();}break;
       case 'mcp-copy': if(pairingCode?.expires>Date.now()){const text='Connect my Influenca character @'+state.me.handle+' with code '+pairingCode.code;try{await navigator.clipboard.writeText(text);announce('Connection code copied.');}catch{const field=dialog.querySelector('#mcp-code');field?.focus();field?.select();announce('Copy the selected code.');}}break;
       case 'mcp-disconnect': if(editorActive()){await write('character-connect',{action:'unlink'});pairingCode=null;profileMcpInfo=await api('character-connect');renderProfile();showMcpPanel();}break;
-      case 'edit-pet': {
-        if(!editorActive())break;
-        petProfile=await api('pet');
-        showPetEditor();
-        break;
-      }
+      case 'edit-pet': await navigate('pet');break;
       case 'edit': {
         const [first,last]=state.me.name.split(' ');
         const options=(list,chosen)=>list.map((v,i)=>`<option value="${i}" ${v===chosen?'selected':''}>${esc(v)}</option>`).join('');
@@ -1577,10 +1644,6 @@ dialog.addEventListener('submit', async event => {
       shootBrief=false;
       await navigate(result.score === undefined ? 'home' : 'star');
       announce(result.score === undefined ? 'Posted.' : 'Brief submitted · ' + result.score + '/100');
-    } else if (form.dataset.submit === 'pet') {
-      const pet=button.value==='yes'?null:Object.fromEntries(['species','breed','name','coat','pattern','size','accessory'].map(key=>[key,data[key]]));
-      petProfile=await write('pet',{pet,revision:petProfile.revision});
-      dialog.close();announce(pet?'Pet saved.':'Pet removed.');
     } else if (form.dataset.submit === 'comment') {
       const id = form.dataset.id;
       const result = await write('comment', { post:id, choice:Number(data.choice) });

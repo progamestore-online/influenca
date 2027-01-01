@@ -271,8 +271,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       .map(c=>({id:c.id,...publicIdentity(c,c.author),text:c.text})).reverse();
   }
 
-  function postPage(player, page, target, cursor) {
-    const filter = Object.hasOwn(postFilters,page) ? postFilters[page] : postFilters.following;
+  function postPage(player, page, target, cursor, {exact=false,omit,limit=postsPageSize}={}) {
+    const filter = exact ? 'p.id = viewer.target' : Object.hasOwn(postFilters,page) ? postFilters[page] : postFilters.following;
     const rows = db.prepare(`
       WITH viewer AS (SELECT ? AS id, ? AS target)
       SELECT p.id, p.author, p.caption, p.location, p.type, p.artwork, p.created, profiles.name, profiles.handle, profiles.npc, (SELECT recipe FROM post_recipes WHERE post=p.id) AS recipe,
@@ -283,9 +283,10 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
       FROM posts p JOIN profiles ON profiles.id = p.author CROSS JOIN viewer
       WHERE (${filter}) AND (p.artwork IS NOT NULL OR EXISTS(SELECT 1 FROM post_recipes WHERE post=p.id))
       ${cursor ? 'AND (p.created, p.id) < (?, ?)' : ''}
+      ${omit ? 'AND p.id <> ?' : ''}
       ORDER BY p.created DESC, p.id DESC LIMIT ?
-    `).all(player, target ?? player, ...(cursor ?? []), postsPageSize+1);
-    const hasMore = rows.length > postsPageSize;
+    `).all(player, target ?? player, ...(cursor ?? []), ...(omit?[omit]:[]), limit+1);
+    const hasMore = rows.length > limit;
     if (hasMore) rows.pop();
     const last = rows.at(-1);
     return {
@@ -293,6 +294,14 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
         recipe:post.recipe?JSON.parse(post.recipe):null,comments:postComments(post.id)})),
       nextPostCursor:hasMore?Buffer.from(JSON.stringify([last.created,last.id])).toString('base64url'):null,
     };
+  }
+
+  function postDetail(player,id){
+    if(typeof id!=='string'||!/^[a-zA-Z0-9_-]{1,60}$/.test(id))return {posts:[]};
+    const [post]=postPage(player,'post',id,null,{exact:true,limit:1}).posts;
+    if(!post)return {posts:[]};
+    const related=postPage(player,'profile',post.author,null,{omit:id,limit:4}).posts;
+    return {posts:[post,...related]};
   }
 
   // Home paging uses a recency key, independent of the Profile and Saved cursors.
@@ -386,8 +395,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     const leaderboard = db.prepare('SELECT player, score FROM brief_rewards WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
     const feed = page === 'home' ? homeFeed(player) : null;
     return {
-      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard, ...(briefProgress ? {briefProgress} : {}), ...(page==='studio'?{petProfile:petProfile(player)}:{}),
-      ...(feed ? {feed} : postPage(player,page,target)),
+      me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard, ...(briefProgress ? {briefProgress} : {}), ...(page==='studio'||page==='pet'?{petProfile:petProfile(player)}:{}),
+      ...(feed ? {feed} : page==='post' ? postDetail(player,target) : postPage(player,page,target)),
     };
   }
 

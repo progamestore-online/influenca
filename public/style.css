@@ -541,3 +541,44 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .outfit-card:first-child .card-menu>div,.product-card:first-child .card-menu>div{left:0;right:auto}@media(max-width:620px){.outfit-card:nth-child(odd) .card-menu>div,.product-card:nth-child(odd) .card-menu>div{left:0;right:auto}}
 
 .product-card{position:relative}.product-actions .card-menu{position:absolute;top:4px;right:4px}.product-card .card-menu>div{left:auto;right:0}.product-card:first-child .card-menu>div{left:0;right:auto}@media(max-width:620px){.product-card:nth-child(odd) .card-menu>div{left:0;right:auto}}
+
+.pet-editor { max-width:610px; margin-inline:auto; }
+.pet-editor header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
+#main .pet-editor h1 { font-size:24px; margin:0; }
+.pet-editor canvas { width:100%; max-height:48dvh; object-fit:contain; background:var(--wash); border-radius:12px; }
+.pet-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; margin-top:12px; }
+.pet-fields label { display:grid; gap:4px; min-width:0; }
+.pet-editor :is(select,button) { min-height:44px; max-width:100%; }
+
+#app-status { display:none; }
+@media (display-mode:standalone) {
+  :root { --status-height:max(16px,env(safe-area-inset-bottom)); }
+}
+:root.ios-standalone { --status-height:max(16px,env(safe-area-inset-bottom)); }
+@media (orientation:landscape) and (pointer:coarse) {
+  :root,:root.ios-standalone { --status-height:0px; }
+}
+@media (display-mode:standalone) {
+  #app-status { display:flex; }
+}
+.ios-standalone #app-status { display:flex; }
+#app-status {
+  position:fixed; inset:auto 0 0; z-index:6; box-sizing:border-box; height:var(--status-height,0px);
+  overflow:hidden; justify-content:space-between; gap:10px;
+  padding:0 max(10px,env(safe-area-inset-right)) 0 max(10px,env(safe-area-inset-left));
+  background:var(--card); color:var(--muted); font-size:10px; line-height:16px;
+}
+body.editing-look #app-status { display:none; }
+@media (orientation:landscape) and (pointer:coarse) {
+  #app-status,.ios-standalone #app-status { display:none; }
+}
+@media (max-width:620px) {
+  :root { --app-bottom:max(env(safe-area-inset-bottom),var(--status-height,0px)); }
+  nav { bottom:var(--status-height,0px); padding-bottom:max(3px,calc(env(safe-area-inset-bottom) - var(--status-height,0px))); }
+  #main { padding-bottom:calc(76px + var(--app-bottom)); }
+  #toast { bottom:calc(65px + var(--app-bottom)); }
+  #main:has(.studio-grid) { padding-bottom:calc(138px + var(--app-bottom)); }
+  .studio-preview .capture-actions { bottom:calc(53px + var(--app-bottom)); }
+  body:has(.studio-grid) #toast { bottom:calc(119px + var(--app-bottom)); }
+}
+.post-actions .post-link { display:inline-grid; place-items:center; min-width:44px; min-height:44px; color:inherit; text-decoration:none; }

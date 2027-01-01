@@ -74,4 +74,12 @@ test('post lists page through equal timestamps with stable filtering after inser
   assert.equal(comment[0].text,commentChoices[0]);
   assert.deepEqual((await (await addComment()).json()).comments,comment);
   assert.deepEqual((await read('following',second.nextPostCursor)).posts.at(-1).comments,comment);
+  const linked = async id => (await (await request('state?'+new URLSearchParams({page:'post',profile:id}))).json()).posts;
+  const exact = await linked(olderId);
+  assert.equal(exact[0].id,olderId);
+  assert.equal(exact.length,5);
+  assert.ok(exact.every(post=>post.author===author.id));
+  assert.deepEqual(await linked('unavailable'),[]);
+  assert.deepEqual(await linked(expected[59]),[]);
+  assert.deepEqual(await linked('../invalid'),[]);
 });
