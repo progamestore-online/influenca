@@ -592,8 +592,8 @@ function productThumb(item){
  const colorKey=designColors[item.slot],color=item.design[colorKey]?clothes[colorKey][item.design[colorKey]][1]:clothes[item.slot][item.design[item.slot]][1];
  return `<canvas class="product-thumb" width="240" height="240" data-product-thumb="${esc(item.id)}" style="--product-color:${esc(color)}" aria-label="${esc(item.name)}"></canvas>`;
 }
-function productCard(item,showBrand=false){
- return `<article class="product-card"><button class="product-view" data-action="try-brand-item" data-id="${esc(item.id)}">${productThumb(item)}<strong>${esc(item.name)}</strong><small>${esc(showBrand?(item.brandName??brandById(item.brand)?.name??''):(designCategoryLabels[item.slot]??item.slot))}</small></button><div class="product-actions"><button class="product-try" data-action="try-brand-item" data-id="${esc(item.id)}">${t('Try on')}</button><button class="product-collect" data-action="collect-brand-item" data-id="${esc(item.id)}" aria-pressed="${Boolean(item.collected)}" aria-label="${esc(t(item.collected?'Remove from collection':'Collect')+' '+item.name)}">${item.collected?'✓':icon('saved')}</button></div></article>`;
+function productCard(item,showBrand=false,manage=false){
+ return `<article class="product-card"><button class="product-view" data-action="try-brand-item" data-id="${esc(item.id)}">${productThumb(item)}<strong>${esc(item.name)}</strong><small>${esc(showBrand?(item.brandName??brandById(item.brand)?.name??''):(designCategoryLabels[item.slot]??item.slot))}</small></button><div class="product-actions"><button class="product-try" data-action="try-brand-item" data-id="${esc(item.id)}">${t('Try on')}</button><button class="product-collect" data-action="collect-brand-item" data-id="${esc(item.id)}" aria-pressed="${Boolean(item.collected)}" aria-label="${esc(t(item.collected?'Remove from collection':'Collect')+' '+item.name)}">${item.collected?'✓':icon('saved')}</button>${manage?`<details class="card-menu"><summary aria-label="Manage ${esc(item.name)}">&#8943;</summary><div><button data-action="retire-brand-item" data-id="${esc(item.id)}">${showRetired?'Restore':'Retire'}</button></div></details>`:''}</div></article>`;
 }
 function categoryChips(items){
  const slots=Object.keys(designCategoryLabels).filter(slot=>items.some(i=>i.slot===slot));
@@ -632,7 +632,7 @@ function brandCatalogGrid(brand,mine){
  const filters=`<div class="brand-filters" aria-label="Collection categories">${['All',...Object.keys(designCategoryLabels)].map(slot=>`<button data-action="brand-filter" data-id="${slot}" aria-pressed="${brandFilter===slot}">${t(slot==='All'?'All':designCategoryLabels[slot])}</button>`).join('')}</div>`;
  const sort=`<label>Sort <select data-brand-sort><option value="newest" ${brandSort==='newest'?'selected':''}>Newest</option><option value="oldest" ${brandSort==='oldest'?'selected':''}>Oldest</option><option value="category" ${brandSort==='category'?'selected':''}>Category</option></select></label>`;
  const toggle=mine?`<button class="secondary" data-action="brand-retired">${showRetired?'Show active':'Manage retired'}</button>`:'';
- const cards=brand.items.map(item=>productCard(item)+(mine?`<button class="secondary" data-action="retire-brand-item" data-id="${esc(item.id)}">${showRetired?'Restore':'Retire'}</button>`:'')).join('');
+ const cards=brand.items.map(item=>productCard(item,false,mine)).join('');
  return `${filters}${sort}${toggle}<div class="product-grid">${cards}</div>${brand.items.length?'':`<p class="empty">${t('No items yet.')}</p>`}<div class="brand-owner-tools"><button class="secondary" data-action="brand-prev" ${brandPage<=1?'disabled':''}>Previous</button><span>Page ${brandPage} / ${Math.max(1,brandPageData.totalPages)}</span><button class="secondary" data-action="brand-next" ${brandPage>=brandPageData.totalPages?'disabled':''}>Next</button></div>`;
 }
 function renderBrand(){
@@ -743,13 +743,13 @@ function renderOutfits(){
  const disabled=outfitsOnline?'':'disabled';
  if(wardrobeDraft||draftShop){renderWardrobeDraft();return;}
  draftChoiceThumbs.stop();
- const cards=outfitLibrary.map(item=>`<article class="outfit-card">${outfitSelectMode?`<label class="outfit-select"><input type="checkbox" data-outfit-select="${esc(item.id)}" ${outfitSelected.has(item.id)?'checked':''}> Select ${esc(item.name)}</label>`:''}<button class="outfit-thumb" data-action="preview-outfit" data-id="${esc(item.id)}" aria-label="Preview ${esc(item.name)}"><canvas data-outfit-thumb="${esc(item.id)}" width="120" height="150" aria-hidden="true"></canvas></button><strong>${esc(item.name)}</strong><small>${(item.preview?.tags??[]).map(tag=>esc(tag.slot)).join(', ')}</small><div class="outfit-actions"><button data-action="edit-outfit-name" data-id="${esc(item.id)}" ${disabled}>Edit name</button><button data-action="duplicate-outfit" data-id="${esc(item.id)}" ${disabled}>Duplicate</button><button data-action="preview-outfit" data-id="${esc(item.id)}">Full look…</button><button data-action="remove-outfit" data-id="${esc(item.id)}" ${disabled}>Remove</button></div></article>`).join('');
+ const cards=outfitLibrary.map(item=>`<article class="outfit-card">${outfitSelectMode?`<label class="outfit-select"><input type="checkbox" data-outfit-select="${esc(item.id)}" ${outfitSelected.has(item.id)?'checked':''}> Select ${esc(item.name)}</label>`:''}<button class="outfit-thumb" data-action="preview-outfit" data-id="${esc(item.id)}" aria-label="Preview ${esc(item.name)}"><canvas data-outfit-thumb="${esc(item.id)}" width="120" height="150" aria-hidden="true"></canvas></button><strong>${esc(item.name)}</strong><div class="outfit-actions"><button data-action="edit-wardrobe-draft" data-id="${esc(item.id)}" ${disabled}>Edit</button><details class="card-menu"><summary aria-label="Manage ${esc(item.name)}">&#8943;</summary><div><button data-action="wear-outfit" data-id="${esc(item.id)}" ${disabled}>Wear outfit</button><button data-action="post-outfit" data-id="${esc(item.id)}" ${disabled}>Post this outfit</button><button data-action="edit-outfit-name" data-id="${esc(item.id)}" ${disabled}>Rename</button><button data-action="duplicate-outfit" data-id="${esc(item.id)}" ${disabled}>Duplicate</button><button data-action="preview-outfit" data-id="${esc(item.id)}">Full look&#8230;</button><button data-action="remove-outfit" data-id="${esc(item.id)}" ${disabled}>Remove</button></div></details></div></article>`).join('');
  const items=closetPanel();
  main.innerHTML=`<section class="outfit-library"><h1 class="sr-only">Wardrobe</h1><div class="outfit-toolbar"><button data-action="wardrobe-view" data-id="My items" aria-pressed="${wardrobeView==='My items'}">My items</button><button data-action="wardrobe-view" data-id="My outfits" aria-pressed="${wardrobeView==='My outfits'}">My outfits</button><button class="primary" data-action="create-wardrobe-draft" ${disabled}>Create outfit</button><button data-action="wardrobe-shop">Shop</button></div>${wardrobeView==='My items'?items:`<p>${outfitsLoaded?(outfitsOnline?`${outfitLibrary.length} outfits saved`:"Offline. Reconnect to make changes."):'Loading your looks...'}</p><div class="outfit-toolbar"><button class="secondary" data-action="save-outfit" ${disabled}>Save current look</button><button class="secondary" data-action="reload-outfits">Refresh</button><button class="secondary" data-action="select-outfits" aria-pressed="${outfitSelectMode}">${outfitSelectMode?'Done selecting':'Select'}</button>${outfitSelectMode?`<button class="secondary" data-action="remove-selected-outfits" ${outfitSelected.size&&outfitsOnline?'':'disabled'}>${t('Delete selected')} (${outfitSelected.size})</button>`:''}</div><div class="outfit-grid">${cards|| (outfitsLoaded&&!outfitLoadError?'<p>No saved looks yet.</p>':'')}</div>`}</section>`;
  if(outfitsLoaded&&outfitLoadError&&wardrobeView==='My outfits')main.querySelector('.outfit-library > p').textContent='Could not load your outfits. Showing cached looks; refresh to try again.';
  const legacy=localLooks().slice(0,6).filter(Boolean).length;
  if(wardrobeView==='My outfits'&&legacy)main.querySelector('[data-action=reload-outfits]').insertAdjacentHTML('beforebegin',`<button data-action="import-outfits" ${disabled}>Import ${legacy} device looks</button>`);
- for(const card of main.querySelectorAll('.outfit-card')){const id=card.querySelector('[data-id]').dataset.id;const actions=card.querySelector('.outfit-actions');actions.insertAdjacentHTML('afterbegin',`<button data-action="edit-wardrobe-draft" data-id="${esc(id)}" ${disabled}>Edit outfit</button><button data-action="wear-outfit" data-id="${esc(id)}" ${disabled}>Wear outfit</button><button data-action="post-outfit" data-id="${esc(id)}" ${disabled}>Post this outfit</button>`);}
+
  localize(main);paintOutfitThumbnails();if(wardrobeView==='My items')closetThumbs.start(main);else closetThumbs.stop();
 }
 const draftChoiceThumbs=createProductThumbnails({attribute:'data-draft-thumb',datasetKey:'draftThumb',lookup:id=>{const [slot,value]=id.split(':');const index=Number(value);return clothes[slot]?.[index]?{slot,design:{[slot]:index}}:undefined;},render:drawBrandProduct});
@@ -1275,6 +1275,8 @@ main.addEventListener('toggle', event => {
   else openFineTuning.delete(fineTuning);
 }, true);
 
+document.addEventListener('click', event=>{for(const menu of document.querySelectorAll('.card-menu[open]'))if(!menu.contains(event.target)||event.target.closest('button'))menu.open=false;});
+document.addEventListener('keydown', event=>{if(event.key==='Escape'){const menu=document.querySelector('.card-menu[open]');if(menu){event.preventDefault();menu.open=false;menu.querySelector('summary').focus();}}});
 document.addEventListener('click', async event => {
   const button = event.target.closest('button[data-action]');
   if(!button)return;
@@ -1293,7 +1295,8 @@ document.addEventListener('click', async event => {
       case 'brand-prev': if(brandPage>1){brandPage--;await refresh();}break;
       case 'brand-next': if(brandPage<brandPageData.totalPages){brandPage++;await refresh();}break;
       case 'brand-retired': showRetired=!showRetired;brandPage=1;await refresh();break;
-      case 'retire-brand-item': await write('retire-brand-item',{item:id,retired:!showRetired});brandPage=1;await refresh();break;
+      case 'retire-brand-item': modal(showRetired?'Restore item?':'Retire item?',`<p>${showRetired?'Restore this item to the active collection?':'Retire this item? You can restore it later.'}</p><button data-action="confirm-retire-brand-item" data-id="${esc(id)}">${showRetired?'Restore':'Retire'}</button><button data-action="close">Cancel</button>`);break;
+      case 'confirm-retire-brand-item': await write('retire-brand-item',{item:id,retired:!showRetired});dialog.close();brandPage=1;await refresh();break;
       case 'my-brand': await navigate('brand',ownBrand()?.id);break;
       case 'brand': await navigate('brand',id);break;
       case 'my-venue': venueDraftId=undefined;await navigate('venue',ownVenue()?.id);break;
@@ -1449,7 +1452,8 @@ document.addEventListener('click', async event => {
       case 'cancel-wardrobe-draft': wardrobeDraft=undefined;renderOutfits();break;
       case 'save-wardrobe-copy':
       case 'save-wardrobe-draft': {if(!wardrobeDraft||wardrobeDraft.owner!==state.me.id||!outfitsOnline)break;const saved=wardrobeDraft,copy=action==='save-wardrobe-copy';outfitBusy=true;try{await write('outfits',{id:copy?crypto.randomUUID():(saved.id??crypto.randomUUID()),name:saved.name,look:saved.look,revision:copy?0:saved.revision,tags:saved.tags,...(copy&&saved.id?{baseId:saved.id,baseRevision:saved.revision}:{})});wardrobeDraft=undefined;await loadOutfits();if(page==='outfits')renderOutfits();announce('Outfit saved.');}finally{outfitBusy=false;}break;}
-      case 'wear-outfit': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;outfitBusy=true;try{await write('outfits/wear',{id,revision:item.revision,expectedLook:look});await refresh();announce('Outfit worn.');}finally{outfitBusy=false;}break;}
+      case 'wear-outfit': modal('Wear outfit?',`<p>Wear this saved outfit?</p><button data-action="confirm-wear-outfit" data-id="${esc(id)}">Wear outfit</button><button data-action="close">Cancel</button>`);break;
+      case 'confirm-wear-outfit': {const item=outfitLibrary.find(o=>o.id===id);if(!item||!outfitsOnline)break;outfitBusy=true;try{await write('outfits/wear',{id,revision:item.revision,expectedLook:look});dialog.close();await refresh();announce('Outfit worn.');}finally{outfitBusy=false;}break;}
       case 'select-outfits': outfitSelectMode=!outfitSelectMode;outfitSelected.clear();renderOutfits();break;
       case 'edit-outfit-name': {const item=outfitLibrary.find(o=>o.id===id);if(page!=='outfits'||!item||!outfitsOnline)break;modal('Edit outfit name',`<label>Name <select id="outfit-name">${['My look','Everyday','Editorial','Party','Dreamy','Sporty'].map(name=>`<option ${name===item.name?'selected':''}>${esc(name)}</option>`).join('')}</select></label><button class="primary" data-action="save-outfit-name" data-id="${esc(id)}" data-revision="${item.revision}">Save</button><button class="secondary" data-action="close">Discard</button>`);break;}
       case 'save-outfit-name': {const item=outfitLibrary.find(o=>o.id===id);if(page!=='outfits'||!item||!outfitsOnline||outfitBusy)break;outfitBusy=true;try{await write('outfits',{id:item.id,name:dialog.querySelector('#outfit-name').value,look:item.look,revision:Number(button.dataset.revision)});dialog.close();await loadOutfits();renderOutfits();announce('Look saved.');}finally{outfitBusy=false;}break;}
@@ -1464,9 +1468,10 @@ document.addEventListener('click', async event => {
         if(page==='outfits')renderOutfits();else renderProfile();announce(failed?`${failed} device looks could not be imported. They remain on this device.`:'Device looks imported.');break;
       }
       case 'preview-outfit': if(editorActive()||page==='outfits')showOutfit(id);break;
-      case 'duplicate-outfit': {
+      case 'duplicate-outfit': modal('Duplicate look?',`<p>Create a copy of this saved look?</p><button data-action="confirm-duplicate-outfit" data-id="${esc(id)}">Duplicate</button><button data-action="close">Cancel</button>`);break;
+      case 'confirm-duplicate-outfit': {
         const item=outfitLibrary.find(o=>o.id===id);if((!editorActive()&&page!=='outfits')||!outfitsOnline||!item||outfitBusy)break;
-        outfitBusy=true;try{await saveOutfit(item.look,{name:item.name,source:id,sourceRevision:item.revision});}finally{outfitBusy=false;}if(page==='outfits')renderOutfits();else renderProfile();announce('Look duplicated.');break;
+        outfitBusy=true;try{await saveOutfit(item.look,{name:item.name,source:id,sourceRevision:item.revision});dialog.close();}finally{outfitBusy=false;}if(page==='outfits')renderOutfits();else renderProfile();announce('Look duplicated.');break;
       }
       case 'remove-outfit': if((editorActive()||page==='outfits')&&outfitLibrary.some(o=>o.id===id))modal('Remove this look?',`<p>This removes the look from My Looks.</p><button class="primary" data-action="confirm-remove-outfit" data-id="${esc(id)}">Remove look</button>`);break;
       case 'confirm-remove-outfit': {

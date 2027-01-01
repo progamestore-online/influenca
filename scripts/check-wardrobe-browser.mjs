@@ -23,7 +23,7 @@ try{
  const send=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
  const evaluate=async expression=>{const result=await send('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(result.exceptionDetails.text);return result.result.value;};
  const waitFor=async expression=>{for(let i=0;i<120;i++){if(await evaluate(expression))return;await pause(100);}throw new Error(`Timed out: ${expression}`);};
- const tap=async selector=>{const p=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
+ const tap=async selector=>{const p=await evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});const menu=e.closest('.card-menu');if(menu)menu.open=true;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
  await send('Runtime.enable');await send('Page.enable');
  await send('Network.enable');
  for(const width of [320,390,1280]){
@@ -74,6 +74,13 @@ try{
   await waitFor("Boolean(document.querySelector('[data-action=save-wardrobe-draft]:not(:disabled)'))");
   await tap('[data-action=save-wardrobe-draft]');
   await waitFor("Boolean(document.querySelector('[data-action=post-outfit]'))");
+  if(await evaluate("document.documentElement.scrollWidth>innerWidth"))throw Error('Outfit grid overflow at '+width);
+  if(await evaluate("[...document.querySelectorAll('.outfit-card')].some(c=>c.querySelectorAll('.outfit-actions>button').length!==1 || !c.querySelector('.card-menu summary'))"))throw Error('Outfit card actions are not compact');
+  if(await evaluate("[...document.querySelectorAll('.outfit-card .outfit-actions>button,.outfit-card summary')].some(b=>b.getBoundingClientRect().height<44 || b.getBoundingClientRect().width<44)"))throw Error('Card target too small');
+  const beforePreview=await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>JSON.stringify(s.me.look))");
+  await tap('.outfit-card .outfit-thumb');await waitFor("Boolean(document.querySelector('#outfit-preview'))");await tap('dialog [data-action=close]');
+  if(await evaluate("fetch('/api/state').then(r=>r.json()).then(s=>JSON.stringify(s.me.look))")!==beforePreview)throw Error('Outfit preview changed the look');
+
   const firstId=await evaluate("document.querySelector('[data-action=edit-wardrobe-draft]').dataset.id");
   const combo=await evaluate(`fetch('/api/outfits').then(r=>r.json()).then(s=>s.outfits.find(o=>o.id===${JSON.stringify(firstId)}))`);
   if(combo.look.top!==2||combo.look.shoes!==2||combo.look.bag!==1||!combo.preview.tags.some(t=>t.id===brandItem))throw new Error('Owned categories or selected brand tag were not saved');
@@ -161,6 +168,7 @@ try{
   await waitFor(`Boolean(document.querySelector('[data-action=duplicate-outfit][data-id="${firstId}"]'))`);
   const idsBefore=await evaluate("fetch('/api/outfits').then(r=>r.json()).then(s=>s.outfits.map(o=>o.id))");
   await tap(`[data-action=duplicate-outfit][data-id="${firstId}"]`);
+  await tap("[data-action=confirm-duplicate-outfit]");
   await waitFor(`document.querySelectorAll('[data-action=duplicate-outfit]').length>${idsBefore.length}`);
   const duplicateId=await evaluate(`fetch('/api/outfits').then(r=>r.json()).then(s=>s.outfits.find(o=>!${JSON.stringify(idsBefore)}.includes(o.id)).id)`);
   await tap('[data-action=select-outfits]');
@@ -218,6 +226,8 @@ try{
   const beforeWear=await evaluate("fetch('/api/state?page=studio').then(r=>r.json()).then(s=>({look:s.me.look,pet:s.petProfile}))");
   await evaluate("document.querySelector('#toast').textContent=''");
   await tap(`[data-action=wear-outfit][data-id="${firstId}"]`);
+  if(JSON.stringify(await evaluate("fetch('/api/state?page=studio').then(r=>r.json()).then(s=>s.me.look)"))!==JSON.stringify(beforeWear.look))throw Error("Wear confirmation changed look");
+  await tap("[data-action=confirm-wear-outfit]");
   await waitFor("document.querySelector('#toast')?.textContent.includes('Outfit worn')");
   const wearCheck=await evaluate(`(async()=>{const s=await fetch('/api/state?page=studio').then(r=>r.json());const o=await fetch('/api/outfits').then(r=>r.json());const {designSlots}=await import('/creations.js');const fashion=new Set([...Object.values(designSlots).flat(),'accessory','phone','extra','headwear']);return {look:s.me.look,pet:s.petProfile,unchanged:Object.keys(s.me.look).filter(k=>!fashion.has(k)).every(k=>s.me.look[k]===${JSON.stringify(beforeWear.look)}[k]),outfit:o.outfits.find(item=>item.id===${JSON.stringify(firstId)}).look}})()`);
   if(!wearCheck.unchanged||JSON.stringify(wearCheck.pet)!==JSON.stringify(beforeWear.pet)||wearCheck.look.top!==wearCheck.outfit.top)throw new Error('Fashion-only wear changed character or pet settings');
