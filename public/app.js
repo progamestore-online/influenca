@@ -738,6 +738,7 @@ function renderChrome() {
   navigation.innerHTML = `<div class="nav-inner">
     <button class="brand" data-action="page" data-id="home">${icon('star')}<span>influenca<span class="brand-dot">.</span></span></button>
     <div id="context-tabs" role="group" hidden></div>
+    ${page==='home'?'<button class="header-refresh" data-action="feed-refresh" aria-label="Refresh feed" title="Refresh feed">&#8635;</button>':''}
     <nav aria-label="Main navigation">${menu.map(([key, title]) => `<button data-action="page" data-id="${key}" aria-label="${t(title)}">${icon(key)}<span>${title}</span></button>`).join('')}</nav>
     <button class="primary create" data-action="page" data-id="studio">${icon('plus')} Create a post</button>
     <button class="identity person" data-action="page" data-id="profile">${avatar(state.me)}<span><strong>${esc(state.me.name)}</strong><small>@${esc(state.me.handle)}</small></span></button>
@@ -938,7 +939,7 @@ function renderPage() {
     main.innerHTML = heading('YOUR COLLECTION', 'Saved posts') + (state.posts.map(postCard).join('') || '<p class="empty">Save a photo or clip from your feed to find it here.</p>') + postPager();
     return;
   }
-  main.innerHTML = `<div class="feed-tools"><button data-action="feed-refresh" aria-label="Refresh feed">&#8635; <span>Refresh</span></button><span role="status" data-feed-status></span>${pendingFeed?'<button data-action="feed-new">Show new posts</button>':''}</div><section aria-label="Feed">${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}${postPager()}</section>`;
+  main.innerHTML = `<div class="feed-tools"><span role="status" data-feed-status></span>${pendingFeed?'<button data-action="feed-new">Show new posts</button>':''}</div><section aria-label="Feed">${state.posts.map(postCard).join('') || '<p class="empty">No posts yet.</p>'}${postPager()}</section>`;
   productThumbs.start(main);
 
 }
