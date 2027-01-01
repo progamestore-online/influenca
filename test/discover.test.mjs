@@ -16,6 +16,10 @@ test('Discover searches public catalogue records and pages active items using st
   return response.json();
  };
  try{
+  const anonymous=await fetch(base+'/api/discover?category=creators');
+  assert.equal(anonymous.status,200);
+  assert.equal(anonymous.headers.get('set-cookie'),null);
+  assert.ok((await anonymous.json()).records.length>0);
   const viewer=await guest(),alice=await guest(),other=await guest();
   await call(alice,'profile',{first:0,last:0,bio:0});
   await call(other,'profile',{first:1,last:1,bio:0});

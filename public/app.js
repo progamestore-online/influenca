@@ -161,6 +161,11 @@ const owned=(key,index)=>!shopPrice(key,index)||Boolean(state?.wardrobe?.owned?.
 let tryItem,profileTurn=0,dragPose,dragOrbit,profileDraft,previewFrame=0;
 let selectedVenue,venueDraft,venueDraftId,designSlot='top',designDraft,brandPanel='collection',brandFilter='All';
 const discover={category:'items',q:'',brand:'',sort:'recent',filter:'',records:[],loaded:false,loading:false,error:false,nextCursor:null,scroll:0};
+if(page==='explore'){
+  for(const key of ['category','q','brand','sort','filter'])if(initialParams.has(key))discover[key]=initialParams.get(key).slice(0,80);
+  if(!['items','creators','brands','venues'].includes(discover.category))discover.category='items';
+  if(!['recent','name'].includes(discover.sort))discover.sort='recent';
+}
 let discoverRequest;
 let brandPage=1,brandSort='newest',showRetired=false,brandPageData={items:[],total:0,page:1,totalPages:0};
 const catalog=()=>state.creations??{brands:[],venues:[],worn:[]};
@@ -488,7 +493,8 @@ let historyIndex=1,restoringHistory=false;
 const historyEntry=(index,target,profile)=>({influencaSession:historySession,index,page:target,...(profile?{profile}:{})});
 const detailPath=(target,id)=>location.pathname+'?'+new URLSearchParams({[detailParams[target]]:id??''});
 const postPath=id=>detailPath('post',id);
-const pagePath=(target,profile)=>target==='post'||(profile&&Object.hasOwn(detailParams,target))?detailPath(target,profile):location.pathname+'#'+target;
+const discoverPath=()=>{const params=new URLSearchParams(Object.fromEntries(['category','q','brand','sort','filter'].filter(key=>discover[key]&&(key!=='brand'||discover.category==='items')).map(key=>[key,discover[key]])));return location.pathname+'?'+params+'#explore';};
+const pagePath=(target,profile)=>target==='post'||(profile&&Object.hasOwn(detailParams,target))?detailPath(target,profile):target==='explore'?discoverPath():location.pathname+'#'+target;
 history.replaceState(historyEntry(0,page,profileId),'',pagePath(page,profileId));
 history.pushState(historyEntry(historyIndex,page,profileId),'',pagePath(page,profileId));
 
@@ -887,6 +893,7 @@ function renderDiscoverResults() {
 }
 
 async function searchDiscover({append=false,focus=false}={}) {
+  if(page==='explore')history.replaceState(history.state,'',discoverPath());
   const cursor=append?discover.nextCursor:null;
   if(append&&(!cursor||discover.loading))return;
   discoverRequest?.abort();

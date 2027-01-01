@@ -62,9 +62,9 @@ export function createDiscover(db,{publicBrand,publicItem,publicVenue,publicIden
     if(category==='brands') return {args:[],sql:`SELECT b.*, ${ascii(brandTitle)} AS name_key, ${choices(brandStyles,'b.style')} AS filter_key,
       ${ascii(space([brandTitle,choices(brandStyles,'b.style'),creatorName,creatorHandle]))} AS search_text
       FROM fashion_brands b JOIN profiles p ON p.id=b.owner`};
-    if(category==='creators') return {args:[player],sql:`SELECT p.id,p.name,p.handle,p.npc,p.rowid AS created,
+    if(category==='creators') return {args:[player,player],sql:`SELECT p.id,p.name,p.handle,p.npc,p.rowid AS created,
       ${ascii(creatorName)} AS name_key, ${ascii(space([creatorName,creatorHandle]))} AS search_text,
-      (SELECT post FROM profile_pictures WHERE player=p.id) AS profile_picture FROM profiles p WHERE p.id<>?`};
+      (SELECT post FROM profile_pictures WHERE player=p.id) AS profile_picture FROM profiles p WHERE (? IS NULL OR p.id<>?)`};
     const venueDetails=Object.entries(venueOptions).map(([key,options])=>choices(options,`json_extract(v.design, '$.${key}')`));
     return {args:venueArgs,sql:`SELECT v.id,v.created,v.owner,v.first,v.last,v.design, ${ascii(venueTitle)} AS name_key,
       'Community' AS filter_key, ${ascii(space([venueTitle,...venueDetails]))} AS search_text FROM photo_venues v ${authored}`};

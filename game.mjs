@@ -580,6 +580,12 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       }
       fail(405,'Method unavailable.');
     }
+    // Public catalogue reads must not create a guest profile or session.
+    if(req.method==='GET'&&url.pathname==='/api/discover'){
+      const token=/(?:^|;\s*)influenca=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie??'')?.[1];
+      const viewer=token?db.prepare('SELECT player FROM sessions WHERE token=?').get(token)?.player:null;
+      return json(res,discover.search(viewer??null,url.searchParams));
+    }
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
     if(req.method==='GET'&&action==='shop-wishlist')return json(res,{items:shopWishlist(player)});
@@ -729,7 +735,6 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       return json(res,postPage(player,page,url.searchParams.get('profile'),cursor));
     }
     if (req.method === 'GET' && action === 'state') return json(res, snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
-    if (req.method === 'GET' && action === 'discover') return json(res,discover.search(player,url.searchParams));
     if(req.method==='GET'&&action==='brand-items'){
       const id=field(url.searchParams.get('brand'),60,true),brand=db.prepare('SELECT * FROM fashion_brands WHERE id=?').get(id);
       if(!brand)fail(404,'Brand unavailable.');
