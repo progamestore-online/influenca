@@ -34,3 +34,15 @@ test('wardrobe purchases use earned game coins, manual poses are bounded, and pu
  }finally{await new Promise(r=>server.close(r));}
 });
 
+
+ test('closet reconciles purchased and missing IDs without exposing another player or changing the look',async()=>{
+ const {mkdtemp,rm}=await import('node:fs/promises');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {DatabaseSync}=await import('node:sqlite');
+ const dir=await mkdtemp(join(tmpdir(),'closet-test-')),file=join(dir,'game.sqlite');const server=createGame(file).listen(0,'127.0.0.1');await once(server,'listening');const base='http://127.0.0.1:'+server.address().port;
+ try{
+  const initial=await fetch(base+'/api/state'),cookie=initial.headers.get('set-cookie').split(';')[0],state=await initial.json();
+  const other=await fetch(base+'/api/state'),otherCookie=other.headers.get('set-cookie').split(';')[0];
+  const db=new DatabaseSync(file);db.prepare('INSERT INTO wardrobe_purchases VALUES (?,?,?,?)').run(state.me.id,'top',6,45);db.prepare('INSERT INTO wardrobe_purchases VALUES (?,?,?,?)').run(state.me.id,'retired',999,17);db.close();
+  const get=async(path,c=cookie)=>(await fetch(base+'/api/'+path,{headers:{Cookie:c}})).json();
+  const closet=await get('my-closet'), ids=closet.items.map(i=>i.id);assert.equal(new Set(ids).size,ids.length);assert.ok(ids.includes('top:6'));assert.ok(ids.includes('retired:999'));assert.equal(closet.items.find(i=>i.id==='retired:999').missing,true);assert.equal(closet.items.find(i=>i.id==='top:6').price,45);assert.ok(closet.items.some(i=>i.starter));assert.ok(!(await get('my-closet',otherCookie)).items.some(i=>i.id==='top:6'));assert.deepEqual((await get('state')).me.look,state.me.look);
+ }finally{await new Promise(r=>server.close(r));await rm(dir,{recursive:true,force:true});}
+});

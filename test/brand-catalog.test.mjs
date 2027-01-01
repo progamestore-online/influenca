@@ -32,6 +32,7 @@ test('catalog migrates old rows, pages a full collection and preserves retired s
   await call(visitor,`brand-items?brand=${brand.id}&retired=true`,null,403);
   const retired=await call(owner,`brand-items?brand=${brand.id}&retired=true`);assert.equal(retired.items[0].id,id);assert.equal(retired.items[0].retired,true);
   const saved=await call(visitor,'state');assert.equal(saved.creations.collection[0].id,id);assert.equal(saved.creations.worn[0].id,id);
+  const closet=(await call(visitor,'my-closet')).items.filter(item=>item.id===id);assert.equal(closet.length,1);assert.equal(closet[0].retired,true);assert.equal(closet[0].collected,true);assert.equal(closet[0].brand.id,brand.id);assert.deepEqual(closet[0].design,design);assert.deepEqual((await call(visitor,'state')).me.look,saved.me.look);
   await call(owner,'retire-brand-item',{item:id,retired:false});assert.equal((await call(visitor,`brand-items?brand=${brand.id}`)).total,120);
   const db=new DatabaseSync(file);assert.equal(db.prepare('SELECT retired FROM brand_items WHERE id=?').get(id).retired,0);db.close();
  }finally{await new Promise(r=>server.close(r));rmSync(dir,{recursive:true,force:true});}

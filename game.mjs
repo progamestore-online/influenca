@@ -391,6 +391,22 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now}={}) {
     }
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
+    if (req.method === 'GET' && action === 'my-closet') {
+      const purchases=db.prepare('SELECT slot,item,price FROM wardrobe_purchases WHERE player=?').all(player);
+      const items=purchases.map(row=>{
+        const id=itemKey(row.slot,row.item), entry=clothes[row.slot]?.[row.item];
+        const known=shopItems.some(item=>item.key===row.slot&&item.index===row.item);
+        return {id,key:id,slot:row.slot,index:row.item,name:entry?.[0]??id,thumbnail:null,price:row.price,brand:null,collected:false,starter:false,owned:true,missing:!known||!entry,design:known&&entry?{[row.slot]:row.item}:null};
+      });
+      const purchased=new Set(items.map(item=>item.id));
+      for(const slot of ['top','bottom','shoes','bag','glasses','earrings','necklace','accessory','headwear','phone','extra','hairstyle']){
+        const index=defaultLook[slot],id=itemKey(slot,index),entry=clothes[slot]?.[index];
+        if(entry&&!purchased.has(id))items.push({id,key:id,slot,index,name:entry[0],thumbnail:null,price:0,brand:null,collected:false,starter:true,owned:true,design:{[slot]:index}});
+      }
+      const brands=db.prepare(`SELECT DISTINCT i.*,b.first,b.last,c.item AS collected_id FROM brand_items i JOIN fashion_brands b ON b.id=i.brand LEFT JOIN collected_brand_items c ON c.item=i.id AND c.player=? WHERE b.owner=? OR c.item IS NOT NULL`).all(player,player);
+      for(const row of brands){const item=publicItem(row);items.push({...item,key:item.id,index:null,thumbnail:null,price:null,brand:{id:item.brand,name:brandName(row.first,row.last)},collected:Boolean(row.collected_id),starter:false,owned:true});}
+      return json(res,{items});
+    }
     if (req.method === 'GET' && action === 'pet') return json(res,petProfile(player));
     if (req.method === 'POST' && action === 'pet') {
       const data=await jsonBody(req);

@@ -506,6 +506,7 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 #wizard-preview{display:block;width:auto;max-width:100%;height:min(39vh,360px);object-fit:contain;margin:auto}
 
 .shop-filters,.shop-pages{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:12px 0}.shop-filters button,.shop-pages button,.shop-card button{min-height:44px}.shop-cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.shop-card{display:flex;flex-direction:column;gap:6px;min-width:0;padding:8px;border:1px solid var(--line,#ddd);border-radius:10px}.shop-card canvas{width:100%;height:auto;aspect-ratio:4/5;object-fit:contain;border-radius:6px}.shop-card>div{display:flex;flex-wrap:wrap;gap:4px}.shop-card button{padding:6px}.shop-pages span{white-space:nowrap}@media(max-width:620px){.shop-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.closet-filters label{display:block;margin:8px 0}.closet-filters input,.closet-filters select{max-width:100%;min-height:44px}.closet-filters button[aria-pressed=true]{color:var(--purple);border-color:var(--purple)}.closet-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(130px,100%),1fr));gap:8px}.closet-card{min-width:0}.closet-card button{display:flex;flex-direction:column;align-items:stretch;text-align:left;width:100%;height:100%;gap:5px;padding:8px;border:1px solid var(--line);border-radius:10px;overflow-wrap:anywhere}.closet-card canvas,.closet-missing{display:block;width:100%;aspect-ratio:4/5;height:auto;background:var(--wash);border-radius:6px}.closet-missing{padding:10px}.closet-card small{color:var(--muted)}
 
 /* A single canvas is reused as the reader changes editorial pages. */
 .post-media.has-carousel{aspect-ratio:auto}
@@ -524,3 +525,4 @@ body.editing-look .layout { height:100dvh; overflow:hidden; }
 .carousel-controls button[data-action="carousel-page"] span{width:9px;height:9px;border:1.5px solid currentColor;border-radius:50%}
 .carousel-controls button[data-action="carousel-page"][aria-pressed="true"] span{background:currentColor}
 .wizard-footer{position:sticky;bottom:-16px;z-index:2;background:var(--card);padding:8px 0 max(8px,env(safe-area-inset-bottom));margin-top:8px}
+.closet-render-fallback{display:none}.closet-card canvas[data-rendered=false]+.closet-render-fallback{display:block}
