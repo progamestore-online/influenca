@@ -794,3 +794,5 @@ select:focus-visible { outline:2px solid var(--purple); outline-offset:3px; }
 .runway-card canvas{display:block;width:100%;height:auto;background:radial-gradient(ellipse at 50% 0,#9884a0,#211b2b 68%,#100e14)}
 .runway-card button{width:100%}
 @media(max-width:600px){.runway-grid{grid-template-columns:1fr}}
+.rec-card--external{border:1px solid var(--accent, #a6799b);overflow-wrap:anywhere}
+.rec-card--external a{display:inline-flex;align-items:center;min-height:44px;padding:0 .75rem}

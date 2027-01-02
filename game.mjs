@@ -11,6 +11,7 @@ import {validGrade} from './public/photo-grade.js';
 import {createDiscover} from './discover.mjs';
 import {draftUuid,sameDraftLook,studioDraftLimit,validStudioDraftRecipe} from './public/studio-draft-recipe.js';
 import {queueCommunityPost,queueCommunityRemoval} from './community-outbox.mjs';
+import {communityRecommendationsConfig,readRecommendations} from './public/community-recommendations.js';
 
 const demoCreators = [
   ['mila', 'milavoss', 'Mila Voss', 'Color theory, city walks and a good coat.', 'Paris', 'The cherry coat made its first appearance in Paris today.', 'cherry.jpg', 128],
@@ -109,7 +110,7 @@ function thumbnailBytes(value) {
 }
 function thumbnailType(bytes){return bytes[0]===137?'image/png':'image/jpeg';}
 
-export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communityEnabled=false}={}) {
+export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communityEnabled=false,recommendations={}}={}) {
   // This store is deliberately process-local, as requested for runway events.
   const runwayEntries = new Map(), runwayVotes = new Map(), runwayRewards = new Map();
   const runwayReward = player => runwayRewards.get(player) ?? {coins:0,points:0};
@@ -445,17 +446,19 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
 
   function decodeFeedCursor(after){
     const validId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,60}$/.test(id);
-    if(after.length>3000||!/^[a-zA-Z0-9_-]+$/.test(after))fail(400,'Invalid feed cursor.');
+    if(after.length>40000||!/^[a-zA-Z0-9_-]+$/.test(after))fail(400,'Invalid feed cursor.');
     let decoded;
     try{decoded=JSON.parse(Buffer.from(after,'base64url').toString('utf8'));}
     catch{fail(400,'Invalid feed cursor.');}
-    const {watermark,rowWatermark,anchor,discovery,offset}=decoded??{};
+    const {watermark,rowWatermark,anchor,discovery,offset,seenExternalIds=[],localSinceExternal=0}=decoded??{};
     if(!Number.isSafeInteger(watermark)||!Number.isSafeInteger(rowWatermark)||rowWatermark<0||!(anchor===null||Array.isArray(anchor)&&anchor.length===2&&
        Number.isSafeInteger(anchor[0])&&validId(anchor[1]))||!Array.isArray(discovery)||discovery.length>discoveryPoolSize*2||
        !discovery.every(entry=>Array.isArray(entry)&&entry.length===2&&['brand','post'].includes(entry[0])&&validId(entry[1]))||
        new Set(discovery.map(entry=>entry.join(':'))).size!==discovery.length||
-       !Number.isInteger(offset)||offset<0||offset>discovery.length)fail(400,'Invalid feed cursor.');
-    return {watermark,rowWatermark,anchor,discovery,offset};
+       !Number.isInteger(offset)||offset<0||offset>discovery.length||!Array.isArray(seenExternalIds)||seenExternalIds.length>200||
+       !seenExternalIds.every(id=>typeof id==='string'&&/^canvas-club:[0-9a-f-]{36}$/i.test(id))||new Set(seenExternalIds).size!==seenExternalIds.length||
+       !Number.isInteger(localSinceExternal)||localSinceExternal<0||localSinceExternal>6)fail(400,'Invalid feed cursor.');
+    return {watermark,rowWatermark,anchor,discovery,offset,seenExternalIds,localSinceExternal};
   }
 
   function feedBrandItem(player,id){
@@ -466,15 +469,19 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       item:{...publicItem(item),collected:Boolean(item.collected)}}:null;
   }
 
-  function homeFeed(player,after){
+  async function homeFeed(player,after){
     const watermark=now();
-    const cursor=after?decodeFeedCursor(after):{watermark,rowWatermark:db.prepare('SELECT COALESCE(MAX(rowid),0) AS n FROM posts').get().n,anchor:null,discovery:feedDiscovery(player,watermark),offset:0};
+    const cursor=after?decodeFeedCursor(after):{watermark,rowWatermark:db.prepare('SELECT COALESCE(MAX(rowid),0) AS n FROM posts').get().n,anchor:null,discovery:feedDiscovery(player,watermark),offset:0,seenExternalIds:[],localSinceExternal:0};
+    const external=cursor.seenExternalIds.length>=200?[]:await readRecommendations({enabled:recommendations.enabled??communityRecommendationsConfig.enabled,reader:recommendations.reader,verify:recommendations.verify,seenExternalIds:cursor.seenExternalIds,watermark:cursor.watermark,warn:recommendations.warn});
     const limit=20,discoveryLimit=8;
     const excluded=cursor.discovery.filter(([kind])=>kind==='post').map(([,id])=>id);
     const primary=postPage(player,'following',null,cursor.anchor,{limit,watermark:cursor.watermark,rowWatermark:cursor.rowWatermark,excluded});
     const posts=[];
     let primaryIndex=0,discoveryCount=0;
     while(posts.length<limit){
+      if(cursor.localSinceExternal>=6&&external.length&&cursor.seenExternalIds.length<200){
+        const item=external.shift();posts.push(item);cursor.seenExternalIds.push(item.sourceGame+':'+item.sourcePostId);cursor.localSinceExternal=0;continue;
+      }
       const main=primary.posts[primaryIndex];
       if(discoveryCount<discoveryLimit&&(!main||posts.length%4===3)){
         let added=false;
@@ -483,6 +490,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
           const item=kind==='brand'?feedBrandItem(player,id):postPage(player,'post',id,null,{exact:true,limit:1}).posts[0];
           if(!item)continue;
           posts.push(kind==='post'?{...item,suggested:true}:item);
+          cursor.localSinceExternal=Math.min(6,cursor.localSinceExternal+1);
           discoveryCount++;
           added=true;
           break;
@@ -490,7 +498,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
         if(added)continue;
       }
       if(!main||posts.length>=limit)break;
-      posts.push(main);primaryIndex++;
+      posts.push(main);primaryIndex++;cursor.localSinceExternal=Math.min(6,cursor.localSinceExternal+1);
     }
     const last=primary.posts[primaryIndex-1];
     if(last)cursor.anchor=[last.created,last.id];
@@ -498,7 +506,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
     return {posts,nextCursor:hasMore?Buffer.from(JSON.stringify(cursor)).toString('base64url'):null,trendingPosts:[],newBrandPosts:[]};
   }
 
-  function snapshot(player, page, target, selectedVenue) {
+  async function snapshot(player, page, target, selectedVenue) {
     const catalogueOnly=['explore','item'].includes(page);
     const profiles = db.prepare(`
       SELECT id, handle, name, bio, look, npc,
@@ -548,7 +556,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       FROM brief_rewards WHERE player=?
     `).get(player) : undefined;
     const leaderboard = db.prepare('SELECT player, score FROM brief_rewards WHERE day = ? ORDER BY score DESC, submitted ASC, player ASC LIMIT 20').all(brief.id);
-    const feed = page === 'home' ? homeFeed(player) : null;
+    const feed = page === 'home' ? await homeFeed(player) : null;
     return {
       communityEnabled,
       me: profiles.find(profile => profile.id === player), wardrobe:wallet(player), creations:catalogue(player,target,profiles.find(profile=>profile.id===player).look,selectedVenue,page), profiles, connections, activity:activity.filter(item=>item.kind!=='comment'||commentChoices.includes(item.message)).map(item=>({...item,message:item.kind==='like'&&!captionChoices.includes(item.message)?'':item.message})), brief, entered, leaderboard, ...(briefProgress ? {briefProgress} : {}), ...(['studio','pet','outfits'].includes(page)?{petProfile:petProfile(player)}:{}),
@@ -816,14 +824,14 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       db.prepare('DELETE FROM outfit_library WHERE player=? AND id=?').run(player,id);
       return json(res,{ok:true});
     }
-    if (req.method === 'GET' && action === 'feed') return json(res,homeFeed(player,url.searchParams.get('after')??url.searchParams.get('cursor')));
+    if (req.method === 'GET' && action === 'feed') return json(res,await homeFeed(player,url.searchParams.get('after')??url.searchParams.get('cursor')));
     if (req.method === 'GET' && action === 'posts') {
       const page = url.searchParams.get('page');
       if (!Object.hasOwn(postFilters,page)) fail(400,'Choose a post list.');
       const cursor = readPostCursor(url.searchParams.get('cursor'));
       return json(res,postPage(player,page,url.searchParams.get('profile'),cursor));
     }
-    if (req.method === 'GET' && action === 'state') return json(res, snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
+    if (req.method === 'GET' && action === 'state') return json(res, await snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
     if(req.method==='GET'&&action==='brand-items'){
       const id=field(url.searchParams.get('brand'),60,true),brand=db.prepare('SELECT * FROM fashion_brands WHERE id=?').get(id);
       if(!brand)fail(404,'Brand unavailable.');

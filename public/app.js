@@ -1,4 +1,5 @@
 import {captureCommunityThumbnail} from './community-thumbnail.js';
+import {renderExternalRecommendation} from './community-recommendations.js';
 import {editorModes, editorControls} from './editor-groups.js';
 import {createFrameBudget,createFrameQueue} from './frame-budget.js';
 import { draw as drawFlat, clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, fashionPoses, clampPose, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
@@ -806,6 +807,7 @@ async function loadMorePosts(button) {
 }
 
 function postCard(post) {
+  if(post.kind==='external')return renderExternalRecommendation(post);
   if(post.kind==='brand')return `<article class="post brand-feed-post" data-post="${esc(post.id)}"><div class="post-header"><button class="subtle" data-action="brand" data-id="${esc(post.item.brand)}">${esc(post.brandName)}</button><span class="feed-attribution">New release</span></div><button class="brand-feed-link" data-action="try-brand-item" data-id="${esc(post.item.id)}">${productThumb(post.item)}<strong>${esc(post.item.name)}</strong><span class="brand-feed-cta">${t('Try on')} →</span></button></article>`;
   const person = profileFor(post.author) ?? { id: post.author, name: post.name, handle: post.handle };
   const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Fashion editorial" loading="lazy">`
