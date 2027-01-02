@@ -181,7 +181,8 @@ export function createCharacter(scene,look,shot,productSlot=null){
 
  // The sculpted CC0 mesh and real shape targets are separate from the outfit renderer.
  const head=[0,2.78,.025];
- if(!productSlot){(look.faceModel===2?makeVroidHead:makeEditorialHead)(headRoot,look,shot,proportions.neckFit);hairStyle(headRoot,look,head,proportions);}
+ if(!productSlot)(look.faceModel===2?makeVroidHead:makeEditorialHead)(headRoot,look,shot,proportions.neckFit);
+ if(!productSlot||productSlot==='hairstyle'||productSlot==='extra'){const hairStart=headRoot.children.length;hairStyle(headRoot,look,head,proportions);markProduct(headRoot,hairStart,productSlot,productSlot);}
  // Head rotates slightly as a single pose; model clothes are layered silhouettes.
  const waistFactor=1+v('waistMorph')*.31;if(couture)editorialBodice(body,top,trim,skin,{fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});else makeTop(body,top,trim,{kind:look.top,fit:v('topFitMorph'),length:v('topLengthMorph'),waist:waistFactor,fold:v('topFoldMorph'),neckline:look.neckline});
  if(look.neckline===2){box(body,trim,[0,2.24,.162],[.26,.022,.021]);for(let side of [-1,1])box(body,trim,[side*.13,2.28,.15],[.025,.10,.023]);}

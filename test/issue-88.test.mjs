@@ -1,0 +1,42 @@
+﻿import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync,existsSync} from 'node:fs';
+import {chromium} from 'playwright-core';
+import {translate} from '../public/i18n.js';
+import * as THREE from 'three';
+import {build} from 'esbuild';
+import {writeFile,unlink} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+const output=new URL('../.issue-88-'+randomUUID()+'.mjs',import.meta.url);
+const bundle=await build({entryPoints:['src/render3d.js'],bundle:true,platform:'node',format:'esm',packages:'external',write:false,logLevel:'silent'});
+await writeFile(output,bundle.outputFiles[0].contents);
+globalThis.document={createElement:()=>({getContext:()=>new Proxy({},{get:()=>()=>{}})})};
+const {createCharacter}=await import(output.href);await unlink(output);
+import {defaultLook,defaultShot} from '../public/studio.js';
+const app=readFileSync(new URL('../public/app.js',import.meta.url),'utf8');
+const css=readFileSync(new URL('../public/style.css',import.meta.url),'utf8');
+const renderer=readFileSync(new URL('../src/render3d.js',import.meta.url),'utf8');
+const section=(a,b)=>app.slice(app.indexOf(a),app.indexOf(b,app.indexOf(a)));
+const panel=section('function closetPanel(){','function closetWearButton(');
+const input=section("main.addEventListener('input',event=>{\n if(page==='outfits'", "main.addEventListener('change', async event =>");
+test('issue 88: translations and detail origins',()=>{
+ assert.match(app,/closetFilter='All owned'/);assert.match(app,/function detailBack\(\).*navigationParent/);
+ assert.equal((app.match(/detailBack\(\)/g)||[]).length,4);
+ for(const lang of ['en','zh','ja','ko'])for(const key of ['follower','item','items','No purchased items yet. See All owned.'])assert.ok(translate(key,lang));
+ assert.match(renderer,/productSlot==='hairstyle'\|\|productSlot==='extra'/);
+ assert.match(css,/\.draft-actions::after/);
+});
+test('hairstyle and extra previews have product meshes',()=>{for(const slot of ['hairstyle','extra']){const scene=new THREE.Scene();const root=createCharacter(scene,defaultLook,defaultShot,slot);let count=0;root.traverse(o=>{if(o.isMesh&&o.userData.productSlot===slot)count++});assert.ok(count>0,slot);}});
+const chrome=process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe';
+for(const [width,height] of [[390,844],[320,568]])test(`issue 88 synthetic closet at ${width}x${height}`,{skip:!existsSync(chrome),timeout:30000},async()=>{
+ const browser=await chromium.launch({executablePath:chrome,headless:true,args:['--no-sandbox']});
+ try{const page=await browser.newPage({viewport:{width,height},isMobile:true,hasTouch:true});
+ await page.setContent('<style>'+css+'</style><main></main><nav><button>Feed</button><button>Discover</button></nav><div class="outfit-toolbar draft-actions"><button>Cancel</button><button>Shop</button><button>Save</button></div>');
+ const geometry=await page.evaluate(()=>{const bar=document.querySelector('.draft-actions').getBoundingClientRect(),nav=document.querySelector('nav').getBoundingClientRect();const y=(bar.bottom+nav.top)/2;return {gap:nav.top-bar.bottom,hit:document.elementFromPoint(innerWidth/2,y)?.closest('.draft-actions,nav')!==null}});assert.ok(geometry.gap<=12);assert.equal(geometry.hit,true);
+ const back=section('function detailBack(){','function renderDiscoverItem()');await page.evaluate(code=>{(0,eval)(`let navigationParent='home';const t=x=>x;${code};document.body.insertAdjacentHTML('beforeend',detailBack());`);},back);assert.equal(await page.locator('button.subtle').getAttribute('data-id'),'home');assert.match(await page.locator('button.subtle').innerText(),/Feed/);
+ await page.evaluate(({panel,input})=>{(0,eval)(`let closetItems=[{id:'shoes:0',name:'Black boots',slot:'shoes',index:0,starter:true},{id:'bag:0',name:'None',slot:'bag',index:0,starter:true},{id:'hairstyle:0',name:'Long',slot:'hairstyle',index:0,starter:true},{id:'extra:0',name:'Polished',slot:'extra',index:0,starter:true}],closetFilter='All owned',closetCategory='All',wardrobeSearch='',closetLoaded=true,closetError=false,page='outfits',wardrobeDraft;const main=document.querySelector('main'),t=x=>x,esc=x=>String(x),controlLabel=x=>x,closetWearButton=()=>'';${panel}\n function renderOutfits(){main.innerHTML=closetPanel()}\n${input}\n renderOutfits();window.setFilter=x=>{closetFilter=x;renderOutfits()};`);},{panel,input});
+ assert.match(await page.locator('[role=status]').innerText(),/4 items/);assert.equal(await page.locator('.closet-empty-preview').count(),1);assert.doesNotMatch(await page.locator('main').innerText(),/Preview unavailable.*(?:bag|extra|hairstyle):/);
+ const search=page.locator('[data-wardrobe-search]');await search.pressSequentially('boots');assert.match(await page.locator('[role=status]').innerText(),/1 item$/);assert.equal(await search.evaluate(e=>document.activeElement===e),true);assert.equal(await search.inputValue(),'boots');
+ await page.evaluate(()=>{document.querySelector('[data-wardrobe-search]').value='';document.querySelector('[data-wardrobe-search]').dispatchEvent(new Event('input',{bubbles:true}));window.setFilter('Purchased')});assert.match(await page.locator('main').innerText(),/No purchased items yet/);
+ }finally{await browser.close();}
+});
