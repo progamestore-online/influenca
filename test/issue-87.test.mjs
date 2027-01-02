@@ -4,6 +4,7 @@ import {existsSync,readFileSync} from 'node:fs';
 import {chromium} from 'playwright-core';
 import {clothes,shopPrice} from '../public/studio.js';
 
+test('Contrast high-top trainers exist in the catalogue',()=>{assert.ok(clothes.shoes.some(([name])=>name==='Contrast high-top trainers'));});
 test('Mary Janes are a priced catalogue item',()=>{assert.equal(clothes.shoes[4][0],'Mary Janes');assert.equal(shopPrice('shoes',4),35);});
 
 const chrome=process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe';
