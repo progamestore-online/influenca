@@ -111,15 +111,17 @@ function thumbnailBytes(value) {
 function thumbnailType(bytes){return bytes[0]===137?'image/png':'image/jpeg';}
 
 export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communityEnabled=false,recommendations={}}={}) {
-  // This store is deliberately process-local, as requested for runway events.
-  const runwayEntries = new Map(), runwayVotes = new Map(), runwayRewards = new Map();
-  const runwayReward = player => runwayRewards.get(player) ?? {coins:0,points:0};
-  const addRunwayReward = (player,coins,points) => {const reward=runwayReward(player);runwayRewards.set(player,{coins:reward.coins+coins,points:reward.points+points});};
+  const runwayReward = player => db.prepare('SELECT COALESCE(SUM(coins),0) AS coins, COALESCE(SUM(points),0) AS points FROM runway_rewards WHERE player=?').get(player);
+  const addRunwayReward = (key,player,coins,points) => db.prepare('INSERT OR IGNORE INTO runway_rewards(id,player,coins,points) VALUES (?,?,?,?)').run(key,player,coins,points);
+  const runwayEntry = row => row && ({id:row.id,eventId:row.event_id,player:row.player,recipe:JSON.parse(row.recipe),score:row.score});
+  const runwayEntriesFor = event => db.prepare('SELECT * FROM runway_entries WHERE event_id=? ORDER BY rowid').all(event).map(runwayEntry);
+  const runwayVoteCount = id => db.prepare('SELECT COUNT(*) AS count FROM runway_votes WHERE entry_id=?').get(id).count;
+  const runwayVoted = (event,player) => !!db.prepare('SELECT 1 FROM runway_votes WHERE event_id=? AND voter=?').get(event,player);
   function runwayBadges(player){
-    const current=Number(currentRunwayEvent(now()).id),days=new Set([...runwayEntries.values()].map(entry=>Number(entry.eventId)).filter(day=>day<current));
+    const current=Number(currentRunwayEvent(now()).id),days=new Set(db.prepare('SELECT DISTINCT event_id FROM runway_entries').all().map(row=>Number(row.event_id)).filter(day=>day<current));
     const badges=[];
     for(const day of days){
-      const ranked=[...runwayEntries.values()].filter(entry=>Number(entry.eventId)===day).map(entry=>({entry,votes:[...runwayVotes.values()].filter(v=>v.entryId===entry.id).length})).sort((a,b)=>b.votes-a.votes||b.entry.score-a.entry.score||a.entry.id.localeCompare(b.entry.id));
+      const ranked=runwayEntriesFor(String(day)).map(entry=>({entry,votes:runwayVoteCount(entry.id)})).sort((a,b)=>b.votes-a.votes||b.entry.score-a.entry.score||a.entry.id.localeCompare(b.entry.id));
       const position=ranked.findIndex(row=>row.entry.player===player);
       if(position>=0&&position<3)badges.push({eventId:String(day),position:position+1});
     }
@@ -189,6 +191,19 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
     CREATE TABLE IF NOT EXISTS profile_pictures (
       player TEXT PRIMARY KEY REFERENCES profiles(id), post TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE, photo_index INTEGER
     );
+    CREATE TABLE IF NOT EXISTS runway_entries (
+      id TEXT PRIMARY KEY, event_id TEXT NOT NULL, player TEXT NOT NULL REFERENCES profiles(id),
+      recipe TEXT NOT NULL, score INTEGER NOT NULL, UNIQUE(event_id,player)
+    );
+    CREATE TABLE IF NOT EXISTS runway_votes (
+      event_id TEXT NOT NULL, voter TEXT NOT NULL REFERENCES profiles(id),
+      entry_id TEXT NOT NULL REFERENCES runway_entries(id), PRIMARY KEY(event_id,voter)
+    );
+    CREATE INDEX IF NOT EXISTS runway_votes_by_entry ON runway_votes(entry_id);
+    CREATE TABLE IF NOT EXISTS runway_rewards (
+      id TEXT PRIMARY KEY, player TEXT NOT NULL REFERENCES profiles(id), coins INTEGER NOT NULL, points INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS runway_rewards_by_player ON runway_rewards(player);
     CREATE TABLE IF NOT EXISTS brief_entries (
       day TEXT NOT NULL, player TEXT NOT NULL REFERENCES profiles(id),
       post TEXT NOT NULL UNIQUE REFERENCES posts(id) ON DELETE CASCADE,
@@ -695,13 +710,13 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
     const action = url.pathname.slice(5);
     if(action.startsWith('runway/')) {
       const event=currentRunwayEvent(now());
-      const entries=()=>[...runwayEntries.values()].filter(entry=>entry.eventId===event.id);
-      const publicEntry=entry=>{const profile=db.prepare('SELECT id,name,handle,npc FROM profiles WHERE id=?').get(entry.player);return {id:entry.id,player:entry.player,handle:publicIdentity(profile).handle,recipe:entry.recipe,look:entry.recipe.look,score:entry.score,votes:[...runwayVotes.values()].filter(v=>v.entryId===entry.id).length};};
+      const entries=()=>runwayEntriesFor(event.id);
+      const publicEntry=entry=>{const profile=db.prepare('SELECT id,name,handle,npc FROM profiles WHERE id=?').get(entry.player);return {id:entry.id,player:entry.player,handle:publicIdentity(profile).handle,recipe:entry.recipe,look:entry.recipe.look,score:entry.score,votes:runwayVoteCount(entry.id)};};
       if(req.method==='GET'&&action==='runway/current')return json(res,event);
-      if(req.method==='GET'&&action==='runway/entries')return json(res,{event,entries:entries().map(publicEntry),voted:runwayVotes.has(event.id+':'+player),entered:entries().some(e=>e.player===player)});
+      if(req.method==='GET'&&action==='runway/entries')return json(res,{event,entries:entries().map(publicEntry),voted:runwayVoted(event.id,player),entered:entries().some(e=>e.player===player)});
       if(req.method==='GET'&&action==='runway/duel'){
         const candidates=entries().filter(entry=>entry.player!==player);
-        if(runwayVotes.has(event.id+':'+player)||candidates.length<2)return json(res,{done:true});
+        if(runwayVoted(event.id,player)||candidates.length<2)return json(res,{done:true});
         return json(res,{a:publicEntry(candidates[0]),b:publicEntry(candidates[1])});
       }
       if(req.method==='GET'&&action==='runway/leaderboard')return json(res,{entries:entries().map(publicEntry).sort((a,b)=>b.votes-a.votes||b.score-a.score||a.id.localeCompare(b.id)).slice(0,10)});
@@ -712,17 +727,18 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
         const look={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
         const recipe={look,shot:{pose:0,frame:1,motion:data.motion??motions.indexOf(event.motion)},style:{filter:photoFilters[0],effect:photoEffects[0],light:lightPresets[0]}};
         const entry={id:randomUUID(),eventId:event.id,player,recipe,score:scoreRunwayEntry(recipe,event)};
-        runwayEntries.set(entry.id,entry);addRunwayReward(player,5,5);return json(res,{entry_id:entry.id,score:entry.score});
+        db.transaction(()=>{db.prepare('INSERT INTO runway_entries(id,event_id,player,recipe,score) VALUES (?,?,?,?,?)').run(entry.id,event.id,player,JSON.stringify(recipe),entry.score);addRunwayReward('entry:'+entry.id,player,5,5);});return json(res,{entry_id:entry.id,score:entry.score});
       }
       if(req.method==='POST'&&action==='runway/vote'){
-        const data=await jsonBody(req),entry=runwayEntries.get(data.entry_id);
+        const data=await jsonBody(req),entry=typeof data.entry_id==='string'?runwayEntry(db.prepare('SELECT * FROM runway_entries WHERE id=?').get(data.entry_id)):null;
         if(Object.keys(data).length!==1||typeof data.entry_id!=='string'||!entry||entry.eventId!==event.id)fail(400,'Choose an entry.');
         if(entry.player===player)fail(403,'You cannot vote for your own entry.');
-        const key=event.id+':'+player;
-        if(runwayVotes.has(key))fail(409,'You have already voted in this event.');
-        runwayVotes.set(key,{entryId:entry.id});
-        addRunwayReward(player,5,5);
-        if([...runwayVotes.values()].filter(v=>v.entryId===entry.id).length<=10)addRunwayReward(entry.player,10,5);
+        if(runwayVoted(event.id,player))fail(409,'You have already voted in this event.');
+        db.transaction(()=>{
+          db.prepare('INSERT INTO runway_votes(event_id,voter,entry_id) VALUES (?,?,?)').run(event.id,player,entry.id);
+          addRunwayReward('vote:'+event.id+':'+player,player,5,5);
+          if(runwayVoteCount(entry.id)<=10)addRunwayReward('received:'+event.id+':'+player,entry.player,10,5);
+        });
         return json(res,{ok:true});
       }
     }
