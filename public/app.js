@@ -133,6 +133,7 @@ const icons = {
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   clip: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+  play: '<path d="M8 5v14l11-7z" fill="currentColor" stroke="none"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
   edit: '<path d="M4 20l4-.8L19 8.2 15.8 5 4.8 16zM14.5 6.3l3.2 3.2"/>',
@@ -806,7 +807,7 @@ function postCard(post) {
   if(post.kind==='brand')return `<article class="post brand-feed-post" data-post="${esc(post.id)}"><div class="post-header"><button class="subtle" data-action="brand" data-id="${esc(post.item.brand)}">${esc(post.brandName)}</button><span class="feed-attribution">New release</span></div><button class="brand-feed-link" data-action="try-brand-item" data-id="${esc(post.item.id)}">${productThumb(post.item)}<strong>${esc(post.item.name)}</strong><span class="brand-feed-cta">${t('Try on')} →</span></button></article>`;
   const person = profileFor(post.author) ?? { id: post.author, name: post.name, handle: post.handle };
   const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Fashion editorial" loading="lazy">`
-    : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="${post.recipe.style?.finish==='Magazine finish'?720:540}" height="${post.recipe.style?.finish==='Magazine finish'?896:672}" aria-label="${post.recipe.kind==='clip'?'Fashion clip':'Fashion photo'}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
+    : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="${post.recipe.style?.finish==='Magazine finish'?720:540}" height="${post.recipe.style?.finish==='Magazine finish'?896:672}" aria-label="${post.recipe.kind==='clip'?'Fashion clip':'Fashion photo'}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}" aria-label="${esc(t('Play clip'))}">${icon('play')}</button>`:''}</div>`
     : '<p class="empty">Photo unavailable.</p>';
   return `<article class="post" data-post="${esc(post.id)}">
     <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}${post.suggested?` · ${t('Trending creator')} · ${person.followers} ${t('followers')}`:''}</small></span></button>
