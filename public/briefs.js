@@ -17,6 +17,25 @@ export const briefs = [
 ];
 
 const dayMs = 86400000;
+
+// The template id identifies a theme; the event id identifies one UTC day.
+export const runwayEvents = [
+  {id:'neon-catwalk',theme:'Neon Catwalk',motion:'Catwalk & Turn',criteria:[['top',4,'Blue jacket'],['nails',3,'Black lacquer nails'],['frame',1,'Wide framing'],['light','Runway','Runway lighting']]},
+  {id:'midnight-couture',theme:'Midnight Couture',motion:'360° Spin',criteria:[['top',1,'Ink blazer'],['bottom',2,'Ivory trousers'],['frame',1,'Wide framing'],['light','Moody','Moody lighting']]},
+  {id:'streetwear-spin',theme:'Streetwear Spin',motion:'360° Spin',criteria:[['top',0,'Cherry jacket'],['bag',2,'Silver mini bag'],['scene',1,'Rooftop'],['frame',1,'Wide framing']]},
+  {id:'pop-dance-showcase',theme:'Pop Dance Showcase',motion:'Pop Dance',criteria:[['topColor',5,'Mint top color'],['bottomColor',6,'Ivory bottom color'],['frame',1,'Wide framing'],['light','Soft pink','Soft pink lighting']]},
+  {id:'couture-twirl',theme:'Couture Twirl',motion:'Step & Twirl',criteria:[['bottom',4,'Rose satin skirt'],['bottomFabric',2,'Satin bottom fabric'],['neckline',2,'Square neckline'],['frame',1,'Wide framing']]},
+];
+
+export function currentRunwayEvent(now = Date.now()) {
+  const day = Math.floor(now / dayMs);
+  const event = runwayEvents[((day % runwayEvents.length) + runwayEvents.length) % runwayEvents.length];
+  return {...event, templateId:event.id, id:String(day), closes:(day + 1) * dayMs};
+}
+
+export function scoreRunwayEntry(entry, event) {
+  return scoreBrief(event, entry?.look ?? {}, entry?.shot ?? {}, false, entry?.style ?? {});
+}
 // Keep the brief already issued on release day valid through its UTC close.
 const newRotationDay = Date.UTC(2027, 0, 1) / dayMs;
 

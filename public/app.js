@@ -153,6 +153,7 @@ let page = initialDetail?.[0]??({ '#pet':'pet','#explore':'explore' }[location.h
 let profileId=initialDetail?initialParams.get(initialDetail[1]):undefined;
 let profileReturnPage;
 let state;
+let runwayData;
 let search = '';
 const poseLabels={leftArm:'Left arm',rightArm:'Right arm',leftElbow:'Left elbow',rightElbow:'Right elbow',leftLeg:'Left leg',rightLeg:'Right leg',leftKnee:'Left knee',rightKnee:'Right knee',headTilt:'Head tilt',headTurn:'Head turn',waist:'Waist',leftArmForward:'Left arm forward',rightArmForward:'Right arm forward',leftElbowBend:'Left elbow bend',rightElbowBend:'Right elbow bend',leftWrist:'Left wrist',rightWrist:'Right wrist',leftLegForward:'Left leg forward',rightLegForward:'Right leg forward',headNod:'Head nod',waistTurn:'Waist turn',waistLean:'Waist lean'};
 function applyLook(next){
@@ -519,6 +520,7 @@ async function refresh() {
     feedUpdated=Date.now();
   }
   state = next;
+  if(page==='runway') { const result=await api('runway/entries'); if(version!==refreshVersion)return; runwayData=result; }
   if(page==='studio'||page==='pet')petProfile=next.petProfile??{pet:null,revision:0};
   if(closetOwner&&closetOwner!==state.me.id){closetItems=[];closetLoaded=false;closetOwner=undefined;}
   if(outfitOwner&&outfitOwner!==state.me.id){outfitLoadVersion++;outfitLibrary=[];outfitSelected.clear();outfitsLoaded=false;outfitsOnline=false;outfitOwner=undefined;wardrobeDraft=undefined;}
@@ -585,7 +587,7 @@ function parentPage(target,profile,origin){
   if(target==='profile'&&profile&&profile!==state?.me?.id)return origin??'profile';
   if(primaryPages.includes(target))return target;
   if(['saved','heart','pet'].includes(target))return 'profile';
-  if(target==='star')return 'studio';
+  if(target==='star'||target==='runway')return 'studio';
   if(['item','brand','venue'].includes(target))return origin??'explore';
   return origin??'home';
 }
@@ -714,9 +716,9 @@ function renderContextTabs(){
  }else if(page==='explore'){
   label='Discover sections';
   entries=Object.entries(discoverCategories).map(([id,name])=>['discover-tab',id,name,discover.category===id]);
- }else if(page==='studio'||page==='star'){
+ }else if(page==='studio'||page==='star'||page==='runway'){
   label='Studio sections';
-  entries=[['page','studio','Studio',page==='studio'],['page','star','Briefs',page==='star'],['studio-drafts','drafts','Drafts',false]];
+  entries=[['page','studio','Studio',page==='studio'],['page','star','Briefs',page==='star'],['page','runway','Runway',page==='runway'],['studio-drafts','drafts','Drafts',false]];
  }else if((page==='profile'&&profileOwn()&&!editorActive())||['saved','heart','pet'].includes(page)){
   label='Profile sections';
   entries=[['page','profile','Posts',page==='profile'],['page','saved','Saved',page==='saved'],['page','heart','Activity',page==='heart'],['page','pet','Pet',page==='pet']];
@@ -922,6 +924,7 @@ function renderPage() {
   if (page === 'pet') return renderPetPage();
   if (page === 'studio') return renderStudio();
   if (page === 'star') return renderBrief();
+  if (page === 'runway') return renderRunway();
   if (page === 'explore') return renderExplore();
   if (page === 'item') return renderDiscoverItem();
   if (page === 'brand') return renderBrand();
@@ -1128,6 +1131,7 @@ function renderProfile() {
     drawProfileAvatar();paintOutfitThumbnails();if(wardrobeGroup==='Shop')shopThumbs.start(main);void pollProfileMcp();return;
   }
   main.innerHTML=heading('CREATOR PROFILE',esc(person.name))+`<section class="profile-card">${avatar(person,'large')}<div><strong class="profile-name">${esc(person.name)}</strong><span class="profile-handle">@${esc(person.handle)}</span><p>${esc(person.bio)}</p><p class="profile-tier">${esc(t(person.tier))} · ${person.points} ${t('career points')}</p><div class="stats"><span><b>${person.post_count}</b> posts</span><button data-action="connections" data-id="followers"><b>${person.followers}</b> followers</button><button data-action="connections" data-id="following"><b>${person.following}</b> following</button></div></div>${own?`<div class="profile-actions"><button class="primary" data-action="profile-open">Edit character</button><button class="follow" data-action="edit">Edit profile</button><button class="follow" data-action="profile-pictures">Profile picture</button><button class="follow" data-action="edit-pet">Pet</button><button class="follow" data-action="profile-settings">${t('Settings')}</button></div>`:followButton(person)}</section>${own?`<div class="profile-creations"><button class="secondary" data-action="my-brand">${t(ownBrand()?'My brand':'Create brand')}</button></div>`:''}<h2 class="posts-title">Posts</h2>${state.posts.map(postCard).join('')||(own?`<div class="empty profile-empty"><p>${t('Your story starts here.')}</p><button class="secondary" data-action="profile-studio">${t('Open Studio')}</button></div>`:'<p class="empty">No posts yet.</p>')}${postPager()}`;
+  if(person.runwayBadges?.length)main.querySelector('.profile-tier')?.insertAdjacentHTML('afterend',`<p>${person.runwayBadges.map(badge=>`🏆 ${esc(t(badge.position===1?'Runway winner':'Runway top three'))}`).join(' · ')}</p>`);
   queueMicrotask(paintRecipes);queueMicrotask(paintAvatars);localize(main);
 }
 function autoProfileFocus(){return wardrobeGroup==='Nails'?'hands':['Hair'].includes(wardrobeGroup)?'hair':['Face','Eyes','Brows','Lashes','Lower lashes','Nose','Mouth','Expression','Makeup','Eyeliner','Lips','Glasses','Jewelry'].includes(wardrobeGroup)?'face':wardrobeGroup==='Shoes'?'shoes':wardrobeGroup==='Bags'?'bag':wardrobeGroup==='Garments'||wardrobeGroup==='Details'?'upper':'full';}
@@ -1321,7 +1325,7 @@ function renderBrief() {
     <p>${t('Briefs entered')} <strong>${progress.entries}</strong> · ${t('Best score')} <strong>${progress.best}/100</strong></p>
     <ul>${briefBadges.map(badge=>`<li><strong>${t(badge.title)}</strong><small>${t(progress[badge.field] >= badge.target ? 'Earned' : badge.goal)}</small></li>`).join('')}</ul>
   </section>` : '';
-  main.innerHTML = heading('THE COMPETITION', 'Daily briefs') + `<section class="brief-card">
+  main.innerHTML = heading('THE COMPETITION', 'Daily briefs') + `<button class="secondary runway-link" data-action="page" data-id="runway">${esc(t('Runway'))}</button><section class="brief-card">
     <div class="brief-meta"><span>${esc(t(state.brief.category??'Daily editorial'))}</span><time datetime="${new Date(state.brief.closes).toISOString()}">Closes at ${esc(close)}</time></div>
     <h2>${esc(state.brief.title)}</h2><p>${esc(state.brief.description)}</p>
     <ul>${state.brief.criteria.map(([, , label]) => `<li>${esc(label)} <b>25 pts</b></li>`).join('')}</ul>
@@ -1330,6 +1334,24 @@ function renderBrief() {
     </section>${progressPanel}<section class="leaderboard"><div class="section-title"><h2>Today’s leaderboard</h2><span>${esc(state.me.tier)}</span></div>
     ${state.leaderboard.length ? '<ol>' + rankedEntries() + '</ol>' : '<p class="empty">The first entry takes the lead.</p>'}
     </section>`;
+}
+
+function renderRunway(){
+  if(!runwayData)return;
+  const {event,entries,voted,entered}=runwayData;
+  const ranked=[...entries].sort((a,b)=>b.votes-a.votes||b.score-a.score||a.id.localeCompare(b.id)).slice(0,10);
+  main.innerHTML=heading('Runway','Runway')+`<section class="runway-banner"><h1>${esc(t('Runway'))}</h1><h2>${esc(t(event.theme))}</h2><p>${esc(motionLabel(event.motion,motions.indexOf(event.motion)))}</p><p>${esc(t('Closes at'))} <time datetime="${new Date(event.closes).toISOString()}">${esc(new Date(event.closes).toLocaleString())}</time></p><ul>${event.criteria.map(([, ,label])=>`<li>${esc(t(label))}</li>`).join('')}</ul><button class="primary" data-action="runway-enter" ${entered?'disabled':''}>${esc(t(entered?'Entered':'Enter Runway'))}</button></section><section class="runway-grid" aria-label="${esc(t('Runway entries'))}">${entries.length?entries.map(entry=>`<article class="runway-card"><canvas data-runway-preview="${esc(entry.id)}" width="270" height="336" aria-label="${esc(t('Fashion clip'))}"></canvas><strong>@${esc(entry.handle)}</strong><p>${entry.votes} ${esc(t('Votes'))} · ${entry.score}/100</p><button data-action="runway-vote" data-id="${esc(entry.id)}" ${voted||entry.player===state.me.id?'disabled':''}>${esc(t('Vote'))}</button></article>`).join(''):`<p>${esc(t('No runway entries yet.'))}</p>`}</section><section class="leaderboard"><h2>${esc(t('Runway leaderboard'))}</h2><ol>${ranked.map(entry=>`<li><span>@${esc(entry.handle)}</span><b>${entry.votes} ${esc(t('Votes'))}</b></li>`).join('')}</ol></section>`;
+  const duel=entries.filter(entry=>entry.player!==state.me.id).slice(0,2);
+  if(duel.length===2&&!voted)main.querySelector('.runway-banner').insertAdjacentHTML('afterend',`<section><h2>${esc(t('Styling duel'))}</h2><div class="runway-grid">${duel.map(entry=>`<article class="runway-card"><canvas data-runway-preview="${esc(entry.id)}" width="270" height="336" aria-label="${esc(t('Fashion clip'))}"></canvas><strong>@${esc(entry.handle)}</strong><button data-action="runway-vote" data-id="${esc(entry.id)}">${esc(t('Vote'))}</button></article>`).join('')}</div></section>`);
+  if(!entered)main.querySelector('[data-action=runway-enter]').insertAdjacentHTML('beforebegin',`<label>${esc(t('Clip motion'))}<select data-runway-motion>${motions.slice(8,12).map((name,index)=>`<option value="${index+8}" ${name===event.motion?'selected':''}>${esc(motionLabel(name,index+8))}</option>`).join('')}</select></label>`);
+  for(const canvas of main.querySelectorAll('[data-runway-preview]')){
+    const entry=entries.find(item=>item.id===canvas.dataset.runwayPreview),start=performance.now(),budget=createFrameBudget();
+    const frame=time=>{if(!canvas.isConnected||page!=='runway')return;if(!document.hidden&&budget(time))drawPhoto(canvas,entry.recipe.look,(time-start)/1000,entry.recipe.shot,entry.recipe.style);requestAnimationFrame(frame);};
+    requestAnimationFrame(frame);
+  }
+  const banner=main.querySelector('.runway-banner'),countdown=document.createElement('p');banner.append(countdown);
+  const updateCountdown=()=>{if(!countdown.isConnected){clearInterval(timer);return;}const seconds=Math.max(0,Math.floor((event.closes-Date.now())/1000));countdown.textContent=t('Time remaining')+': '+[Math.floor(seconds/3600),Math.floor(seconds/60)%60,seconds%60].map(n=>String(n).padStart(2,'0')).join(':');};
+  const timer=setInterval(updateCountdown,1000);updateCountdown();
 }
 
 function studioPetControls(){
@@ -2111,6 +2133,8 @@ document.addEventListener('click', async event => {
         shootBrief = true;
         await navigate('studio');
         break;
+      case 'runway-enter': await write('runway/enter',{motion:Number(main.querySelector('[data-runway-motion]').value)}); await refresh(); break;
+      case 'runway-vote': await write('runway/vote',{entry_id:id}); await refresh(); break;
       case 'brief-camera':
         if(page==='studio'&&shootBrief&&!state.entered){
           const {shot:cameraShot,style:cameraStyle}=briefCameraSetup(state.brief);

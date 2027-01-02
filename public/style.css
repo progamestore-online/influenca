@@ -784,3 +784,13 @@ select:focus-visible { outline:2px solid var(--purple); outline-offset:3px; }
 @media (max-width:620px) { .wizard-motion select { display:none; } }
 
 @media (max-width:620px) { nav button span { white-space:nowrap; font-size:11px; } }
+.runway-link,.runway-banner button,.runway-card button{min-height:44px;min-width:44px}
+.runway-banner label{display:block;margin:1rem 0}.runway-banner select{display:block;max-width:100%;min-height:44px}
+.runway-link{margin-bottom:1rem}
+.runway-banner{padding:1.25rem;border-radius:1.25rem;color:white;background:radial-gradient(ellipse at 50% 0,#ab78b3 0,transparent 60%),linear-gradient(150deg,#382a4c,#14121c);overflow-wrap:anywhere}
+.runway-banner ul{padding-left:1.25rem}
+.runway-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:1rem;margin:1rem 0;min-width:0}
+.runway-card{min-width:0;padding:1rem;border:1px solid #b98bc8;border-radius:1rem;background:#201a2b;color:white;box-shadow:0 0 1rem #ad7cbd44;overflow-wrap:anywhere}
+.runway-card canvas{display:block;width:100%;height:auto;background:radial-gradient(ellipse at 50% 0,#9884a0,#211b2b 68%,#100e14)}
+.runway-card button{width:100%}
+@media(max-width:600px){.runway-grid{grid-template-columns:1fr}}

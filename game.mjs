@@ -3,7 +3,7 @@ import creatorVenues from './public/creator-venues.json' with {type:'json'};
 import {latestVenueAssets,sceneName,VENUE_SCHEMA,validateVenueManifest} from './public/venue-assets.js';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { clothes, defaultLook, shots, advancedLookKeys, shapeControls, expressionControls, shapeNeutral, shopItems, shopPrice, itemKey, poseControls, legacyPoseKeys, neutralPose, motions } from './public/studio.js';
-import { creatorTier, currentBrief, scoreBrief } from './public/briefs.js';
+import { creatorTier, currentBrief, scoreBrief, currentRunwayEvent, scoreRunwayEntry } from './public/briefs.js';
 import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit,savedCollectionLimit,designSlots } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
 import {defaultPetCapture,validPet,validPetCapture} from './public/pets.js';
@@ -110,6 +110,20 @@ function thumbnailBytes(value) {
 function thumbnailType(bytes){return bytes[0]===137?'image/png':'image/jpeg';}
 
 export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communityEnabled=false}={}) {
+  // This store is deliberately process-local, as requested for runway events.
+  const runwayEntries = new Map(), runwayVotes = new Map(), runwayRewards = new Map();
+  const runwayReward = player => runwayRewards.get(player) ?? {coins:0,points:0};
+  const addRunwayReward = (player,coins,points) => {const reward=runwayReward(player);runwayRewards.set(player,{coins:reward.coins+coins,points:reward.points+points});};
+  function runwayBadges(player){
+    const current=Number(currentRunwayEvent(now()).id),days=new Set([...runwayEntries.values()].map(entry=>Number(entry.eventId)).filter(day=>day<current));
+    const badges=[];
+    for(const day of days){
+      const ranked=[...runwayEntries.values()].filter(entry=>Number(entry.eventId)===day).map(entry=>({entry,votes:[...runwayVotes.values()].filter(v=>v.entryId===entry.id).length})).sort((a,b)=>b.votes-a.votes||b.entry.score-a.entry.score||a.entry.id.localeCompare(b.entry.id));
+      const position=ranked.findIndex(row=>row.entry.player===player);
+      if(position>=0&&position<3)badges.push({eventId:String(day),position:position+1});
+    }
+    return badges;
+  }
   if(!validateVenueManifest(creatorVenues))throw new Error('Invalid creator venue manifest');
   const creatorAssets=latestVenueAssets(creatorVenues),creatorAssetById=new Map(creatorAssets.map(a=>[a.id,a]));
   db.exec(`
@@ -252,7 +266,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
   function wallet(player){
     const purchases=db.prepare('SELECT slot,item,price FROM wardrobe_purchases WHERE player=?').all(player);
     const points=db.prepare('SELECT COALESCE(SUM(score),0) AS total FROM brief_rewards WHERE player=?').get(player).total;
-    return {coins:Math.max(0,250+points-purchases.reduce((sum,item)=>sum+item.price,0)),owned:purchases.map(item=>itemKey(item.slot,item.item))};
+    return {coins:Math.max(0,250+points+runwayReward(player).coins-purchases.reduce((sum,item)=>sum+item.price,0)),owned:purchases.map(item=>itemKey(item.slot,item.item))};
   }
   function shopWishlist(player){
     return db.prepare('SELECT item FROM shop_wishlist WHERE player=? AND saved=1 ORDER BY item').all(player).map(row=>row.item);
@@ -500,6 +514,8 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       ORDER BY npc DESC,name
     `).all(player,...(catalogueOnly?[player,player]:[]));
     for (const profile of profiles) {
+      profile.points += runwayReward(profile.id).points;
+      profile.runwayBadges = runwayBadges(profile.id);
       profile.look = { ...defaultLook, ...JSON.parse(profile.look) };
       Object.assign(profile,publicIdentity(profile));
       if (!profile.npc) profile.bio = bioChoices.includes(profile.bio) ? profile.bio : bioChoices[0];
@@ -628,6 +644,39 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
     }
     const player = session(req, res, url);
     const action = url.pathname.slice(5);
+    if(action.startsWith('runway/')) {
+      const event=currentRunwayEvent(now());
+      const entries=()=>[...runwayEntries.values()].filter(entry=>entry.eventId===event.id);
+      const publicEntry=entry=>{const profile=db.prepare('SELECT id,name,handle,npc FROM profiles WHERE id=?').get(entry.player);return {id:entry.id,player:entry.player,handle:publicIdentity(profile).handle,recipe:entry.recipe,look:entry.recipe.look,score:entry.score,votes:[...runwayVotes.values()].filter(v=>v.entryId===entry.id).length};};
+      if(req.method==='GET'&&action==='runway/current')return json(res,event);
+      if(req.method==='GET'&&action==='runway/entries')return json(res,{event,entries:entries().map(publicEntry),voted:runwayVotes.has(event.id+':'+player),entered:entries().some(e=>e.player===player)});
+      if(req.method==='GET'&&action==='runway/duel'){
+        const candidates=entries().filter(entry=>entry.player!==player);
+        if(runwayVotes.has(event.id+':'+player)||candidates.length<2)return json(res,{done:true});
+        return json(res,{a:publicEntry(candidates[0]),b:publicEntry(candidates[1])});
+      }
+      if(req.method==='GET'&&action==='runway/leaderboard')return json(res,{entries:entries().map(publicEntry).sort((a,b)=>b.votes-a.votes||b.score-a.score||a.id.localeCompare(b.id)).slice(0,10)});
+      if(req.method==='POST'&&action==='runway/enter'){
+        const data=await jsonBody(req);
+        if(Object.keys(data).some(key=>key!=='motion')||(data.motion!==undefined&&(!Number.isInteger(data.motion)||data.motion<8||data.motion>11)))fail(400,'Choose an approved motion.');
+        if(entries().some(entry=>entry.player===player))fail(409,'You have already entered this event.');
+        const look={...defaultLook,...JSON.parse(db.prepare('SELECT look FROM profiles WHERE id=?').get(player).look)};
+        const recipe={look,shot:{pose:0,frame:1,motion:data.motion??motions.indexOf(event.motion)},style:{filter:photoFilters[0],effect:photoEffects[0],light:lightPresets[0]}};
+        const entry={id:randomUUID(),eventId:event.id,player,recipe,score:scoreRunwayEntry(recipe,event)};
+        runwayEntries.set(entry.id,entry);addRunwayReward(player,5,5);return json(res,{entry_id:entry.id,score:entry.score});
+      }
+      if(req.method==='POST'&&action==='runway/vote'){
+        const data=await jsonBody(req),entry=runwayEntries.get(data.entry_id);
+        if(Object.keys(data).length!==1||typeof data.entry_id!=='string'||!entry||entry.eventId!==event.id)fail(400,'Choose an entry.');
+        if(entry.player===player)fail(403,'You cannot vote for your own entry.');
+        const key=event.id+':'+player;
+        if(runwayVotes.has(key))fail(409,'You have already voted in this event.');
+        runwayVotes.set(key,{entryId:entry.id});
+        addRunwayReward(player,5,5);
+        if([...runwayVotes.values()].filter(v=>v.entryId===entry.id).length<=10)addRunwayReward(entry.player,10,5);
+        return json(res,{ok:true});
+      }
+    }
     if(req.method==='GET'&&action==='shop-wishlist')return json(res,{items:shopWishlist(player)});
     if(req.method==='POST'&&action==='shop-wishlist'){
       const {item,active,importItems=[]}=await jsonBody(req);
