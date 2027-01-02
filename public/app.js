@@ -304,7 +304,7 @@ function showClosetItem(id,preview=false,context=closetContext?.id===id?closetCo
   <p class="closet-viewer-error" role="alert" hidden></p>
   <div class="outfit-toolbar">
    ${closetWearButton(item)}
-   ${!item.owned&&item.brand?`<button data-action="wardrobe-collect" data-id="${safeId}">Collect</button>`:''}
+   ${!item.owned?`<button class="primary" data-action="wardrobe-collect" data-id="${safeId}" ${!item.brand&&(state.wardrobe?.coins??0)<item.price?'disabled':''}>${t(!item.brand&&(state.wardrobe?.coins??0)<item.price?'Not enough coins':'Add to wardrobe')}${item.brand?'':` \u00b7 ${item.price} ${t('Coins')}`}</button>`:`<span>${t('Owned \u00b7 In wardrobe')}</span>`}
    ${page!=='outfits'?'<button data-action="wardrobe-context">Open Wardrobe</button>':''}
    <button data-action="${mode}" data-id="${safeId}">${preview?'View item':'Try on'}</button>
    <button data-action="closet-reset">Reset view</button>
@@ -338,6 +338,17 @@ async function openWardrobeItem(id,{post,title,brandName}={}){
  }catch(error){
   if(closetContext===context&&dialog.open)modal(esc(title??t('Try on')),`<p role="alert">${esc(t(error.message))}</p><button data-action="close">Close</button>`);
  }
+}
+async function addWardrobeItem(item){
+ const owner=state.me.id;
+ if(item.brand)await write('collect-brand-item',{item:item.id,collect:true});
+ else {const wallet=await write('buy',{key:item.slot??item.key,index:item.index});if(state.me.id!==owner)throw new Error('Account changed. Please try again.');state.wardrobe=wallet;}
+ if(state.me.id!==owner)throw new Error('Account changed. Please try again.');
+ item.owned=true;
+ const existing=closetItems.find(entry=>entry.id===item.id);
+ if(existing)existing.owned=true;else closetItems.push({...item,slot:item.slot??item.key,key:item.id,owned:true});
+ if(item.brand){const saved=state.creations.wardrobeItems??(state.creations.wardrobeItems=[]);if(!saved.some(entry=>entry.id===item.id))saved.push({...item,brand:item.brand.id??item.brand,brandName:item.brand.name??item.brandName});}
+ announce(t('Added to your wardrobe'));
 }
 async function wearClosetItem(id){
  const item=closetContext?.id===id?closetContext.item:closetItems.find(entry=>entry.id===id);
@@ -373,13 +384,11 @@ async function wearClosetItem(id){
     result={look:{...look},worn:catalog().worn};
    } else {
    const latest=await sync();
-   const fields=new Set([item.slot,...Object.keys(item.design??{}),...(designSlots[item.slot]??[])]);
-   const slotChanged=[...fields].some(key=>initialLook[key]!==look[key])||
-    initialWorn.find(entry=>entry.slot===item.slot)?.id!==catalog().worn.find(entry=>entry.slot===item.slot)?.id;
    if(!latest?.owned||latest.missing)throw new Error('This item is no longer available in your wardrobe.');
-   if(slotChanged)throw new Error('Your look has changed. Review the updated preview and tap Wear again.');
-   try{result=await attempt({...look},catalog().worn);}
-   catch(retryError){if(retryError.status!==409){await sync();throw new Error('Could not confirm whether Wear completed. Review the updated preview and try again.');}await sync();throw new Error('Your look changed again. Review the updated preview and tap Wear again.');}
+   for(;;){
+    try{result=await attempt({...look},catalog().worn);break;}
+    catch(retryError){if(retryError.status!==409)throw retryError;const updated=await sync();if(!updated?.owned||updated.missing)throw new Error('This item is no longer available in your wardrobe.');}
+   }
    }
   }
   applyLook(result.look);state.creations.worn=result.worn;
@@ -1273,7 +1282,7 @@ function shopPanel(){
  const cards=filtered.slice((shopPage-1)*12,shopPage*12).map(item=>{
   const {id,key,index,name,color,price,brand,brandName}=item,saved=wishlist.has(id),isOwned=have(item);
   const tryAction=brand?'shop-try-brand':'shop-item',tryId=brand?id:index;
-  return `<article class="shop-card"><canvas data-shop-thumb="${esc(id)}" width="120" height="150" aria-hidden="true" style="background:${esc(color)}"></canvas><strong>${esc(t(name))}</strong><span>${brandName?esc(brandName)+' · ':''}${isOwned?t('Owned'):`${price} ${t('Coins')}`}</span><div><button data-action="${tryAction}" data-key="${esc(key)}" data-id="${esc(tryId)}" aria-label="${esc(t('Try on')+' '+t(name))}" aria-pressed="${tryItem?.id===id}">${t('Try on')}</button>${isOwned?'':`<button data-action="shop-buy" data-key="${esc(key)}" data-id="${index}" aria-label="${esc(t('Buy')+' '+t(name))}">${t('Buy')}</button>`}${brand?'':`<button data-action="shop-wishlist" data-key="${esc(key)}" data-id="${index}" aria-pressed="${saved}" aria-label="${esc(t(saved?'Remove from wishlist':'Add to wishlist')+' '+t(name))}">${saved?'&#9829;':'&#9825;'}</button>`}</div></article>`;
+  return `<article class="shop-card"><canvas data-shop-thumb="${esc(id)}" width="120" height="150" aria-hidden="true" style="background:${esc(color)}"></canvas><strong>${esc(t(name))}</strong><span>${brandName?esc(brandName)+' · ':''}${isOwned?t('Owned'):`${price} ${t('Coins')}`}</span><div><button data-action="${tryAction}" data-key="${esc(key)}" data-id="${esc(tryId)}" aria-label="${esc(t('Try on')+' '+t(name))}" aria-pressed="${tryItem?.id===id}">${t('Try on')}</button>${isOwned?`<span>${t('Owned \u00b7 In wardrobe')}</span>`:`<button data-action="shop-buy" data-id="${esc(id)}" ${!brand&&credits<price?'disabled':''}>${t(!brand&&credits<price?'Not enough coins':'Add to wardrobe')}${brand?'':` \u00b7 ${price} ${t('Coins')}`}</button>`}${brand?'':`<button data-action="shop-wishlist" data-key="${esc(key)}" data-id="${index}" aria-pressed="${saved}" aria-label="${esc(t(saved?'Remove from wishlist':'Add to wishlist')+' '+t(name))}">${saved?'&#9829;':'&#9825;'}</button>`}</div></article>`;
  }).join('');
  const filter=(key,label,options)=>`<label>${t(label)}<select data-shop-filter="${key}">${options.map(([value,title])=>`<option value="${esc(value)}" ${shopFilters[key]===value?'selected':''}>${esc(t(title))}</option>`).join('')}</select></label>`;
  const filters=filter('ownership','Availability',[['All','All'],['Owned','Owned'],['Available','Available to buy']])+
@@ -2141,11 +2150,10 @@ document.addEventListener('click', async event => {
         break;
       }
       case 'wardrobe-collect': {
-        const context=closetContext;
-        if(context?.id!==id||!context.item?.brand||context.item.owned)break;
-        await write('collect-brand-item',{item:id,collect:true});
-        if(page==='outfits')void loadCloset();
-        if(closetContext===context&&dialog.open)await openWardrobeItem(id,context);
+        const context=closetContext, item=context?.item;
+        if(context?.id!==id||!item||item.owned)break;
+        await addWardrobeItem(item);
+        if(closetContext===context&&dialog.open){item.owned=true;showClosetItem(id,true,context);}
         break;
       }
       case 'page':
@@ -2286,7 +2294,11 @@ document.addEventListener('click', async event => {
         }
         break;
       }
-      case 'shop-buy': {const key=button.dataset.key,index=Number(id);if(!shopCatalog.some(item=>item.key===key&&item.index===index)||owned(key,index))break;tryItem=shopCatalog.find(item=>item.key===key&&item.index===index);shopRender();modal(t('Confirm purchase'),`<p>${esc(t(clothes[key][index][0]))} - ${shopPrice(key,index)} ${t('Coins')}</p><p>${t('Spend pretend game coins? (no real money)')}</p><button class="primary" data-action="buy-shop-item">${t('Confirm purchase')}</button><button data-action="close">${t('Cancel')}</button>`);break;}
+      case 'shop-buy': {
+        const item=shopCatalog.find(entry=>entry.id===id)??shopBrandProducts().find(entry=>entry.id===id);
+        if(!item)break;
+        await addWardrobeItem(item);shopRender();break;
+      }
       case 'wardrobe-view':
         if(page==='outfits'&&!wardrobeDraft){
           wardrobeView=id;
