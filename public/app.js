@@ -304,7 +304,7 @@ function showClosetItem(id,preview=false,context=closetContext?.id===id?closetCo
   <p class="closet-viewer-error" role="alert" hidden></p>
   <div class="outfit-toolbar">
    ${closetWearButton(item)}
-   ${!item.owned?`<button class="primary" data-action="wardrobe-collect" data-id="${safeId}" ${!item.brand&&(state.wardrobe?.coins??0)<item.price?'disabled':''}>${t(!item.brand&&(state.wardrobe?.coins??0)<item.price?'Not enough coins':'Add to wardrobe')}${item.brand?'':` \u00b7 ${item.price} ${t('Coins')}`}</button>`:`<span>${t('Owned \u00b7 In wardrobe')}</span>`}
+   ${!item.owned?`<button class="primary" data-action="${item.brand?'wardrobe-collect':'wardrobe-buy'}" data-id="${safeId}" ${!item.brand&&(state.wardrobe?.coins??0)<item.price?'disabled':''}>${t(!item.brand&&(state.wardrobe?.coins??0)<item.price?'Not enough coins':item.brand?'Add to wardrobe':'Buy')}${item.brand?'':` \u00b7 ${item.price} ${t('Coins')}`}</button>`:`<span>${t('Owned \u00b7 In wardrobe')}</span>`}
    ${page!=='outfits'?'<button data-action="wardrobe-context">Open Wardrobe</button>':''}
    <button data-action="${mode}" data-id="${safeId}">${preview?'View item':'Try on'}</button>
    <button data-action="closet-reset">Reset view</button>
@@ -2149,6 +2149,7 @@ document.addEventListener('click', async event => {
         if(await navigate('outfits')&&dialog.open&&closetContext===context)showClosetItem(context.id,true,context);
         break;
       }
+      case 'wardrobe-buy':
       case 'wardrobe-collect': {
         const context=closetContext, item=context?.item;
         if(context?.id!==id||!item||item.owned)break;
@@ -2466,7 +2467,7 @@ document.addEventListener('click', async event => {
       case 'close': dialog.close(); break;
     }
   } catch (error) {
-    const feedback=dialog.open&&['closet-wear','wardrobe-collect','wardrobe-context'].includes(action)?dialog.querySelector('.form-error'):null;
+    const feedback=dialog.open&&['closet-wear','wardrobe-buy','wardrobe-collect','wardrobe-context'].includes(action)?dialog.querySelector('.form-error'):null;
     if(feedback){feedback.textContent=t(error.message);feedback.hidden=false;}
     else announce(error.message);
   } finally {
