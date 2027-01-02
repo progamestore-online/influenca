@@ -5,7 +5,7 @@ import {createFrameBudget,createFrameQueue} from './frame-budget.js';
 import { draw as drawFlat, clothes, defaultLook, defaultShot, shots, shopItems, shopPrice, itemKey, poseControls, neutralPose, motions, fashionPoses, clampPose, shapeControls, expressionControls, neutralShape, expressionFor, clampShape, storedPhotoLook } from './studio.js';
 import {briefBadges, briefCameraSetup, matchedBriefCriteria, scoreBrief} from './briefs.js';
 import { languageNames,resolveLanguage,translate } from './i18n.js';
-import {brandWords,brandEndings,brandStyles,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName,collectionLimit,designCategoryLabels,designColors} from './creations.js';
+import {brandWords,brandEndings,brandStyles,lookbookSeasons,lookbookThemes,lookbookEndings,lookbookLimit,venueWords,venueEndings,venueOptions,defaultVenue,designSlots,optionsForDesign,designName,collectionLimit,designCategoryLabels,designColors} from './creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes } from './safe-content.js';
 import { releaseTouchSelect, restoreSelectFocus } from './select-focus.js';
 import {createProfileEdits} from './profile-edits.js';
@@ -171,13 +171,14 @@ if(page==='explore'){
   if(!['recent','name'].includes(discover.sort))discover.sort='recent';
 }
 let discoverRequest;
+let featuredLookbooks=[],brandInsights=null,lookbookItems=[],editingLookbook=null;
 let brandPage=1,brandSort='newest',showRetired=false,brandPageData={items:[],total:0,page:1,totalPages:0};
 const catalog=()=>state.creations??{brands:[],venues:[],worn:[]};
 const currentVenue=()=>catalog().venues.find(venue=>venue.id===selectedVenue);
 let petProfile={pet:null,revision:0},includePet=false,petCapture={...defaultPetCapture};
 const venueStyle=()=>({...photoStyle,...(currentVenue()?.asset?{venueAsset:currentVenue().asset}:currentVenue()?{venue:currentVenue().design}:{}),...(includePet&&petProfile.pet?{pet:petProfile.pet,petCapture:{...petCapture}}:{})});
 const brandById=id=>catalog().brands.find(b=>b.id===id);
-const itemById=id=>catalog().brands.flatMap(b=>b.items).find(i=>i.id===id)??catalog().collection?.find(i=>i.id===id)??state?.posts?.find(p=>p.kind==='brand'&&p.item.id===id)?.item??(state?.discoverItem?.id===id?state.discoverItem:undefined)??discover.records.find(record=>record.id===id&&record.design&&record.slot)??discover.records.find(record=>record.item?.id===id)?.item;
+const itemById=id=>catalog().brands.flatMap(b=>b.items).find(i=>i.id===id)??catalog().collection?.find(i=>i.id===id)??state?.posts?.find(p=>p.kind==='brand'&&p.item.id===id)?.item??(state?.discoverItem?.id===id?state.discoverItem:undefined)??discover.records.find(record=>record.id===id&&record.design&&record.slot)??discover.records.find(record=>record.item?.id===id)?.item??featuredLookbooks.flatMap(book=>book.items).find(item=>item.id===id);
 const productThumbs=createProductThumbnails({lookup:itemById,render:drawBrandProduct});
 const venueById=id=>catalog().venues.find(v=>v.id===id)??(discover.category==='venues'?discover.records.find(v=>v.id===id):undefined);
 const ownBrand=()=>catalog().brands.find(b=>b.mine);
@@ -525,9 +526,13 @@ async function refresh() {
   if(page==='studio'||page==='pet')petProfile=next.petProfile??{pet:null,revision:0};
   if(closetOwner&&closetOwner!==state.me.id){closetItems=[];closetLoaded=false;closetOwner=undefined;}
   if(outfitOwner&&outfitOwner!==state.me.id){outfitLoadVersion++;outfitLibrary=[];outfitSelected.clear();outfitsLoaded=false;outfitsOnline=false;outfitOwner=undefined;wardrobeDraft=undefined;}
+  if(['explore','profile','outfits'].includes(page)){const result=await api('lookbooks');if(version!==refreshVersion)return;featuredLookbooks=result.lookbooks;}
   if(page==='brand'){
     const brand=profileId?brandById(profileId):ownBrand();
-    if(brand){const params=new URLSearchParams({brand:brand.id,page:String(brandPage),limit:'12',category:brandFilter,sort:brandSort,retired:String(showRetired)});const result=await api('brand-items?'+params);if(version!==refreshVersion)return;brandPageData=result;brand.items=result.items;}
+    if(brand){const params=new URLSearchParams({brand:brand.id,page:String(brandPage),limit:'12',category:brandFilter,sort:brandSort,retired:String(showRetired)});const result=await api('brand-items?'+params);if(version!==refreshVersion)return;brandPageData=result;brand.items=result.items;
+      const books=await api('lookbooks?brand='+encodeURIComponent(brand.id));if(version!==refreshVersion)return;featuredLookbooks=books.lookbooks;
+      if(brand.mine){brandInsights=await api('brand-insights');if(version!==refreshVersion)return;const pages=await Promise.all([1,2,3].map(page=>api('brand-items?'+new URLSearchParams({brand:brand.id,page:String(page),limit:'50'}))));if(version!==refreshVersion)return;lookbookItems=pages.flatMap(x=>x.items);}
+    }
   }
   if (!lookWriting && !recording) look = { ...defaultLook, ...state.me.look };
   render();
@@ -971,6 +976,14 @@ const discoverOptions={items:Object.entries(designCategoryLabels),brands:brandSt
 const discoverFilterLabels={items:'Item type',brands:'Brand style',venues:'Venue style'};
 const detailLink=(target,id)=>`href="${esc(detailPath(target,id))}" data-discover-target="${target}" data-id="${esc(id)}"`;
 
+function dropTitle(book){return [lookbookSeasons[book.season],lookbookThemes[book.theme],lookbookEndings[book.ending]].map(t).join(' ');}
+function dropCards(books){return books.length?`<section class="lookbook-section"><h2>${t('Featured drops')}</h2><div class="lookbook-grid">${books.map(book=>`<article class="lookbook-card"><strong>${esc(book.brandName)}</strong><h3>${esc(dropTitle(book))}</h3><p>${book.items.length} ${t('Items')}</p><div><button data-action="try-lookbook" data-id="${esc(book.id)}">${t('Try look')}</button><button data-action="view-lookbook" data-id="${esc(book.id)}">${t('View drop')}</button></div></article>`).join('')}</div></section>`:'';}
+function statsText(stats){return `<span>${t('Try-ons')}: ${stats.tryons}</span><span>${t('Collects')}: ${stats.collects}</span><span>${t('Current wears')}: ${stats.wears}</span><span>${t('Tagged posts')}: ${stats.posts}</span>`;}
+function brandLookbookTools(){
+ const books=brandInsights?.lookbooks??[],book=books.find(x=>x.id===editingLookbook);
+ return `<section class="lookbook-section"><h2>${t('Brand Insights')}</h2><div class="lookbook-stats">${statsText(brandInsights?.totals??{tryons:0,collects:0,wears:0,posts:0})}</div><details><summary>${t('Item insights')}</summary>${(brandInsights?.items??[]).map(i=>`<div class="lookbook-stats"><strong>${esc(i.name)}</strong>${statsText(i.stats)}</div>`).join('')}</details><details><summary>${t('Drop insights')}</summary>${books.map(b=>`<div class="lookbook-stats"><strong>${esc(dropTitle(b))}</strong>${statsText(b.stats)}<button data-action="edit-lookbook" data-id="${esc(b.id)}">${t('Edit drop')}</button><button data-action="retire-lookbook" data-id="${esc(b.id)}" data-retired="${b.retired}">${t(b.retired?'Restore drop':'Retire drop')}</button></div>`).join('')}</details></section>
+ <section class="lookbook-section"><h2>${t(book?'Edit drop':'Create drop')}</h2><p>${t('Choose 2-8 active items and one cover item per category.')}</p><form class="creation-form lookbook-form" data-create="lookbook"><label>${t('Season')}<select name="season">${selectOptions(lookbookSeasons,book?.season??0)}</select></label><label>${t('Theme')}<select name="theme">${selectOptions(lookbookThemes,book?.theme??0)}</select></label><label>${t('Drop type')}<select name="ending">${selectOptions(lookbookEndings,book?.ending??0)}</select></label><fieldset><legend>${t('Drop items')}</legend>${lookbookItems.map(item=>`<label><input type="checkbox" name="items" value="${esc(item.id)}" ${book?.items.some(x=>x.id===item.id)?'checked':''}>${esc(item.name)} - ${esc(t(designCategoryLabels[item.slot]))}</label>`).join('')}</fieldset><fieldset><legend>${t('Cover look')}</legend>${lookbookItems.map(item=>`<label><input type="checkbox" name="cover" value="${esc(item.id)}" ${book?.cover.includes(item.id)?'checked':''}>${esc(item.name)} - ${esc(t(designCategoryLabels[item.slot]))}</label>`).join('')}</fieldset><button class="primary" ${lookbookItems.length<2||(!book&&books.length>=lookbookLimit)?'disabled':''}>${t('Save drop')}</button>${book?`<button type="button" data-action="cancel-lookbook">${t('Cancel')}</button>`:''}</form></section>`;
+}
 function renderExplore() {
   renderContextTabs();
   const {category,q,brand,sort,filter}=discover;
@@ -984,6 +997,7 @@ function renderExplore() {
       <div class="discover-filter-strip"><button type="button" data-action="discover-filters" aria-expanded="false" aria-controls="discover-filters">${t('Filters')} <span data-filter-count>${Number(Boolean(filter))+Number(Boolean(category==='items'&&brand))}</span></button><label class="discover-sort"><span class="sr-only">${t('Sort by')}</span><select name="sort" data-discover-select><option value="recent" ${sort==='recent'?'selected':''}>${t('Recent')}</option><option value="name" ${sort==='name'?'selected':''}>${t('Name A–Z')}</option></select></label></div><div class="discover-filters" id="discover-filters">${filterControl}
       ${category==='items'?`<label>${t('Brand')}<input type="text" name="brand" value="${esc(brand)}" placeholder="${t('Any brand')}" maxlength="80" autocomplete="off"></label>`:''}</div>
     </form>
+    ${category==='brands'?dropCards(featuredLookbooks):''}
     <p class="sr-only" role="status" data-discover-status></p><div data-discover-results></div>
   </section>`;
   if(!discover.loaded&&!discover.loading) void searchDiscover();
@@ -1089,6 +1103,7 @@ function renderBrand(){
  const title=brand?esc(brand.name):t('Create brand');
  const ownerTools=mine&&brand?`<div class="brand-owner-tools"><button class="secondary" data-action="brand-panel" data-id="${brandPanel==='edit'?'collection':'edit'}">${t(brandPanel==='edit'?'Back to collection':'Edit brand')}</button>${brand.count<collectionLimit?`<button class="primary" data-action="brand-panel" data-id="${brandPanel==='design'?'collection':'design'}">${t(brandPanel==='design'?'Back to collection':'Design item')}</button>`:''}</div>`:'';
  main.innerHTML=`<div class="brand-shop"><button class="subtle" data-action="page" data-id="explore">← ${t('Discover')}</button><header class="brand-hero" style="--brand-color:${brandColors[brand?.style]??'#ef9fc6'}"><span class="brand-monogram">${brand?esc(initials(brand.name)):'✦'}</span><div><h1>${title}</h1><p>${brand?`${t(brandStyles[brand.style])} · ${brand.count} ${t('Items')}`:t('Your fashion label')}</p></div></header>${ownerTools}
+ ${brand&&mine?brandLookbookTools():brand?dropCards(featuredLookbooks):''}
  ${mine&&(!brand||brandPanel==='edit')?`<form class="creation-form brand-edit-form" data-create="brand">${nameForm('brand',brand)}<button class="primary">${t(brand?'Save brand':'Create brand')}</button></form>`:''}
  ${brand&&brandPanel==='design'&&mine&&brand.count<collectionLimit?brandDesignForm():brand?`<div class="section-title"><h2>${t('Collection')}</h2><span>${mine?`${brand.count}/${collectionLimit}`:`${brand.count} ${t('Items')}`}</span></div>${brandCatalogGrid(brand,mine)}`:''}</div>`;
  localize(main);if(brandPanel==='design')drawDesign();else productThumbs.start(main);
@@ -1265,7 +1280,7 @@ function shopPanel(){
   filter('price','Max price',[['All','Any price'],['50','50'],['75','75'],['100','100']])+
   filter('color','Color family',['All','Neutral','Red and pink','Warm','Green','Blue','Purple'].map(color=>[color,color]))+
   filter('brand','Brand',[['All','All'],['game','Influenca'],...new Map(brands.map(item=>[item.brand,item.brandName]))]);
- return `<div class="shop-header"><b>${credits} ${t('Coins')}</b></div>
+ return `${dropCards(featuredLookbooks)}<div class="shop-header"><b>${credits} ${t('Coins')}</b></div>
  ${tryItem?`<div class="try-controls"><strong>${t('Try-on preview')}</strong>${have(tryItem)?`<span>${t('Owned')}</span>`:`<button class="primary" data-action="confirm-shop-purchase">${t('Keep')}</button>`}<button class="secondary" data-action="cancel-try">${t('Discard')}</button></div>`:''}
  <div class="shop-filters" role="group" aria-label="${t('Category')}">${['All',...Object.keys(shopCategories),'Wishlist'].map(category=>`<button data-action="shop-category" data-id="${category}" aria-pressed="${shopCategory===category}">${t(category)}</button>`).join('')}</div>
  <details class="shop-filter-panel" ${shopFiltersOpen?'open':''}><summary>Filters</summary><div class="shop-refine" data-shop-filters>${filters}</div></details>
@@ -2108,7 +2123,13 @@ document.addEventListener('click', async event => {
         renderStudio();
         main.querySelector('[data-action=browse-venues]')?.focus({preventScroll:true});
         break;
-      case 'try-brand-item': await openWardrobeItem(id,{title:itemById(id)?.name});break;
+      case 'try-brand-item': await write('try-brand-item',{item:id});await openWardrobeItem(id,{title:itemById(id)?.name});break;
+      case 'edit-lookbook': editingLookbook=id;renderBrand();break;
+      case 'cancel-lookbook': editingLookbook=null;renderBrand();break;
+      case 'retire-lookbook': await write('retire-lookbook',{id,retired:button.dataset.retired!=='true'});await refresh();break;
+      case 'view-lookbook': {const book=featuredLookbooks.find(x=>x.id===id);if(!book)break;modal(esc(dropTitle(book)),`<p>${esc(book.brandName)}</p><button data-action="collect-lookbook" data-id="${esc(id)}">${t('Collect drop')}</button>${book.items.map(i=>`<p>${esc(i.name)} <button data-action="try-brand-item" data-id="${esc(i.id)}">${t('Try on')}</button><button data-action="collect-brand-item" data-id="${esc(i.id)}">${t('Collect')}</button></p>`).join('')}<button data-action="close">${t('Close')}</button>`);break;}
+      case 'collect-lookbook': await write('collect-lookbook',{id});dialog.close();await refresh();announce(t('Drop collected.'));break;
+      case 'try-lookbook': {const {lookbook:book}=await write('try-lookbook',{id});const design=Object.assign({},...book.cover.map(id=>book.items.find(item=>item.id===id).design));modal(esc(dropTitle(book)),`<canvas id="lookbook-preview" width="360" height="440" aria-label="${esc(t('Try look'))}"></canvas><button data-action="view-lookbook" data-id="${esc(id)}">${t('View drop')}</button><button data-action="close">${t('Close')}</button>`);drawPhoto(dialog.querySelector('#lookbook-preview'),{...look,...design,scene:0,car:0},0,defaultShot,{profileFocus:'full'});break;}
       case 'tagged-wardrobe-item': await openWardrobeItem(id,{post:button.dataset.postId,title:button.dataset.tagTitle,brandName:button.dataset.tagBrand});break;
       case 'wardrobe-context': {
         const context=closetContext;
@@ -2241,7 +2262,7 @@ document.addEventListener('click', async event => {
       case 'shop-next': shopPage++;shopRender();break;
       case 'shop-try-brand': {
         const item=shopBrandProducts().find(item=>item.id===id);
-        if(item){tryItem=item;shopRender();}
+        if(item){await write('try-brand-item',{item:id});tryItem=item;shopRender();}
         break;
       }
       case 'shop-wishlist': {
@@ -2446,6 +2467,7 @@ main.addEventListener('submit',async event=>{
  event.preventDefault();if(creating||submitting||recording||lookWriting)return;creating=true;const values=Object.fromEntries(new FormData(form)),btn=event.submitter??form.querySelector('button');btn.disabled=true;
  try{
   const action=form.dataset.create;
+  if(action==='lookbook'){const data=new FormData(form);await write('save-lookbook',{...(editingLookbook?{id:editingLookbook}:{}),season:Number(data.get('season')),theme:Number(data.get('theme')),ending:Number(data.get('ending')),items:data.getAll('items'),cover:data.getAll('cover')});editingLookbook=null;await refresh();announce(t('Drop saved.'));}
   if(action==='brand'){const result=await write('save-brand',{first:Number(values.first),last:Number(values.last),style:Number(values.style)});await navigate('brand',result.id);}
   if(action==='item'){await write('design-item',{slot:designSlot,design:{...designDraft}});brandPanel='collection';brandFilter=designSlot;brandPage=1;showRetired=false;await refresh();announce(t('Item published.'));}
   if(action==='venue'){const result=await write('save-venue',{first:Number(values.first),last:Number(values.last),design:{...venueDraft}});venueDraftId=undefined;await navigate('venue',result.id);}

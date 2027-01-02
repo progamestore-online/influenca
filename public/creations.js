@@ -3,6 +3,10 @@
 import {clothes,shopPrice,shapeControls,shapeNeutral} from './studio.js';
 export const brandWords=['Cherry','Petal','Moon','Star','Cloud','Velvet','Rose','Pixel','Pearl','Bloom','Sugar','Dream','Luna','Lilac','Sky','Ribbon'];
 export const brandEndings=['Studio','Label','Atelier','House','Collective','Boutique','Club','Designs'];
+export const lookbookSeasons=['Spring','Summer','Autumn','Winter'];
+export const lookbookThemes=['Velvet','Pearl','Bloom','Star'];
+export const lookbookEndings=['Capsule','Edit','Collection'];
+export const lookbookLimit=20;
 export const brandStyles=['Cute','Chic','Sporty','Vintage','Dreamy','Bold','Classic'];
 export const venueWords=['Cherry','Rose','Moon','Petal','Cloud','Pearl','Luna','Star','Bloom','Lilac','Velvet','Dream'];
 export const venueEndings=['Café','Coffee Bar','Tea Room','Garden Café','Fashion Lounge'];

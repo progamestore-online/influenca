@@ -4,7 +4,7 @@ import {latestVenueAssets,sceneName,VENUE_SCHEMA,validateVenueManifest} from './
 import { randomBytes, randomUUID } from 'node:crypto';
 import { clothes, defaultLook, shots, advancedLookKeys, shapeControls, expressionControls, shapeNeutral, shopItems, shopPrice, itemKey, poseControls, legacyPoseKeys, neutralPose, motions } from './public/studio.js';
 import { creatorTier, currentBrief, scoreBrief, currentRunwayEvent, scoreRunwayEntry } from './public/briefs.js';
-import { brandWords,brandEndings,brandStyles,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit,savedCollectionLimit,designSlots } from './public/creations.js';
+import { brandWords,brandEndings,brandStyles,lookbookSeasons,lookbookThemes,lookbookEndings,lookbookLimit,venueWords,venueEndings,brandName,venueName,validIndex,normalizeDesign,normalizeVenue,designName,defaultVenue,collectionLimit,savedCollectionLimit,designSlots } from './public/creations.js';
 import { firstNames,lastNames,bioChoices,captionChoices,commentChoices,photoFilters,photoEffects,lightPresets,photoFinishes,nameFor,safeName,fallbackName,handleFor } from './public/safe-content.js';
 import {defaultPetCapture,validPet,validPetCapture} from './public/pets.js';
 import {validGrade} from './public/photo-grade.js';
@@ -146,6 +146,15 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
     CREATE TABLE IF NOT EXISTS brand_items (
       id TEXT PRIMARY KEY, brand TEXT NOT NULL REFERENCES fashion_brands(id), slot TEXT NOT NULL, design TEXT NOT NULL, created INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS brand_lookbooks (
+      id TEXT PRIMARY KEY, brand TEXT NOT NULL REFERENCES fashion_brands(id), season INTEGER NOT NULL, theme INTEGER NOT NULL, ending INTEGER NOT NULL,
+      cover TEXT NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL, retired INTEGER NOT NULL DEFAULT 0, tryons INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS brand_lookbook_items (
+      lookbook TEXT NOT NULL REFERENCES brand_lookbooks(id), item TEXT NOT NULL REFERENCES brand_items(id), position INTEGER NOT NULL,
+      PRIMARY KEY(lookbook,item)
+    );
+    CREATE TABLE IF NOT EXISTS brand_item_tryons (item TEXT PRIMARY KEY REFERENCES brand_items(id), count INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS collected_brand_items (
       player TEXT NOT NULL REFERENCES profiles(id), item TEXT NOT NULL REFERENCES brand_items(id), created INTEGER NOT NULL, PRIMARY KEY(player,item)
     );
@@ -234,6 +243,7 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
   if(!draftColumns.includes('revision')) db.exec('ALTER TABLE studio_drafts ADD COLUMN revision INTEGER NOT NULL DEFAULT 1');
   if(!draftColumns.includes('versioned')) db.exec('ALTER TABLE studio_drafts ADD COLUMN versioned INTEGER NOT NULL DEFAULT 0');
   if(!db.prepare('PRAGMA table_info(brand_items)').all().some(column=>column.name==='retired')) db.exec('ALTER TABLE brand_items ADD COLUMN retired INTEGER NOT NULL DEFAULT 0');
+  if(!db.prepare('PRAGMA table_info(brand_lookbooks)').all().some(column=>column.name==='saves')) db.exec('ALTER TABLE brand_lookbooks ADD COLUMN saves INTEGER NOT NULL DEFAULT 0');
   db.exec('CREATE INDEX IF NOT EXISTS brand_items_catalog ON brand_items(brand,retired,created DESC,id DESC)');
   db.exec('CREATE INDEX IF NOT EXISTS public_items_by_created ON brand_items(retired,created DESC,id DESC)');
   db.exec('CREATE INDEX IF NOT EXISTS venues_by_created ON photo_venues(created DESC,id DESC)');
@@ -297,6 +307,37 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
   function publicItem(row){
     const raw=JSON.parse(row.design),design=normalizeDesign(row.slot,raw)??raw;
     return {id:row.id,brand:row.brand,slot:row.slot,name:designName(row.slot,design),design,retired:Boolean(row.retired)};
+  }
+  function lookbookItems(id){return db.prepare('SELECT i.* FROM brand_lookbook_items li JOIN brand_items i ON i.id=li.item WHERE li.lookbook=? ORDER BY li.position').all(id).map(publicItem);}
+  function publicLookbook(row){
+    const items=lookbookItems(row.id);
+    return {id:row.id,brand:row.brand,brandName:brandName(row.first,row.last),season:row.season,theme:row.theme,ending:row.ending,
+      title:[lookbookSeasons[row.season],lookbookThemes[row.theme],lookbookEndings[row.ending]].join(' '),cover:JSON.parse(row.cover),retired:Boolean(row.retired),items};
+  }
+  const lookbookQuery=`SELECT l.*,b.first,b.last FROM brand_lookbooks l JOIN fashion_brands b ON b.id=l.brand`;
+  function liveLookbooks(brand){
+    const rows=brand?db.prepare(lookbookQuery+' WHERE l.brand=? AND l.retired=0 ORDER BY l.updated DESC,l.id DESC LIMIT 20').all(brand):db.prepare(lookbookQuery+' WHERE l.retired=0 ORDER BY l.updated DESC,l.id DESC LIMIT 24').all();
+    return rows.map(publicLookbook).filter(book=>book.items.length>=2&&book.items.every(item=>!item.retired));
+  }
+  function itemStats(item){
+    return {tryons:db.prepare('SELECT count FROM brand_item_tryons WHERE item=?').get(item)?.count??0,
+      collects:db.prepare('SELECT COUNT(*) AS n FROM collected_brand_items WHERE item=?').get(item).n,
+      wears:db.prepare('SELECT COUNT(*) AS n FROM worn_brand_items WHERE item=?').get(item).n,
+      posts:db.prepare("SELECT COUNT(DISTINCT r.post) AS n FROM post_recipes r, json_each(CASE WHEN json_array_length(json_extract(r.recipe,'$.photos'))>0 THEN json_extract(r.recipe,'$.photos') ELSE json_array(r.recipe) END) photo, json_each(json_extract(photo.value,'$.tags')) tag WHERE json_extract(tag.value,'$.id')=?").get(item).n};
+  }
+  function postCountForItems(ids){
+    if(!ids.length)return 0;
+    return db.prepare(`SELECT COUNT(DISTINCT r.post) AS n FROM post_recipes r, json_each(CASE WHEN json_array_length(json_extract(r.recipe,'$.photos'))>0 THEN json_extract(r.recipe,'$.photos') ELSE json_array(r.recipe) END) photo, json_each(json_extract(photo.value,'$.tags')) tag WHERE json_extract(tag.value,'$.id') IN (${ids.map(()=>'?').join(',')})`).get(...ids).n;
+  }
+  function brandInsights(brand){
+    const items=db.prepare('SELECT * FROM brand_items WHERE brand=? ORDER BY created DESC').all(brand).map(row=>({...publicItem(row),stats:itemStats(row.id)}));
+    const lookbooks=db.prepare(lookbookQuery+' WHERE l.brand=? ORDER BY l.updated DESC').all(brand).map(row=>{
+      const book=publicLookbook(row), ids=book.items.map(i=>i.id);
+      const counts=ids.map(itemStats);
+      return {...book,stats:{tryons:row.tryons,collects:row.saves,wears:counts.reduce((n,x)=>n+x.wears,0),posts:postCountForItems(ids)}};
+    });
+    const totals=items.reduce((a,i)=>({tryons:a.tryons+i.stats.tryons,collects:a.collects+i.stats.collects,wears:a.wears+i.stats.wears}),{tryons:0,collects:0,wears:0});
+    totals.posts=postCountForItems(items.map(i=>i.id));return {items,lookbooks,totals};
   }
   const discover=createDiscover(db,{publicBrand,publicItem,publicVenue,publicIdentity,venues:creatorAssets.map(publicCreatorVenue)});
   const starterSlots=['top','bottom','shoes','bag','glasses','earrings','necklace','accessory','headwear','phone','extra','hairstyle'];
@@ -832,6 +873,12 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
       return json(res,postPage(player,page,url.searchParams.get('profile'),cursor));
     }
     if (req.method === 'GET' && action === 'state') return json(res, await snapshot(player, url.searchParams.get('page'), url.searchParams.get('profile'), url.searchParams.get('venue')));
+    if(req.method==='GET'&&action==='lookbooks')return json(res,{lookbooks:liveLookbooks(url.searchParams.get('brand')||null)});
+    if(req.method==='GET'&&action==='brand-insights'){
+      const brand=db.prepare('SELECT id FROM fashion_brands WHERE owner=?').get(player);
+      if(!brand)fail(403,'Create your brand first.');
+      return json(res,brandInsights(brand.id));
+    }
     if(req.method==='GET'&&action==='brand-items'){
       const id=field(url.searchParams.get('brand'),60,true),brand=db.prepare('SELECT * FROM fashion_brands WHERE id=?').get(id);
       if(!brand)fail(404,'Brand unavailable.');
@@ -1066,6 +1113,54 @@ export function gameApi(db,{allowLegacyVenueAuthoring=false,now=Date.now,communi
         });
         if(revision!==undefined)return json(res,{ok:true,revision});
         break;
+      }
+      case 'save-lookbook': {
+        if(Object.keys(data).some(key=>!['id','season','theme','ending','items','cover'].includes(key)))fail(400,'Choose one of the available options.');
+        const brand=db.prepare('SELECT id FROM fashion_brands WHERE owner=?').get(player);
+        if(!brand)fail(403,'Create your brand first.');
+        if(!validIndex(lookbookSeasons,data.season)||!validIndex(lookbookThemes,data.theme)||!validIndex(lookbookEndings,data.ending)||!Array.isArray(data.items)||data.items.length<2||data.items.length>8||new Set(data.items).size!==data.items.length||data.items.some(id=>typeof id!=='string'||id.length>60)||!Array.isArray(data.cover)||!data.cover.length||data.cover.length>7||new Set(data.cover).size!==data.cover.length||data.cover.some(id=>!data.items.includes(id)))fail(400,'Choose one of the available options.');
+        const items=data.items.map(id=>db.prepare('SELECT * FROM brand_items WHERE id=? AND brand=? AND retired=0').get(id,brand.id));
+        if(items.some(i=>!i))fail(400,'Choose active items from your brand.');
+        const coverItems=data.cover.map(id=>items.find(i=>i.id===id));
+        if(new Set(coverItems.map(i=>i.slot)).size!==coverItems.length)fail(400,'Choose one cover item per slot.');
+        const id=data.id===undefined?randomUUID():field(data.id,60,true);
+        db.transaction(()=>{
+          if(data.id!==undefined){if(!db.prepare('SELECT id FROM brand_lookbooks WHERE id=? AND brand=?').get(id,brand.id))fail(404,'Drop unavailable.');}
+          else if(db.prepare('SELECT COUNT(*) AS n FROM brand_lookbooks WHERE brand=?').get(brand.id).n>=lookbookLimit)fail(400,'Your drops are full.');
+          const time=Date.now(),cover=JSON.stringify(data.cover);
+          if(data.id===undefined)db.prepare('INSERT INTO brand_lookbooks(id,brand,season,theme,ending,cover,created,updated) VALUES (?,?,?,?,?,?,?,?)').run(id,brand.id,data.season,data.theme,data.ending,cover,time,time);
+          else db.prepare('UPDATE brand_lookbooks SET season=?,theme=?,ending=?,cover=?,updated=? WHERE id=?').run(data.season,data.theme,data.ending,cover,time,id);
+          db.prepare('DELETE FROM brand_lookbook_items WHERE lookbook=?').run(id);
+          data.items.forEach((item,position)=>db.prepare('INSERT INTO brand_lookbook_items VALUES (?,?,?)').run(id,item,position));
+        });return json(res,{id});
+      }
+      case 'retire-lookbook': {
+        const id=field(data.id,60,true);if(typeof data.retired!=='boolean')fail(400,'Choose a valid status.');
+        const row=db.prepare('SELECT l.id FROM brand_lookbooks l JOIN fashion_brands b ON b.id=l.brand WHERE l.id=? AND b.owner=?').get(id,player);
+        if(!row)fail(404,'Drop unavailable.');
+        if(!data.retired&&lookbookItems(id).some(item=>item.retired))fail(409,'Choose active items before restoring this drop.');
+        db.prepare('UPDATE brand_lookbooks SET retired=?,updated=? WHERE id=?').run(data.retired?1:0,Date.now(),id);return json(res,{retired:data.retired});
+      }
+      case 'try-lookbook': {
+        const id=field(data.id,60,true),book=liveLookbooks(null).find(book=>book.id===id)??(()=>{const row=db.prepare(lookbookQuery+' WHERE l.id=? AND l.retired=0').get(id);if(!row)return null;const b=publicLookbook(row);return b.items.length>=2&&b.items.every(i=>!i.retired)?b:null;})();
+        if(!book)fail(404,'Drop unavailable.');
+        db.transaction(()=>{db.prepare('UPDATE brand_lookbooks SET tryons=tryons+1 WHERE id=?').run(id);for(const item of book.cover)db.prepare('INSERT INTO brand_item_tryons VALUES (?,1) ON CONFLICT(item) DO UPDATE SET count=count+1').run(item);});
+        return json(res,{lookbook:book});
+      }
+      case 'collect-lookbook': {
+        const id=field(data.id,60,true),row=db.prepare(lookbookQuery+' WHERE l.id=? AND l.retired=0').get(id);
+        if(!row)fail(404,'Drop unavailable.');
+        const book=publicLookbook(row);if(book.items.length<2||book.items.some(item=>item.retired))fail(404,'Drop unavailable.');
+        db.transaction(()=>{
+          const missing=book.items.filter(item=>!db.prepare('SELECT 1 FROM collected_brand_items WHERE player=? AND item=?').get(player,item.id));
+          if(db.prepare('SELECT COUNT(*) AS n FROM collected_brand_items WHERE player=?').get(player).n+missing.length>savedCollectionLimit)fail(400,'Your saved collection is full.');
+          for(const item of missing)db.prepare('INSERT INTO collected_brand_items VALUES (?,?,?)').run(player,item.id,Date.now());
+          if(missing.length)db.prepare('UPDATE brand_lookbooks SET saves=saves+1 WHERE id=?').run(id);
+        });return json(res,{ok:true});
+      }
+      case 'try-brand-item': {
+        const id=field(data.item,60,true);if(!db.prepare('SELECT id FROM brand_items WHERE id=? AND retired=0').get(id))fail(404,'Item unavailable.');
+        db.prepare('INSERT INTO brand_item_tryons VALUES (?,1) ON CONFLICT(item) DO UPDATE SET count=count+1').run(id);return json(res,{ok:true});
       }
       case 'save-brand': {
         const {first,last,style}=data;
