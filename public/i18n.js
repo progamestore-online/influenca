@@ -40,6 +40,12 @@ const contextRows = 'Wardrobe sections|衣橱分类|ワードローブの分類|
 const wardrobeWearRows = 'Wear|穿上|着用|착용\nWearing|已穿戴|着用中|착용 중\nOpen Wardrobe|打开衣橱|ワードローブを開く|옷장 열기\nLook updated|造型已更新|コーデを更新しました|코디를 업데이트했어요\nLoading item…|正在加载单品…|アイテムを読み込み中…|아이템을 불러오는 중…\nYour current character|你的当前角色|現在のキャラクター|현재 캐릭터\nYour current character in 2D|你的当前角色（2D）|現在のキャラクター（2D）|현재 캐릭터 (2D)\nReset view|重置视角|視点をリセット|시점 초기화\nRetry 3D preview|重试 3D 预览|3Dプレビューを再試行|3D 미리 보기 다시 시도\n3D preview unavailable. Retry to reopen it.|3D 预览暂不可用，请重试。|3Dプレビューを表示できません。再試行してください。|3D 미리 보기를 사용할 수 없어요. 다시 시도해 주세요.\n3D preview lost its graphics context. Retry to reopen it.|3D 预览已中断，请重试。|3Dプレビューが中断されました。再試行してください。|3D 미리 보기가 중단됐어요. 다시 시도해 주세요.\nThis item is not in your wardrobe.|你的衣橱里没有这件单品。|このアイテムはワードローブにありません。|내 옷장에 이 아이템이 없어요.';
 const communityRows = 'Posts are also shared to PGS Community.|动态也会分享到 PGS 社区。|投稿は PGS コミュニティにも共有されます。|게시물은 PGS 커뮤니티에도 공유됩니다.';
 for (const line of (communityRows+'\n'+wardrobeWearRows+'\n'+contextRows+'\n'+studioDraftRows+'\n'+discoverRows+'\n'+carouselRows+'\n'+rows+'\n'+extraRows+'\n'+editorRows+'\n'+pictureRows+'\n'+lashRows+'\n'+browRows+'\n'+detailRows+'\n'+brandRows+'\n'+finishRows+'\n'+makeupRows+'\n'+lowerLashRows+'\n'+dollRows+'\n'+modelRows+'\n'+nailRows+'\n'+linerRows+'\n'+footwearRows+'\n'+editorModeRows+'\n'+briefProgressRows+'\n'+venuePickerRows+'\n'+accessoryRows+'\n'+petCaptureRows+'\n'+socialCopyRows+'\n'+studioAccessRows+'\n'+postPagerRows+'\n'+photoFilterRows+'\n'+wardrobeRows+'\n'+wardrobeRecoveryRows+'\n'+wizardRows+'\n'+wardrobeActionRows+'\n'+shopRows).split('\n')) { const [key,zh,ja,ko] = line.split('|'); translations[key] = {zh,ja,ko}; }
+Object.assign(translations, {
+ motion8:{en:'Catwalk & Turn',zh:'猫步转身',ja:'キャットウォーク＆ターン',ko:'캣워크 & 턴'},
+ motion9:{en:'360° Spin',zh:'360°旋转',ja:'360°スピン',ko:'360° 스핀'},
+ motion10:{en:'Pop Dance',zh:'流行舞',ja:'ポップダンス',ko:'팝 댄스'},
+ motion11:{en:'Step & Twirl',zh:'踏步旋转',ja:'ステップ＆ツイール',ko:'스텝 & 트월'}
+});
 export function resolveLanguage(value) { const code=String(value??'').toLowerCase().split('-')[0];return Object.hasOwn(languageNames,code)?code:'en'; }
 export function translate(text, language) { return translations[text]?.[language] ?? text; }
 export function hasTranslation(text, language) { return Object.hasOwn(translations,text)&&Boolean(translations[text][language]); }

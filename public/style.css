@@ -773,3 +773,9 @@ select:focus-visible { outline:2px solid var(--purple); outline-offset:3px; }
 @media(min-width:621px) { .discover-filter-strip button { display:none; } }
 
 #main:has(.feed-tools) { overflow-anchor:none; }
+
+.wizard-motion { min-width: 0; max-width: 100%; }
+.wizard-motion-chips { display:flex; gap:6px; overflow-x:auto; max-width:100%; padding:4px 0; }
+.wizard-motion-chips button { flex:none; min-width:44px; min-height:44px; padding:6px 12px; border:1px solid var(--line); border-radius:999px; background:var(--card); color:var(--ink); }
+.wizard-motion-chips [aria-pressed=true] { background:var(--wash); border-color:var(--purple); }
+@media (max-width:620px) { .wizard-motion select { display:none; } }

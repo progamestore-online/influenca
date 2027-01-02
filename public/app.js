@@ -1347,6 +1347,7 @@ function studioPetControls(){
 }
 let studioDockCategory='Pose';
 const openStudioPanels = new Set();
+const motionLabel=(name,index)=>index>=8?t(`motion${index}`):t(name);
 const studioPanelOpen=panel=>openStudioPanels.has(panel)?'open':'';
 
 function updateBriefChecklist(){
@@ -1392,7 +1393,7 @@ function renderStudio() {
       <label>Lighting<select data-style="light">${lightPresets.map(v=>`<option value="${esc(v)}" ${photoStyle.light===v?'selected':''}>${esc(v)}</option>`).join('')}</select></label></div>
       <details class="expression-controls studio-panel" data-studio-panel="expression" ${studioPanelOpen('expression')}><summary>${t('Expression')}</summary>${shapeSliders(expressionControls,expressionFor(look,shot),'data-expression-key')}<button class="secondary" data-action="reset-expression">${t('Use profile expression')}</button></details>
       <details class="studio-panel" data-studio-panel="motion" ${studioPanelOpen('motion')}><summary>Motion</summary>
-      <div class="pose-tools"><label>Clip motion<select data-motion>${motions.map((name,index)=>`<option value="${index}" ${shot.motion===index?'selected':''}>${name}</option>`).join('')}</select></label><button class="secondary" data-action="preview-motion">Preview motion</button></div></details>
+      <div class="pose-tools"><label>Clip motion<select data-motion>${motions.map((name,index)=>`<option value="${index}" ${shot.motion===index?'selected':''}>${esc(motionLabel(name,index))}</option>`).join('')}</select></label><button class="secondary" data-action="preview-motion">Preview motion</button></div></details>
       ${shot.pose===3?`<details class="manual-pose" open><summary>Pose editor</summary><p class="muted">Drag a joint to pose</p><label>Fashion pose<select data-fashion-pose><option value="">Choose a pose</option>${fashionPoses.map((p,i)=>`<option value="${i}">${esc(p.name)}</option>`).join('')}</select></label><div class="pose-sliders">${Object.entries(poseControls).map(([key,p])=>`<label>${poseLabels[key]}<input type="range" data-pose-key="${key}" aria-label="${t(poseLabels[key])}" min="${p.min}" max="${p.max}" step="1" value="${shot.manual?.[key]??0}"></label>`).join('')}</div><button class="secondary" data-action="reset-pose">Reset pose</button><div class="sequence-tools"><h3>Custom sequence</h3><label>Scrub preview<input type="range" data-sequence-scrub min="0" max="100" value="0" step="1"></label><label>Easing<select data-sequence-easing><option value="smooth" ${shot.easing!=='linear'?'selected':''}>Smooth</option><option value="linear" ${shot.easing==='linear'?'selected':''}>Linear</option></select></label><label><input type="checkbox" data-sequence-loop ${shot.loop?'checked':''}> Loop sequence</label><div class="sequence-steps">${[0,1,2].map(i=>`<button class="secondary" data-action="capture-pose" data-id="${i}" aria-pressed="${Boolean(shot.sequence?.[i])}">${t('Capture pose')} ${i+1}</button>`).join('')}</div><div class="sequence-steps">${(shot.sequence??[]).map((_,i)=>`<button class="secondary" data-action="recall-pose" data-id="${i}">${t('Edit pose')} ${i+1}</button>`).join('')}</div><button class="secondary" data-action="clear-sequence">Clear sequence</button></div></details>`:''}
       <details class="photo-tools studio-panel" data-studio-panel="finish" ${studioPanelOpen('finish')}><summary>Filters and effects</summary><h3>Filters</h3><div class="filter-strip">${photoFilters.map(v=>`<button class="filter-choice" data-action="filter" data-id="${esc(v)}" aria-pressed="${v===photoStyle.filter}"><span style="--filter-preview:${photoFilterPreview[v]??'#ddd3e0'}"></span>${esc(v)}</button>`).join('')}</div>
       <h3>Effects</h3><div class="effect-strip">${photoEffects.map(v=>`<button data-action="effect" data-id="${esc(v)}" aria-pressed="${v===photoStyle.effect}">${esc(v)}</button>`).join('')}</div></details>
@@ -1418,10 +1419,18 @@ function setupStudioDock(){
 }
 main.addEventListener('click',event=>{
  const tab=event.target.closest('[data-dock-tab]');if(tab){studioDockCategory=tab.dataset.dockTab;const panel=tab.closest('.shoot-panel');panel.dataset.dockCategory=studioDockCategory;for(const b of panel.querySelectorAll('[data-dock-tab]'))b.setAttribute('aria-pressed',String(b===tab));return;}
- const choice=event.target.closest('[data-dock-choice]');if(choice){const choices=choice.parentElement,select=choices.previousElementSibling;select.value=choice.dataset.dockChoice;select.dispatchEvent(new Event('change',{bubbles:true}));for(const b of choices.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b===choice));}
+ const choice=event.target.closest('[data-dock-choice]');if(choice){const choices=choice.parentElement,select=choices.previousElementSibling;select.value=choice.dataset.dockChoice;select.dispatchEvent(new Event('change',{bubbles:true}));for(const b of choices.querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.dockChoice===select.value));}
 });
 const photoFilterPreview = { Original:'#f1d9e8', Gloss:'#ffaabd', Dream:'#dbc3ff', Editorial:'#8eb9d3', Sunset:'#eaae81', Noir:'#69636d', Vintage:'#d5b39a' };
 
+let studioMotionPreviewToken=0;
+function startStudioMotionPreview(){
+ const canvas=main.querySelector('#stage'), token=++studioMotionPreviewToken, start=performance.now(), shouldDraw=createFrameBudget();
+ const frame=now=>{if(token!==studioMotionPreviewToken||page!=='studio'||!canvas?.isConnected||dialog.open||recording)return;
+  if(!document.hidden&&shouldDraw(now))drawPhoto(canvas,look,((now-start)%2600)/1000,shot,venueStyle());
+  requestAnimationFrame(frame);
+ };requestAnimationFrame(frame);
+}
 function updateStage() {
   updateBriefChecklist();
   const stage = main.querySelector('#stage');
@@ -1586,7 +1595,7 @@ main.addEventListener('change', async event => {
   if(event.target.matches('[data-fashion-pose]')){const value=event.target.value,index=Number(value);if(value!==''&&fashionPoses[index]){shot.manual={...neutralPose(),...fashionPoses[index].joints};renderStudio();}return;}
   if(event.target.matches('[data-sequence-easing]')){if(['smooth','linear'].includes(event.target.value))shot.easing=event.target.value;return;}
   if(event.target.matches('[data-sequence-loop]')){shot.loop=event.target.checked;return;}
-  if(event.target.matches('select[data-motion]')){const next=Number(event.target.value);if(next===5&&(shot.sequence?.length??0)<2){announce('Capture at least two poses.');event.target.value=shot.motion;return;}shot.motion=next;return;}
+  if(event.target.matches('select[data-motion]')){const next=Number(event.target.value);if(next===5&&(shot.sequence?.length??0)<2){announce('Capture at least two poses.');event.target.value=shot.motion;return;}shot.motion=next;startStudioMotionPreview();return;}
   if (recording || lookWriting || page !== 'studio') return;
   const { shot: key, set, style } = event.target.dataset;
   if (Object.hasOwn(shots,key)) {
@@ -1829,7 +1838,7 @@ function renderOutfitWizard(){
   const extra=dialog.querySelector('.wizard-controls');
   if(!draft.lockedOutfit)extra.insertAdjacentHTML('afterbegin',`<label>Look <select data-wizard-outfit><option value="">Current look</option>${outfitsOnline?outfitLibrary.map(item=>`<option value="${esc(item.id)}" ${draft.outfitId===item.id?'selected':''}>${esc(item.name)}</option>`).join(''):''}</select></label>`);
   if(draft.kind==='photo')extra.insertAdjacentHTML('beforeend',`<label>Photo finish <select data-wizard-finish>${photoFinishes.map(name=>`<option value="${esc(name)}" ${name===(draft.style.finish??photoFinishes[0])?'selected':''}>${esc(name)}</option>`).join('')}</select></label>`);
-  if(draft.kind==='clip')extra.insertAdjacentHTML('beforeend',`<label>Clip motion <select data-wizard-motion>${motions.map((name,index)=>index!==5||(draft.shot.sequence?.length??0)>=2?`<option value="${index}" ${draft.shot.motion===index?'selected':''}>${esc(name)}</option>`:'').join('')}</select></label>`);
+  if(draft.kind==='clip')extra.insertAdjacentHTML('beforeend',`<div class="wizard-motion"><label>Clip motion <select data-wizard-motion>${motions.map((name,index)=>`<option value="${index}" ${index===5&&(draft.shot.sequence?.length??0)<2?'disabled':''} ${draft.shot.motion===index?'selected':''}>${esc(motionLabel(name,index))}</option>`).join('')}</select></label><div class="wizard-motion-chips" role="group" aria-label="${esc(t('Clip motion'))}">${motions.map((name,index)=>`<button type="button" data-wizard-motion-choice="${index}" ${index===5&&(draft.shot.sequence?.length??0)<2?'disabled':''} aria-pressed="${draft.shot.motion===index}">${esc(motionLabel(name,index))}</button>`).join('')}</div></div>`);
   if(draft.petRevision){const capture=draft.style.petCapture;extra.insertAdjacentHTML('beforeend',`<label>Pet position <select data-wizard-pet-position>${Object.entries(petPositions).filter(([key])=>key!=='lap'||petCanSitOnLap(draft.shot,draft.kind)).map(([key,label])=>`<option value="${key}" ${capture.position===key?'selected':''}>${esc(label)}</option>`).join('')}</select></label><label>Pet pose <select data-wizard-pet-pose>${Object.entries(petPoses).filter(([key])=>capture.position!=='lap'||key==='sitting').map(([key,label])=>`<option value="${key}" ${capture.pose===key?'selected':''}>${esc(label)}</option>`).join('')}</select></label>`);}
   if(draft.shot.pose===3)extra.insertAdjacentHTML('afterend',`<details><summary>Pose editor</summary><label>Fashion pose <select data-wizard-preset><option value="">Choose a pose</option>${fashionPoses.map((pose,index)=>`<option value="${index}">${esc(pose.name)}</option>`).join('')}</select></label><div class="pose-sliders">${Object.entries(poseControls).map(([key,p])=>`<label>${esc(t(poseLabels[key]))}<input type="range" data-wizard-pose="${key}" min="${p.min}" max="${p.max}" step="1" value="${draft.shot.manual?.[key]??0}"></label>`).join('')}</div>${draft.kind==='clip'?`<div class="outfit-toolbar">${[0,1,2].map(index=>`<button data-action="wizard-capture-pose" data-id="${index}">${t('Capture pose')} ${index+1}</button>`).join('')}<button data-action="wizard-clear-poses">Clear sequence</button></div>`:''}</details>`);
   if(draft.shot.pose===3&&draft.kind==='clip')dialog.querySelector('[data-wizard-preset]').closest('details').insertAdjacentHTML('beforeend',`<label>Easing <select data-wizard-easing><option value="smooth" ${draft.shot.easing!=='linear'?'selected':''}>Smooth</option><option value="linear" ${draft.shot.easing==='linear'?'selected':''}>Linear</option></select></label><label><input type="checkbox" data-wizard-loop ${draft.shot.loop?'checked':''}> Loop sequence</label><div class="outfit-toolbar">${(draft.shot.sequence??[]).map((_,index)=>`<button data-action="wizard-recall-pose" data-id="${index}">${t('Edit pose')} ${index+1}</button>`).join('')}</div>`);
@@ -1852,6 +1861,7 @@ function renderOutfitWizard(){
  }
 }
 function drawWizardPreview(before=false){if(!draft?.wizard)return;const canvas=dialog.querySelector('#wizard-preview');if(canvas){const style=before?{...draft.style,filter:'Original',grade:{version:2,...defaultGrade}}:{...draft.style};if(draft.kind==='clip')delete style.grade;drawPhoto(canvas,draft.look,0,draft.shot,style);}}
+dialog.addEventListener('click',event=>{const choice=event.target.closest('[data-wizard-motion-choice]');if(!choice||!draft?.wizard)return;const select=dialog.querySelector('[data-wizard-motion]');select.value=choice.dataset.wizardMotionChoice;select.dispatchEvent(new Event('change',{bubbles:true}));});
 dialog.addEventListener('click',event=>{if(event.target.closest('[data-action^="wizard-"]'))queueMicrotask(autosaveStudioDraft);});
 dialog.addEventListener('input',event=>{
  if(!draft?.wizard)return;

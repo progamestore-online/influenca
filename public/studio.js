@@ -113,7 +113,7 @@ export const poseControls=Object.freeze({
 });
 export const legacyPoseKeys=Object.freeze(['leftArm','rightArm','leftElbow','rightElbow','leftLeg','rightLeg','leftKnee','rightKnee','headTilt','headTurn','waist']);
 export const neutralPose=()=>Object.fromEntries(Object.keys(poseControls).map(key=>[key,0]));
-export const motions=Object.freeze(['Still','Wave','Runway turn','Peace pose','Fashion sway','Custom sequence','Runway stroll','Editorial glance']);
+export const motions=Object.freeze(['Still','Wave','Runway turn','Peace pose','Fashion sway','Custom sequence','Runway stroll','Editorial glance','Catwalk & Turn','360° Spin','Pop Dance','Step & Twirl']);
 // Presets are ordinary manual recipes: old numeric pose IDs and saved posts remain unchanged.
 export const fashionPoses=Object.freeze([
  {name:'Sitting', joints:{leftLegForward:50,rightLegForward:50,leftKnee:55,rightKnee:55,waistLean:5}},
@@ -130,7 +130,21 @@ export function fashionMotion(motion,time){
  const s=Math.sin(phase), shift=(1-Math.cos(phase))/2;
  if(motion===6)return {waist:4*s,headTurn:5*s,leftLegForward:14*s,rightLegForward:-14*s,leftArmForward:-8*s,rightArmForward:8*s,leftWrist:5*s,rightWrist:-5*s};
  if(motion===7)return {waist:5*s,waistTurn:8*s,headTurn:-12*s,headTilt:5*shift,leftArm:7*shift,rightArm:9*shift,leftWrist:8*s,rightWrist:-8*s};
+ if(motion===8){const p=((time/2.6)%1+1)%1, active=Math.min(1,p/.05,Math.max(0,(.38-p)/.05))+Math.min(1,Math.max(0,(p-.55)/.05),Math.max(0,(.93-p)/.05)), stride=Math.sin(phase*3)*active;return {waist:6*stride,waistTurn:5*stride,headTurn:8*s,leftLegForward:25*stride,rightLegForward:-25*stride,leftKnee:18*Math.max(0,stride),rightKnee:18*Math.max(0,-stride),leftArmForward:-18*stride,rightArmForward:18*stride,leftElbowBend:8*shift,rightElbowBend:8*shift};}
+ if(motion===9)return {leftArm:55*shift,rightArm:55*shift,leftElbowBend:30*shift,rightElbowBend:30*shift,headTurn:12*s,headTilt:4*s,waistTurn:5*s};
+ if(motion===10){const beat=Math.sin(2*phase),off=Math.sin(2*phase-Math.PI/3)-Math.sin(-Math.PI/3);return {waist:10*s,waistTurn:12*beat,waistLean:6*off,headTilt:8*s,headNod:6*beat,leftArm:24*shift+18*s,rightArm:24*shift-18*s,leftElbowBend:25*shift,rightElbowBend:25*shift,leftLeg:10*s,rightLeg:-10*s,leftKnee:14*Math.max(0,beat),rightKnee:14*Math.max(0,-beat)};}
+ if(motion===11)return {leftArm:100*shift,rightArm:100*shift,leftElbowBend:25*shift,rightElbowBend:25*shift,leftLegForward:20*s,rightLegForward:-20*s,rightKnee:25*shift,waist:5*s,headTurn:10*s,headTilt:5*s};
  return {};
+}
+// Root offsets are measured in scene units; yaw is in radians and wraps at one turn.
+export function fashionRootMotion(motion,time){
+ const p=((Number.isFinite(time)?time:0)/2.6%1+1)%1, a=2*Math.PI*p;
+ const smooth=x=>{x=Math.max(0,Math.min(1,x));return x*x*(3-2*x);};
+ if(motion===8){const out=smooth(p/.38),back=smooth((p-.55)/.38);return {x:.06*Math.sin(4*a),y:.025*(1-Math.cos(4*a)),z:.35*(out-back),yaw:Math.PI*(smooth((p-.38)/.17)+smooth((p-.93)/.07))};}
+ if(motion===9)return {x:0,y:.025*(1-Math.cos(2*a)),z:0,yaw:2*Math.PI*smooth(p)};
+ if(motion===10)return {x:.16*Math.sin(a),y:.035*(1-Math.cos(4*a)),z:.06*Math.sin(2*a),yaw:.15*Math.sin(a)};
+ if(motion===11)return {x:.12*Math.sin(a),y:.025*(1-Math.cos(4*a)),z:.12*Math.sin(a),yaw:2*Math.PI*smooth((p-.35)/.4)};
+ return {x:0,y:0,z:0,yaw:0};
 }
 export const timelineEasings=Object.freeze(['smooth','linear']);
 // Legacy sequences use smooth interpolation and do not interpolate last-to-first.
@@ -243,7 +257,11 @@ export function draw(canvas, look, time = 0, shot = defaultShot) {
     ctx.scale(-1, 1);
   }
   ellipse('#51363438', 232, 515, 94, 13);
-  ctx.translate(Math.sin(time * 2.7) * 5, Math.sin(time * 2.7) * 2);
+  if(shot.motion>=8&&shot.motion<=11){
+    const root=fashionRootMotion(shot.motion,time), pose=fashionMotion(shot.motion,time);
+    ctx.translate(root.x*95,-root.y*95-root.z*18);
+    ctx.translate(229,310);ctx.rotate((pose.waist||0)*Math.PI/500);ctx.scale(.35+.65*Math.abs(Math.cos(root.yaw)),1);ctx.translate(-229,-310);
+  }else ctx.translate(Math.sin(time * 2.7) * 5, Math.sin(time * 2.7) * 2);
   const skin = color('skin');
   const hair = color('hair');
   const top = color('top');
@@ -258,6 +276,18 @@ export function draw(canvas, look, time = 0, shot = defaultShot) {
     shape(hair, 'M191 107 C183 70 204 58 231 60 C264 59 275 84 271 119 L280 164 Q254 177 225 157 Q192 176 177 158 Z');
   }
   shape(skin, 'M211 132 L249 132 L250 167 L267 177 L226 216 L194 177 L211 163 Z');
+  if(shot.motion>=8&&shot.motion<=11){
+    const pose=fashionMotion(shot.motion,time),skirt=[3,4,5,6].includes(look.bottom);
+    if(skirt)shape(bottom,'M192 314 H261 L275 421 H177 Z');
+    ctx.save();ctx.lineCap='round';ctx.lineJoin='round';ctx.lineWidth=skirt?22:28;ctx.strokeStyle=skirt?skin:bottom;
+    for(const [x,side] of [[206,-1],[246,1]]){
+      const leg=pose[side<0?'leftLegForward':'rightLegForward']||0,knee=pose[side<0?'leftKnee':'rightKnee']||0;
+      const hipY=skirt?419:327,kneeX=x+leg*.48,kneeY=skirt?451:409,footX=kneeX+side*knee*.32,footY=505-Math.max(0,knee)*.5;
+      ctx.beginPath();ctx.moveTo(x,hipY);ctx.lineTo(kneeX,kneeY);ctx.lineTo(footX,footY);ctx.stroke();
+      ellipse(shoe,footX+side*6,footY,20,8);
+    }
+    ctx.restore();
+  }else{
   shape(bottom, [3,4,5,6].includes(look.bottom)
     ? 'M192 314 H261 L275 421 H177 Z'
     : 'M193 311 L262 312 L269 372 L256 486 H228 L226 389 L215 486 H187 L182 367 Z');
@@ -269,6 +299,7 @@ export function draw(canvas, look, time = 0, shot = defaultShot) {
     shape(shoe, 'M186 490 Q204 503 215 491 L217 507 Q189 513 171 509 Q167 502 186 490 Z M233 490 Q251 499 262 490 L280 504 Q283 512 232 511 Z');
   } else {
     shape(shoe, 'M188 480 H216 L218 507 Q203 515 167 510 Q165 501 188 490 Z M233 480 H261 L267 496 Q289 502 281 511 H233 Z');
+  }
   }
   const tee = look.top === 3;
   shape(skin, 'M176 194 L198 197 L176 262 L160 313 L145 306 L151 252 Z M260 197 L274 181 Q291 204 302 256 L279 302 L261 293 L274 251 Z');
@@ -322,6 +353,12 @@ export function draw(canvas, look, time = 0, shot = defaultShot) {
     sparkle(267, 123, 3 + extra * 2);
   }
   ctx.restore();
+  if(shot.motion>=8&&shot.motion<=11){
+    const pose=fashionMotion(shot.motion,time);
+    ctx.save();ctx.lineCap='round';ctx.lineWidth=13;ctx.strokeStyle=skin;
+    for(const [x,side] of [[185,-1],[270,1]]){const arm=pose[side<0?'leftArm':'rightArm']||0,forward=pose[side<0?'leftArmForward':'rightArmForward']||0;ctx.beginPath();ctx.moveTo(x,190);ctx.lineTo(x+side*(25+arm*.55),275-forward*.45-arm*.4);ctx.stroke();}
+    ctx.restore();
+  }
   if (shot.pose === 1 && look.phone) {
     shape(top, 'M267 195 Q292 205 294 229 L314 174 L328 180 L302 251 Q291 265 278 252 L266 234 Z');
     shape(skin, 'M312 176 L315 158 Q328 150 336 165 L328 182 Z');

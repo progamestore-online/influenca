@@ -18,7 +18,7 @@ import { lightSettings } from './render-lighting.js';
 import { smoothPhotoMesh } from './photo-mesh.js';
 import { dollProportions } from './doll-proportions.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, sequencePose, fashionMotion, draw as drawFlat } from '../public/studio.js';
+import { clothes, defaultLook, defaultShot, lookColor, morph, expressionFor, sequencePose, fashionMotion, fashionRootMotion, draw as drawFlat } from '../public/studio.js';
 export { photoFilters, photoEffects, lightPresets, photoFinishes } from '../public/safe-content.js';
 import {applyEditorialPreset,gradePixels,validGrade} from '../public/photo-grade.js';
 
@@ -697,7 +697,17 @@ export function animateDoll(b,shot,time,turn){
  rig.leftWrist.rotation.z=radians(v('leftWrist'));rig.rightWrist.rotation.z=radians(v('rightWrist'));
  for(const joint of [rig.leftWrist,rig.rightWrist])joint.userData.updateHand?.(joint.quaternion);
  rig.leftLeg.rotation.x=radians(-v('leftLegForward'));rig.rightLeg.rotation.x=radians(-v('rightLegForward'));
- b.doll.rotation.y=b.base+slow*.095+spin+turn;
+ if(shot.motion>=8&&shot.motion<=11){
+  const root=fashionRootMotion(shot.motion,time);
+  if(!b.motionOrigin)b.motionOrigin=b.doll.position.clone();
+  b.doll.position.set(b.motionOrigin.x+root.x,b.motionOrigin.y+root.y,b.motionOrigin.z+root.z);
+  b.doll.rotation.y=b.base+spin+turn+root.yaw;
+ }else{
+  if(b.motionOrigin){b.doll.position.copy(b.motionOrigin);delete b.motionOrigin;}
+  b.doll.rotation.y=b.base+slow*.095+spin+turn;
+ }
+ const hair=b.doll.userData.motionHair??=b.doll.getObjectByName('collar-clearance-hair');
+ if(hair){const sway=shot.motion===9?Math.sin(time/2.6*Math.PI*2):0;hair.position.x=.018*sway;hair.position.z=.012*sway;}
  const skirt=b.doll.userData.skirt,lowerBody=b.doll.userData.lowerBody;
  if(skirt&&lowerBody){
    b.doll.updateMatrixWorld(true);
