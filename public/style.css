@@ -796,3 +796,16 @@ select:focus-visible { outline:2px solid var(--purple); outline-offset:3px; }
 @media(max-width:600px){.runway-grid{grid-template-columns:1fr}}
 .rec-card--external{border:1px solid var(--accent, #a6799b);overflow-wrap:anywhere}
 .rec-card--external a{display:inline-flex;align-items:center;min-height:44px;padding:0 .75rem}
+
+/* Mobile clearance and compact controls. */
+.look-editor-header { display:flex; flex-wrap:nowrap; }
+.look-editor-header [data-action=profile-done] { margin-right:auto; }
+.look-editor-header button { flex:none; }
+.creation-tags button { min-height:44px; }
+@media (max-width:620px) {
+ #main { padding-bottom:calc(110px + var(--app-bottom)); }
+ #main:has(.studio-grid) { padding-bottom:calc(160px + var(--app-bottom)); }
+ .studio-preview .capture-actions > button { white-space:nowrap; min-width:0; padding-inline:4px; font-size:13px; }
+ .draft-actions { position:fixed; inset-inline:0; bottom:calc(53px + var(--app-bottom)); margin:0; border-radius:0; border-inline:0; background:var(--card); }
+ #main:has(.draft-actions) { padding-bottom:calc(150px + var(--app-bottom)); }
+}
