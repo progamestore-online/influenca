@@ -15,7 +15,7 @@ test('mobile studio and outfit wizard animate all expressive motions', {skip:!ex
    await page.route('**/favicon.ico',route=>route.fulfill({status:204,body:''}));await page.route('**/api/studio/draft',route=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({owner:null,drafts:[]})}));
    page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
    await page.goto(`http://127.0.0.1:${server.address().port}/`);await page.locator('nav button[data-id=studio]').click();
-   await page.locator('[data-dock-tab=Pose]').click();
+   await page.locator('[data-dock-tab=Motion]').click();
    for(let i=8;i<12;i++){
     const choice=page.locator(`[data-studio-panel=motion] [data-dock-choice="${i}"]`);await choice.scrollIntoViewIfNeeded();const box=await choice.boundingBox();assert.ok(box.width>=44&&box.height>=44);await choice.click();
     await page.waitForTimeout(500);assert.equal(await page.locator('[data-motion]').inputValue(),String(i));assert.equal(await page.locator('#stage').getAttribute('data-render-finish'),'natural');

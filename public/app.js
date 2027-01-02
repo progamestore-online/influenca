@@ -803,13 +803,13 @@ async function loadMorePosts(button) {
 }
 
 function postCard(post) {
-  if(post.kind==='brand')return `<article class="post brand-feed-post" data-post="${esc(post.id)}"><div class="post-header"><button class="subtle" data-action="brand" data-id="${esc(post.item.brand)}">${esc(post.brandName)}</button><span class="feed-attribution">New release</span></div><button class="brand-feed-link" data-action="try-brand-item" data-id="${esc(post.item.id)}">${productThumb(post.item)}<strong>${esc(post.item.name)}</strong><span class="brand-feed-cta">${t('Try on')} ?</span></button></article>`;
+  if(post.kind==='brand')return `<article class="post brand-feed-post" data-post="${esc(post.id)}"><div class="post-header"><button class="subtle" data-action="brand" data-id="${esc(post.item.brand)}">${esc(post.brandName)}</button><span class="feed-attribution">New release</span></div><button class="brand-feed-link" data-action="try-brand-item" data-id="${esc(post.item.id)}">${productThumb(post.item)}<strong>${esc(post.item.name)}</strong><span class="brand-feed-cta">${t('Try on')} →</span></button></article>`;
   const person = profileFor(post.author) ?? { id: post.author, name: post.name, handle: post.handle };
   const visual = post.artwork ? `<img src="/art/${esc(post.artwork)}" alt="Fashion editorial" loading="lazy">`
     : post.recipe ? `<div class="recipe-media"><canvas data-recipe="${esc(post.id)}" width="${post.recipe.style?.finish==='Magazine finish'?720:540}" height="${post.recipe.style?.finish==='Magazine finish'?896:672}" aria-label="${post.recipe.kind==='clip'?'Fashion clip':'Fashion photo'}"></canvas>${post.recipe.kind==='clip'?`<button class="recipe-play secondary" data-action="play-recipe" data-id="${esc(post.id)}">${icon('clip')} Play clip</button>`:''}</div>`
     : '<p class="empty">Photo unavailable.</p>';
   return `<article class="post" data-post="${esc(post.id)}">
-    <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}${post.suggested?` ? ${t('Trending creator')} ? ${person.followers} ${t('followers')}`:''}</small></span></button>
+    <div class="post-header"><button class="person" data-action="person" data-id="${esc(post.author)}">${avatar(person)}<span><strong>${esc(post.name)}</strong><small>${esc(t(post.location || '@' + post.handle))}${post.suggested?` · ${t('Trending creator')} · ${person.followers} ${t('followers')}`:''}</small></span></button>
     ${post.suggested?followButton(person):''}${post.brief_score !== null && post.brief_score !== undefined ? `<span class="score-chip">${post.brief_score}/100 · BRIEF</span>` : ''}${post.author === state.me.id ? `<button class="subtle" data-action="delete" data-id="${esc(post.id)}">Delete</button>` : ''}</div>
     <div class="post-media ${post.recipe?.photos?.length?'has-carousel':''}">${visual}${post.recipe?.photos?.length?`<div class="carousel-controls" aria-label="Photo navigation"><button data-action="carousel-previous" data-id="${esc(post.id)}" aria-label="${esc(t('Previous photo'))}">&lt;</button>${post.recipe.photos.map((_,index)=>`<button data-action="carousel-page" data-id="${esc(post.id)}" data-page="${index}" aria-label="${esc(t('Photo'))} ${index+1}" aria-pressed="${index===0}"><span aria-hidden="true"></span></button>`).join('')}<button data-action="carousel-next" data-id="${esc(post.id)}" aria-label="${esc(t('Next photo'))}">&gt;</button></div>`:''}</div>
     <div class="post-body">
@@ -1408,14 +1408,14 @@ function setupStudioDock(){
  const panel=main.querySelector('.shoot-panel');
  if(matchMedia('(max-width:620px)').matches)for(const detail of panel.querySelectorAll('details.studio-panel'))detail.open=true;
  const tabs=document.createElement('div');tabs.className='studio-dock-tabs';tabs.setAttribute('aria-label','Camera controls');
- for(const name of ['Pose','Set','Lighting','Face','FX']){const button=document.createElement('button');button.type='button';button.textContent=name;button.dataset.dockTab=name;button.setAttribute('aria-pressed',String(name===studioDockCategory));tabs.append(button);}
+ for(const name of ['Pose','Motion','Set','Lighting','Face','FX']){const button=document.createElement('button');button.type='button';button.textContent=t(name);button.dataset.dockTab=name;button.setAttribute('aria-pressed',String(name===studioDockCategory));tabs.append(button);}
  panel.prepend(tabs);panel.dataset.dockCategory=studioDockCategory;
  const mark=(element,category)=>{if(element)element.dataset.dockGroup=category;};
  for(const select of panel.querySelectorAll('.camera-controls select, select[data-motion]')){const category=select.dataset.shot||select.hasAttribute('data-motion')?'Pose':select.dataset.style?'Lighting':'Set';if(!select.hasAttribute('data-motion'))mark(select.closest('label'),category);
   if(select.dataset.shot||select.dataset.style||select.hasAttribute('data-motion')){const chips=document.createElement('div');chips.className='studio-choice-chips';for(const option of select.options){const b=document.createElement('button');b.type='button';b.textContent=option.textContent;b.dataset.dockChoice=option.value;b.setAttribute('aria-pressed',String(option.selected));chips.append(b);}select.after(chips);select.classList.add('studio-chip-select');}
  }
  mark(panel.querySelector('.browse-venues'),'Set');mark(panel.querySelector('.studio-pet-toggle'),'Set');mark(panel.querySelector('.studio-pet-settings'),'Set');
- mark(panel.querySelector('[data-studio-panel=expression]'),'Face');mark(panel.querySelector('[data-studio-panel=motion]'),'Pose');mark(panel.querySelector('.manual-pose'),'Pose');mark(panel.querySelector('[data-studio-panel=finish]'),'FX');
+ mark(panel.querySelector('[data-studio-panel=expression]'),'Face');mark(panel.querySelector('[data-studio-panel=motion]'),'Motion');mark(panel.querySelector('.manual-pose'),'Pose');mark(panel.querySelector('[data-studio-panel=finish]'),'FX');
 }
 main.addEventListener('click',event=>{
  const tab=event.target.closest('[data-dock-tab]');if(tab){studioDockCategory=tab.dataset.dockTab;const panel=tab.closest('.shoot-panel');panel.dataset.dockCategory=studioDockCategory;for(const b of panel.querySelectorAll('[data-dock-tab]'))b.setAttribute('aria-pressed',String(b===tab));return;}
